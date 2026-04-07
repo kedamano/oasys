@@ -1,0 +1,549 @@
+/**
+ * OASYS 简约蓝白主题
+ * 风格：清爽、简约、专业
+ * 主色调：蓝色 + 白色
+ */
+
+/* ==================== 基础变量定义 ==================== */
+:root {
+    /* 主色调 - 经典蓝色 */
+    --primary-color: #1890ff;
+    --primary-light: #40a9ff;
+    --primary-dark: #096dd9;
+    --secondary-color: #52c41a;
+    
+    /* 背景色 - 清爽白色系 */
+    --bg-primary: #f0f2f5;
+    --bg-secondary: #ffffff;
+    --bg-tertiary: #fafafa;
+    --bg-hover: #e6f7ff;
+    
+    /* 文字颜色 */
+    --text-primary: #262626;
+    --text-secondary: #595959;
+    --text-muted: #8c8c8c;
+    
+    /* 边框和阴影 */
+    --border-color: #e8e8e8;
+    --border-light: #f0f0f0;
+    --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.08);
+    --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.1);
+    --shadow-lg: 0 8px 24px rgba(0, 0, 0, 0.12);
+    
+    /* 圆角 */
+    --radius-sm: 4px;
+    --radius-md: 8px;
+    --radius-lg: 12px;
+    
+    /* 过渡 */
+    --transition-fast: 0.2s ease;
+    --transition-normal: 0.3s ease;
+}
+
+/* ==================== 全局重置 ==================== */
+* {
+    box-sizing: border-box;
+}
+
+body {
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+    line-height: 1.6;
+}
+
+/* 滚动条美化 */
+::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+}
+
+::-webkit-scrollbar-track {
+    background: var(--bg-tertiary);
+    border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb {
+    background: #c1c1c1;
+    border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+    background: #a8a8a8;
+}
+
+/* ==================== 导航栏样式 ==================== */
+.navbar {
+    background: var(--bg-secondary) !important;
+    border-bottom: 1px solid var(--border-color);
+    box-shadow: var(--shadow-sm);
+}
+
+.navbar-nav > li > a {
+    color: var(--text-secondary) !important;
+    padding: 15px 20px !important;
+    transition: all var(--transition-fast);
+}
+
+.navbar-nav > li > a:hover,
+.navbar-nav > li > a:focus {
+    color: var(--primary-color) !important;
+    background: var(--bg-hover) !important;
+}
+
+/* 用户头像 */
+.user-image {
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    border: 2px solid var(--border-color);
+    transition: all var(--transition-fast);
+}
+
+.user-image:hover {
+    border-color: var(--primary-color);
+}
+
+/* 下拉菜单 */
+.dropdown-menu {
+    background: var(--bg-secondary);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-md);
+    box-shadow: var(--shadow-md);
+}
+
+.dropdown-menu > li > a {
+    color: var(--text-secondary);
+    padding: 10px 20px;
+    transition: all var(--transition-fast);
+}
+
+.dropdown-menu > li > a:hover {
+    background: var(--bg-hover);
+    color: var(--primary-color);
+}
+
+/* ==================== 侧边栏样式 ==================== */
+.sidebar {
+    background: var(--bg-secondary);
+    border-right: 1px solid var(--border-color);
+}
+
+.sidebar-menu {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+}
+
+.sidebar-menu > li {
+    margin: 4px 0;
+}
+
+.sidebar-menu > li > a {
+    display: flex;
+    align-items: center;
+    padding: 12px 20px;
+    color: var(--text-secondary);
+    text-decoration: none;
+    transition: all var(--transition-fast);
+    border-left: 3px solid transparent;
+}
+
+.sidebar-menu > li > a:hover,
+.sidebar-menu > li.active > a {
+    background: var(--bg-hover);
+    color: var(--primary-color);
+    border-left-color: var(--primary-color);
+}
+
+.sidebar-menu > li > a > .glyphicon {
+    margin-right: 12px;
+    width: 20px;
+    text-align: center;
+    color: var(--text-muted);
+}
+
+.sidebar-menu > li > a:hover > .glyphicon,
+.sidebar-menu > li.active > a > .glyphicon {
+    color: var(--primary-color);
+}
+
+/* ==================== 按钮样式 ==================== */
+.btn {
+    border-radius: var(--radius-md);
+    padding: 8px 20px;
+    font-weight: 500;
+    transition: all var(--transition-fast);
+    border: none;
+}
+
+.btn-primary {
+    background: var(--primary-color);
+    color: white;
+}
+
+.btn-primary:hover {
+    background: var(--primary-dark);
+    transform: translateY(-1px);
+    box-shadow: var(--shadow-sm);
+}
+
+.btn-success {
+    background: var(--secondary-color);
+    color: white;
+}
+
+.btn-success:hover {
+    background: #389e0d;
+}
+
+.btn-danger {
+    background: #ff4d4f;
+    color: white;
+}
+
+.btn-danger:hover {
+    background: #cf1322;
+}
+
+.btn-warning {
+    background: #faad14;
+    color: white;
+}
+
+.btn-warning:hover {
+    background: #d48806;
+}
+
+.btn-default {
+    background: var(--bg-secondary);
+    color: var(--text-primary);
+    border: 1px solid var(--border-color);
+}
+
+.btn-default:hover {
+    border-color: var(--primary-color);
+    color: var(--primary-color);
+}
+
+/* ==================== 表单样式 ==================== */
+.form-control {
+    background: var(--bg-secondary);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-md);
+    color: var(--text-primary);
+    padding: 10px 14px;
+    transition: all var(--transition-fast);
+}
+
+.form-control:focus {
+    border-color: var(--primary-color);
+    box-shadow: 0 0 0 3px rgba(24, 144, 255, 0.1);
+    outline: none;
+}
+
+.form-control::placeholder {
+    color: var(--text-muted);
+}
+
+.form-group label {
+    color: var(--text-secondary);
+    font-weight: 500;
+    margin-bottom: 8px;
+}
+
+/* ==================== 卡片样式 ==================== */
+.card {
+    background: var(--bg-secondary);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-sm);
+    transition: all var(--transition-fast);
+}
+
+.card:hover {
+    box-shadow: var(--shadow-md);
+}
+
+.card-header {
+    background: var(--bg-tertiary);
+    border-bottom: 1px solid var(--border-light);
+    padding: 16px 20px;
+    font-weight: 600;
+    color: var(--text-primary);
+    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+}
+
+.card-body {
+    padding: 20px;
+}
+
+/* ==================== 表格样式 ==================== */
+.table {
+    background: transparent;
+    border-collapse: separate;
+    border-spacing: 0;
+}
+
+.table thead th {
+    background: var(--bg-tertiary);
+    color: var(--text-secondary);
+    font-weight: 600;
+    font-size: 13px;
+    padding: 14px 16px;
+    border: none;
+    border-bottom: 2px solid var(--border-color);
+}
+
+.table tbody td {
+    padding: 14px 16px;
+    border: none;
+    border-bottom: 1px solid var(--border-light);
+    color: var(--text-secondary);
+    vertical-align: middle;
+}
+
+.table tbody tr {
+    transition: all var(--transition-fast);
+}
+
+.table tbody tr:hover {
+    background: var(--bg-hover);
+}
+
+.table tbody tr:hover td {
+    color: var(--text-primary);
+}
+
+/* ==================== 徽章样式 ==================== */
+.badge {
+    padding: 4px 10px;
+    border-radius: 12px;
+    font-weight: 500;
+    font-size: 12px;
+}
+
+.badge-primary {
+    background: var(--primary-color);
+    color: white;
+}
+
+.badge-success {
+    background: var(--secondary-color);
+    color: white;
+}
+
+.badge-danger {
+    background: #ff4d4f;
+    color: white;
+}
+
+.badge-warning {
+    background: #faad14;
+    color: white;
+}
+
+/* ==================== 分页样式 ==================== */
+.pagination > li > a,
+.pagination > li > span {
+    background: var(--bg-secondary);
+    border: 1px solid var(--border-color);
+    color: var(--text-secondary);
+    padding: 8px 14px;
+    transition: all var(--transition-fast);
+}
+
+.pagination > li > a:hover {
+    background: var(--bg-hover);
+    border-color: var(--primary-color);
+    color: var(--primary-color);
+}
+
+.pagination > .active > a,
+.pagination > .active > span {
+    background: var(--primary-color);
+    border-color: var(--primary-color);
+    color: white;
+}
+
+/* ==================== 模态框样式 ==================== */
+.modal-content {
+    background: var(--bg-secondary);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-lg);
+}
+
+.modal-header {
+    border-bottom: 1px solid var(--border-color);
+    padding: 16px 20px;
+}
+
+.modal-title {
+    color: var(--text-primary);
+    font-weight: 600;
+}
+
+.modal-body {
+    padding: 20px;
+}
+
+.modal-footer {
+    border-top: 1px solid var(--border-color);
+    padding: 12px 20px;
+}
+
+/* ==================== 面板样式 ==================== */
+.panel {
+    background: var(--bg-secondary);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-sm);
+}
+
+.panel-heading {
+    background: var(--bg-tertiary);
+    border-bottom: 1px solid var(--border-light);
+    padding: 14px 18px;
+    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+    font-weight: 600;
+    color: var(--text-primary);
+}
+
+.panel-body {
+    padding: 18px;
+}
+
+/* ==================== 标签页样式 ==================== */
+.nav-tabs {
+    border-bottom: 1px solid var(--border-color);
+}
+
+.nav-tabs > li > a {
+    color: var(--text-muted);
+    padding: 12px 20px;
+    border: none;
+    border-bottom: 2px solid transparent;
+    background: transparent;
+    transition: all var(--transition-fast);
+}
+
+.nav-tabs > li > a:hover {
+    color: var(--primary-color);
+    background: var(--bg-hover);
+    border-color: transparent;
+}
+
+.nav-tabs > li.active > a,
+.nav-tabs > li.active > a:hover {
+    color: var(--primary-color);
+    background: transparent;
+    border: none;
+    border-bottom: 2px solid var(--primary-color);
+}
+
+.tab-content {
+    padding: 20px 0;
+}
+
+/* ==================== 提示信息样式 ==================== */
+.alert {
+    border: 1px solid transparent;
+    border-radius: var(--radius-md);
+    padding: 12px 16px;
+}
+
+.alert-success {
+    background: #f6ffed;
+    border-color: #b7eb8f;
+    color: #52c41a;
+}
+
+.alert-danger {
+    background: #fff2f0;
+    border-color: #ffccc7;
+    color: #ff4d4f;
+}
+
+.alert-warning {
+    background: #fffbe6;
+    border-color: #ffe58f;
+    color: #faad14;
+}
+
+.alert-info {
+    background: #e6f7ff;
+    border-color: #91d5ff;
+    color: var(--primary-color);
+}
+
+/* ==================== 响应式调整 ==================== */
+@media (max-width: 768px) {
+    .sidebar {
+        transform: translateX(-100%);
+        transition: transform var(--transition-normal);
+    }
+    
+    .sidebar.open {
+        transform: translateX(0);
+    }
+    
+    .card {
+        margin-bottom: 16px;
+    }
+}
+
+/* ==================== 页面内容区域 ==================== */
+.content-wrapper {
+    background: var(--bg-primary);
+}
+
+.content {
+    padding: 20px;
+}
+
+/* 小部件盒子 */
+.small-box {
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-sm);
+}
+
+.small-box:hover {
+    box-shadow: var(--shadow-md);
+}
+
+/* 列表组 */
+.list-group-item {
+    background: var(--bg-secondary);
+    border-color: var(--border-light);
+}
+
+.list-group-item:hover {
+    background: var(--bg-hover);
+}
+
+/* 时间线 */
+.timeline {
+    background: transparent;
+}
+
+.timeline > li > .timeline-item {
+    background: var(--bg-secondary);
+    border-color: var(--border-color);
+    border-radius: var(--radius-md);
+    box-shadow: var(--shadow-sm);
+}
+
+/* 用户面板特殊样式 */
+.user-panel {
+    background: var(--bg-secondary);
+    border-bottom: 1px solid var(--border-color);
+}
+
+.user-panel .info {
+    color: var(--text-primary);
+}
+
+.user-panel .info p {
+    color: var(--text-secondary);
+}
