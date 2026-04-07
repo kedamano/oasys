@@ -57,6 +57,8 @@ maximum-scale=1, user-scalable=no">
 		</div>
 	</div>
 
+	<!-- AI助手组件 -->
+	<#include "/common/ai-assistant.ftl">
 
 </body>
 
