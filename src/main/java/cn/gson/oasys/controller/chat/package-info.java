@@ -1,7 +1,7 @@
 
 /**
  * 讨论区
- * @author luoxiang
+ * @author lcl
  *
  */
 package cn.gson.oasys.controller.chat;

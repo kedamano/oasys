@@ -96,9 +96,9 @@ public class AddrController {
 			@RequestParam(value="page",defaultValue="0") int page,
 			@RequestParam(value="size",defaultValue="10") int size
 			) {
-		User user=uDao.findOne(userId);
+		User user=uDao.findById(userId).orElse(null);
 		Set<String> catalogs=auDao.findByUser(user);
-		Pageable pa=new PageRequest(page, size,new Sort(Direction.ASC, "dept"));
+		Pageable pa = PageRequest.of(page, size, Direction.ASC, "dept");
 		Page<User> userspage=uDao.findAll(pa);
 		List<User> users=userspage.getContent();
 		List<DirectorUser> nothandles=auDao.findByUserAndShareuserNotNullAndHandle(user,false);
@@ -117,8 +117,8 @@ public class AddrController {
 	public @ResponseBody Boolean changeType(@RequestParam(value="did")Long did,@SessionAttribute("userId") Long userId,@RequestParam(value="catalog")String catalog){
 		System.out.println("did:"+did);
 		System.out.println("catalog:"+catalog);
-		User user=uDao.findOne(userId);
-		Director d=addressDao.findOne(did);
+		User user=uDao.findById(userId).orElse(null);
+		Director d=addressDao.findById(did).orElse(null);
 		DirectorUser du=auDao.findByDirectorAndUser(d, user);
 		du.setCatalogName(catalog);
 		addressUserService.save(du);
@@ -140,7 +140,7 @@ public class AddrController {
 			@RequestParam(value="oldtypename")String oldtypename,
 			@SessionAttribute("userId") Long userId
 			){
-		User user=uDao.findOne(userId);
+		User user=uDao.findById(userId).orElse(null);
 		List<DirectorUser> dus=auDao.findByCatalogNameAndUser(oldtypename, user);
 		for (DirectorUser directorUser : dus) {
 			directorUser.setCatalogName(typename);
@@ -154,7 +154,7 @@ public class AddrController {
 	 */
 	@RequestMapping("inmessshow")
 	public String inMessShow(Model model,@RequestParam(value="userId")Long userId){
-		User user=uDao.findOne(userId);
+		User user=uDao.findById(userId).orElse(null);
 		model.addAttribute("user", user);
 		return "address/inmessshow";
 	}
@@ -164,15 +164,15 @@ public class AddrController {
 	 */
 	@RequestMapping("outmessshow")
 	public String outMessShow(Model model,@RequestParam("director") Long director,@SessionAttribute("userId") Long userId){
-		Director d=addressDao.findOne(director);
-		User user=uDao.findOne(userId);
+		Director d=addressDao.findById(director).orElse(null);
+		User user=uDao.findById(userId).orElse(null);
 		DirectorUser du=auDao.findByDirectorAndUser(d, user);
 		if(Objects.isNull(d) || Objects.isNull(du)){
 			System.out.println("权限不匹配，不能操作");
 			return "redirect:/notlimit";
 		}
 		if(d.getAttachment()!=null){
-			model.addAttribute("imgpath", atDao.findOne(d.getAttachment()).getAttachmentPath());
+			model.addAttribute("imgpath", atDao.findById(d.getAttachment()).orElse(null).getAttachmentPath());
 		}else{
 			model.addAttribute("imgpath", "/timg.jpg");
 		}
@@ -188,11 +188,11 @@ public class AddrController {
 	@RequestMapping("addaddress")
 	public String addAddress(HttpServletRequest req,@RequestParam(value="did",required=false) Long did,HttpSession session,
 			@SessionAttribute("userId") Long userId, Model model){
-		User user=uDao.findOne(userId);
+		User user=uDao.findById(userId).orElse(null);
 		Set<String> calogs=auDao.findByUser(user);
 		model.addAttribute("calogs", calogs);
 		if(!StringUtils.isEmpty(did)){
-			Director director=addressDao.findOne(did);
+			Director director=addressDao.findById(did).orElse(null);
 			System.out.println();
 			if(Objects.isNull(director)|| !Objects.equals(director.getMyuser().getUserId(), userId)){
 				System.out.println("权限不匹配，不能操作");
@@ -215,7 +215,7 @@ public class AddrController {
 	public String savaAddress(@Valid Director director,DirectorUser directorUser,BindingResult br,@RequestParam("file")MultipartFile file,HttpSession session,
 			Model model,@SessionAttribute("userId") Long userId,HttpServletRequest req) throws PinyinException, IllegalStateException, IOException{
 
-		User user=uDao.findOne(userId);
+		User user=uDao.findById(userId).orElse(null);
 		ResultVO res = BindingResultVOUtil.hasErrors(br);
 		if (!ResultEnum.SUCCESS.getCode().equals(res.getCode())) {
 			System.out.println("输入信息有误！");
@@ -227,7 +227,7 @@ public class AddrController {
 				/*修改*/
 				
 				Long did=Long.parseLong(session.getAttribute("did")+"");
-				Director di=addressDao.findOne(did);
+				Director di=addressDao.findById(did).orElse(null);
 				director.setDirectorId(di.getDirectorId());
 				director.setAttachment(di.getAttachment());
 				DirectorUser dc=auDao.findByDirectorAndUser(director, user);
@@ -257,10 +257,10 @@ public class AddrController {
 	 */
 	@RequestMapping("deletedirector")
 	public String deleteDirector(@SessionAttribute("userId") Long userId,Model model,@RequestParam(value="did",required=false) Long did){
-		DirectorUser du=auDao.findOne(did);
+		DirectorUser du=auDao.findById(did).orElse(null);
 		Director director=du.getDirector();
 		List<DirectorUser> dires=auDao.findByDirector(director);
-		User user=uDao.findOne(userId);
+		User user=uDao.findById(userId).orElse(null);
 		if(!Objects.equals(du.getUser().getUserId(), userId)){
 			System.out.println("权限不匹配，不能删除");
 			return "redirect:/notlimit";
@@ -291,7 +291,7 @@ public class AddrController {
 	 */
 	@RequestMapping("deletetypename")
 	public String deletetypename(@RequestParam(value="typename") String typename,@SessionAttribute("userId") Long userId){
-		User user=uDao.findOne(userId);
+		User user=uDao.findById(userId).orElse(null);
 		List<DirectorUser> dus=auDao.findByCatalogNameAndUser(typename, user);
 		for (DirectorUser directorUser : dus) {
 			directorUser.setCatalogName(null);
@@ -308,7 +308,7 @@ public class AddrController {
 			@RequestParam(value="oldtypename",required=false) String oldtypename,
 			@SessionAttribute("userId") Long userId,Model model){
 		System.out.println("进来这个了么？");
-		User user=uDao.findOne(userId);
+		User user=uDao.findById(userId).orElse(null);
 		if(oldtypename!=null){
 			List<DirectorUser> dus=auDao.findByCatalogNameAndUser(oldtypename, user);
 			for (DirectorUser directorUser : dus) {
@@ -335,15 +335,15 @@ public class AddrController {
 			@RequestParam(value="catalog",required=false)String catalog,
 			@RequestParam(value="duid",required=false)Long duid,
 			Model model,@SessionAttribute("userId") Long userId){
-		User user=uDao.findOne(userId);
+		User user=uDao.findById(userId).orElse(null);
 		List<Order> orders=new ArrayList<>();
 		orders.add(new Order(Direction.ASC, "handle"));
 		orders.add(new Order(Direction.DESC, "sharetime"));
-		Sort sort=new Sort(orders);
-		Pageable pa=new PageRequest(page, size, sort);
+		Sort sort=Sort.by(orders);
+		Pageable pa=PageRequest.of(page, size, sort);
 		Page<DirectorUser> duspage=auDao.findByShareuser(user, pa);
 		if(!StringUtils.isEmpty(duid)){
-			DirectorUser du=auDao.findOne(duid);
+			DirectorUser du=auDao.findById(duid).orElse(null);
 			System.out.println();
 			du.setCatalogName(catalog);
 			du.setHandle(true);
@@ -374,8 +374,8 @@ public class AddrController {
 			@RequestParam(value="baseKey",required=false) String baseKey,
 			Model model,@SessionAttribute("userId") Long userId
 			){
-		User user=uDao.findOne(userId);
-		Pageable pa=new PageRequest(page, size, new Sort(Direction.DESC, "sharetime"));
+		User user=uDao.findById(userId).orElse(null);
+		Pageable pa = PageRequest.of(page, size, Direction.DESC, "sharetime");
 		Page<DirectorUser> duspage=auDao.findByShareuser(user, pa);
 		if(!StringUtils.isEmpty(baseKey)){
 			duspage=auDao.findBaseKey("%"+baseKey+"%",user,pa);
@@ -399,12 +399,12 @@ public class AddrController {
 	public String shareOther(@SessionAttribute("userId")Long userId,@RequestParam(value="directors[]") Long[] directors,
 			Model model,
 			@RequestParam(value="sharedirector") Long sharedirector){
-		User user=uDao.findOne(userId);
-		Director director=addressDao.findOne(sharedirector);
+		User user=uDao.findById(userId).orElse(null);
+		Director director=addressDao.findById(sharedirector).orElse(null);
 		List<User> users=new ArrayList<>();
 		List<DirectorUser> dus=new ArrayList<>();
 		for (int i = 0; i < directors.length; i++) {
-			User shareuser=uDao.findOne(directors[i]);
+			User shareuser=uDao.findById(directors[i]).orElse(null);
 			System.out.println("分享的用户:"+shareuser);
 			DirectorUser du=auDao.findByDirectorAndUser(director, shareuser);
 			if(Objects.isNull(du)){
@@ -439,7 +439,7 @@ public class AddrController {
 	@RequestMapping("modalshare")
 	public String modalShare(@RequestParam(value="page",defaultValue="0") int page,Model model,
 			@RequestParam(value="size",defaultValue="10") int size){
-		Pageable pa=new PageRequest(0, 10);
+		Pageable pa=PageRequest.of(0, 10);
 		Page<User> userspage=uDao.findAll(pa);
 		List<User> users=userspage.getContent();
 		model.addAttribute("modalurl", "modalpaging");
@@ -456,7 +456,7 @@ public class AddrController {
 	public String modalPaging(@RequestParam(value="page",defaultValue="0") int page,Model model,
 			@RequestParam(value="size",defaultValue="10") int size,
 			@RequestParam(value="baseKey",required=false) String baseKey){
-		Pageable pa=new PageRequest(page, size);
+		Pageable pa=PageRequest.of(page, size);
 		Page<User> userspage=null;
 		List<User> users=null;
 		if(!StringUtils.isEmpty(baseKey)){
@@ -492,7 +492,7 @@ public class AddrController {
 		if(!StringUtils.isEmpty(outtype)){
 			model.addAttribute("outtype", outtype);
 		}	
-		Pageable pa=new PageRequest(0, 10);
+		Pageable pa = PageRequest.of(0, 10);
 		
 		Page<User> userspage=uDao.findAll(pa);
 		List<User> users=userspage.getContent();
@@ -518,7 +518,7 @@ public class AddrController {
 			@RequestParam(value="alph",defaultValue="ALL") String alph
 			){
 		Page<User> userspage=null;
-		Pageable pa=new PageRequest(page, size);
+		Pageable pa = PageRequest.of(page, size);
 		if(StringUtils.isEmpty(baseKey)){
 			if("ALL".equals(alph)){
 				userspage=uDao.findAll(pa);

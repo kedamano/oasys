@@ -5,6 +5,7 @@ import java.io.IOException;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Base64;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
@@ -93,16 +94,16 @@ public class MailServices {
 	 */
 	public Page<Pagemail> recive(int page,int size,User tu,String val,String title){
 		Page<Pagemail> pagelist=null;
-		Pageable pa=new PageRequest(page, size);
+		Pageable pa=PageRequest.of(page, size);
 		List<Order> orders = new ArrayList<>();
 		SystemStatusList status=sdao.findByStatusModelAndStatusName("aoa_in_mail_list", val);
 		SystemTypeList type=tydao.findByTypeModelAndTypeName("aoa_in_mail_list", val);
 		if(("收件箱").equals(title)){
-			if(StringUtil.isEmpty(val)){
-				orders.add(new Order(Direction.ASC, "read"));
-				Sort sort = new Sort(orders);
-				pa=new PageRequest(page, size,sort);
-				pagelist=mrdao.findmail(tu,false,pa);
+if(StringUtil.isEmpty(val)){
+			orders.add(new Order(Direction.ASC, "read"));
+			Sort sort = Sort.by(orders);
+			pa=PageRequest.of(page, size,sort);
+			pagelist=mrdao.findmail(tu,false,pa);
 			}else if(!Objects.isNull(status)){
 				pagelist=mrdao.findmailbystatus(tu,status.getStatusId(),false,pa);
 			}else if(!Objects.isNull(type)){
@@ -113,8 +114,8 @@ public class MailServices {
 		}else{
 			if(StringUtil.isEmpty(val)){
 				orders.add(new Order(Direction.ASC, "read"));
-				Sort sort = new Sort(orders);
-				pa=new PageRequest(page, size,sort);
+				Sort sort = Sort.by(orders);
+				pa=PageRequest.of(page, size,sort);
 				pagelist=mrdao.findmail(tu,true,pa);
 			}else if(!Objects.isNull(status)){
 				pagelist=mrdao.findmailbystatus(tu,status.getStatusId(),true,pa);
@@ -137,7 +138,7 @@ public class MailServices {
 		for (int i = 0; i < maillist.size(); i++) {
 			Map<String,Object> result=new HashMap<>();
 			String typename=tydao.findname(maillist.get(i).getMailType());
-			SystemStatusList status=sdao.findOne(maillist.get(i).getMailStatusid());
+			SystemStatusList status=sdao.findById(maillist.get(i).getMailStatusid()).orElse(null);
 			result.put("typename", typename);
 			result.put("statusname", status.getStatusName());
 			result.put("statuscolor", status.getStatusColor());
@@ -159,15 +160,15 @@ public class MailServices {
 	 */
 	public Page<Inmaillist> inmail(int page,int size,User tu,String val,String title){
 		Page<Inmaillist> pagemail=null;
-		Pageable pa=new PageRequest(page, size);
+		Pageable pa=PageRequest.of(page, size);
 		List<Order> orders = new ArrayList<>();
 		SystemStatusList status=sdao.findByStatusModelAndStatusName("aoa_in_mail_list", val);
 		SystemTypeList type=tydao.findByTypeModelAndTypeName("aoa_in_mail_list", val);
 		if(("发件箱").equals(title)){
 		if(StringUtil.isEmpty(val)){
 			orders.add(new Order(Direction.DESC, "mailStatusid"));
-			Sort sort = new Sort(orders);
-			pa=new PageRequest(page, size,sort);
+			Sort sort = Sort.by(orders);
+			pa=PageRequest.of(page, size,sort);
 			pagemail=imdao.findByPushAndMailUseridAndDelOrderByMailCreateTimeDesc(true,tu,false,pa);
 		}else if(!Objects.isNull(status)){
 			pagemail=imdao.findByMailUseridAndMailStatusidAndPushAndDelOrderByMailCreateTimeDesc(tu, status.getStatusId(),true,false, pa);
@@ -179,10 +180,10 @@ public class MailServices {
 		}else{
 			//草稿箱
 			if(StringUtil.isEmpty(val)){
-				orders.add(new Order(Direction.DESC, "mailStatusid"));
-				Sort sort = new Sort(orders);
-				pa=new PageRequest(page, size,sort);
-				pagemail=imdao.findByPushAndMailUseridAndDelOrderByMailCreateTimeDesc(false,tu,false,pa);
+orders.add(new Order(Direction.DESC, "mailStatusid"));
+			Sort sort = Sort.by(orders);
+			pa=PageRequest.of(page, size,sort);
+			pagemail=imdao.findByPushAndMailUseridAndDelOrderByMailCreateTimeDesc(false,tu,false,pa);
 			}else if(!Objects.isNull(status)){
 				pagemail=imdao.findByMailUseridAndMailStatusidAndPushAndDelOrderByMailCreateTimeDesc(tu, status.getStatusId(),false,false, pa);
 			}else if(!Objects.isNull(type)){
@@ -203,7 +204,7 @@ public class MailServices {
 		for (int i = 0; i < maillist.size(); i++) {
 			Map<String,Object> result=new HashMap<>();
 			String typename=tydao.findname(maillist.get(i).getMailType());
-			SystemStatusList status=sdao.findOne(maillist.get(i).getMailStatusid());
+			SystemStatusList status=sdao.findById(maillist.get(i).getMailStatusid()).orElse(null);
 			result.put("typename", typename);
 			result.put("statusname", status.getStatusName());
 			result.put("statuscolor", status.getStatusColor());
@@ -231,11 +232,11 @@ public class MailServices {
 	public Page<Mailnumber> index(int page,int size,User tu,String val,Model model){
 		Page<Mailnumber> account=null;
 		List<Order> orders = new ArrayList<>();
-		Pageable pa=new PageRequest(page, size);
+		Pageable pa=PageRequest.of(page, size);
 		if(StringUtil.isEmpty(val)){
 			orders.addAll(Arrays.asList(new Order(Direction.ASC, "status"), new Order(Direction.DESC, "mailCreateTime")));
-			Sort sort = new Sort(orders);
-			pa=new PageRequest(page, size, sort);
+			Sort sort = Sort.by(orders);
+			pa=PageRequest.of(page, size, sort);
 			account=mdao.findByMailUserId(tu,pa);
 		}else if (("类型").equals(val)) {
 			account=mdao.findByMailUserIdOrderByMailType(tu,pa);
@@ -259,7 +260,7 @@ public class MailServices {
 		List<Map<String, Object>> list = new ArrayList<>();
 		for (int i = 0; i < account.size(); i++) {
 			Map<String, Object> result=new HashMap<>();
-			SystemStatusList status=sdao.findOne(account.get(i).getStatus());
+			SystemStatusList status=sdao.findById(account.get(i).getStatus()).orElse(null);
 			result.put("accountid", account.get(i).getMailNumberId());
 			result.put("typename", tydao.findname(account.get(i).getMailType()));
 			result.put("statusname", status.getStatusName());
@@ -309,7 +310,7 @@ public class MailServices {
 	 * 删除账号
 	 */
 	public void dele(Long id){
-		mdao.delete(id);
+		mdao.deleteById(id);
 	}
 	
 	/**
@@ -423,8 +424,8 @@ public class MailServices {
 			messageBodyPart.setDataHandler(new DataHandler(source));
 			// 添加附件的标题
 			// 这里很重要，通过下面的Base64编码的转换可以保证你的中文附件标题名在发送时不会变成乱码
-			sun.misc.BASE64Encoder enc = new sun.misc.BASE64Encoder();
-			messageBodyPart.setFileName("=?GBK?B?"+ enc.encode(filename.getBytes()) + "?=");
+			String encodedFilename = Base64.getEncoder().encodeToString(filename.getBytes("GBK"));
+			messageBodyPart.setFileName("=?GBK?B?"+ encodedFilename + "?=");
 			multipart.addBodyPart(messageBodyPart);
 			
 			// 将multipart对象放到message中

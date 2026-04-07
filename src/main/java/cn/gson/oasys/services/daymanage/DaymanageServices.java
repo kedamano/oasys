@@ -24,7 +24,7 @@ public class DaymanageServices {
 	
 	public List<ScheduleList> aboutmeschedule(Long userId){
 		
-		User user = udao.findOne(userId);
+		User user = udao.findById(userId).orElse(null);
 		List<User> users = new ArrayList<>();
 		users.add(user);
 		List<ScheduleList> aboutmerc = new ArrayList<>();

@@ -4,8 +4,8 @@ package cn.gson.oasys.common.formValid;
  * Description:
  * http请求返回的最外层对象
  *
- * @author zzy
- * @create 2017-09-07 13:38
+ * @author lcl
+ * @create 2026-04-07 22:34
  */
 
 public class ResultVO<T> {

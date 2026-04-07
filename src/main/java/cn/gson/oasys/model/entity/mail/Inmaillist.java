@@ -11,8 +11,7 @@ import javax.persistence.JoinColumn;
 import javax.persistence.ManyToOne;
 import javax.persistence.Table;
 import javax.persistence.Transient;
-
-import org.hibernate.validator.constraints.NotEmpty;
+import javax.validation.constraints.NotBlank;
 
 import cn.gson.oasys.model.entity.note.Attachment;
 import cn.gson.oasys.model.entity.user.User;
@@ -38,11 +37,11 @@ public class Inmaillist {
 	private User mailUserid;//发件人id
 	
 	@Column(name="mail_title")
-	@NotEmpty(message="邮件主题不能为空")
+	@NotBlank(message="邮件主题不能为空")
 	private String mailTitle;//邮件主题
 	
 	@Column(name="mail_content")
-	@NotEmpty(message="邮件内容不能为空")
+	@NotBlank(message="邮件内容不能为空")
 	private String content;//邮件内容
 	
 	@Column(name="in_receiver")

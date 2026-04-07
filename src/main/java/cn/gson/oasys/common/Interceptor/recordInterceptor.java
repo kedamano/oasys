@@ -9,6 +9,7 @@ import cn.gson.oasys.model.entity.role.Rolemenu;
 import cn.gson.oasys.model.entity.system.SystemMenu;
 import cn.gson.oasys.model.entity.user.User;
 import cn.gson.oasys.model.entity.user.UserLog;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 import org.springframework.web.servlet.handler.HandlerInterceptorAdapter;
@@ -25,52 +26,53 @@ import java.util.List;
 @Component
 public class recordInterceptor extends HandlerInterceptorAdapter{
 
-	
-	Tool tool;
-	
-
-
+	@Autowired
+	private Tool tool;
 
 	@Override
 	public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler)
 			throws Exception {
 		
+		String uri = request.getRequestURI();
+		System.out.println("[Interceptor] 拦截到请求: " + uri);
+		
 		HttpSession session=request.getSession();
 		if(!StringUtils.isEmpty(session.getAttribute("userId"))){
-		//导入dao类
-		UserDao udao=tool.getBean(UserDao.class, request);
-		RolepowerlistDao rpdao=tool.getBean(RolepowerlistDao.class, request);
-		Long uid=Long.parseLong(session.getAttribute("userId")+"");
-		User user=udao.findOne(uid);
-		List<Rolemenu> oneMenuAll=rpdao.findbyparentxianall(0L, user.getRole().getRoleId(), true,false);
-		List<Rolemenu> twoMenuAll=rpdao.findbyparentsxian(0L, user.getRole().getRoleId(), true,false);
-		List<Rolemenu>  all=new ArrayList<>();
-		//获取当前访问的路径
-		String url = request.getRequestURL().toString();
-		String zhuan="notlimit";
-		
-		if(oneMenuAll.size()>0){
+			//导入dao类
+			UserDao udao=tool.getBean(UserDao.class, request);
+			RolepowerlistDao rpdao=tool.getBean(RolepowerlistDao.class, request);
+			Long uid=Long.parseLong(session.getAttribute("userId")+"");
+			User user=udao.findById(uid).orElse(null);
+			List<Rolemenu> oneMenuAll=rpdao.findbyparentxianall(0L, user.getRole().getRoleId(), true,false);
+			List<Rolemenu> twoMenuAll=rpdao.findbyparentsxian(0L, user.getRole().getRoleId(), true,false);
+			List<Rolemenu>  all=new ArrayList<>();
+			//获取当前访问的路径
+			String url = request.getRequestURL().toString();
+			String zhuan="notlimit";
+			
+			if(oneMenuAll.size()>0){
 				all.addAll(oneMenuAll);
 			}
 			if(twoMenuAll.size()>0){
 				all.addAll(twoMenuAll);
 			}
+			
+			// 权限检查：如果访问的URL在权限列表中，但用户没有权限，则转发到无权限页面
 			for (Rolemenu rolemenu : all) {
-				if(!rolemenu.getMenuUrl().equals(url)){
-					
-					return true;
-				}else{
+				if(rolemenu.getMenuUrl().equals(url)){
+					// 用户有权限访问此URL
 					request.getRequestDispatcher(zhuan).forward(request, response);
+					return false;
 				}
-				
 			}
+			// 循环结束，说明URL不在权限控制列表中，允许访问
+			return true;
 			
 		}else{
-			response.sendRedirect("/logins");
+			// 未登录，重定向到登录页面
+			response.sendRedirect(request.getContextPath() + "/logins");
 			return false;
 		}
-		
-		return super.preHandle(request, response, handler);
 	}
 
 
@@ -101,7 +103,7 @@ public class recordInterceptor extends HandlerInterceptorAdapter{
 		if(StringUtils.isEmpty(id)){
 			return ;
 		}
-		uLog.setUser(userDao.findOne(id));
+		uLog.setUser(userDao.findById(id).orElse(null));
 		//从菜单表里面匹配
 		List<SystemMenu> sMenus=(List<SystemMenu>) systemMenuDao.findAll();
 		for (SystemMenu systemMenu : sMenus) {

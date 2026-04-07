@@ -72,10 +72,10 @@ public class TaskService {
 		}
 	
 	//删除任务中间表
-	public int delete(Long pkid){
+		public int delete(Long pkid){
 		int i=0;
 		if (!Objects.isNull(pkid)){
-			tudao.delete(pkid);
+			tudao.deleteById(pkid);
 			i=1;
 		}
 		return i;
@@ -92,7 +92,7 @@ public class TaskService {
 		 List<Tasklogger> taskLogger = tldao.findByTaskId(taskid);
 		 if(taskLogger.size()!=0){
 			 for (Tasklogger tasklogger2 : taskLogger) {
-				tldao.delete(tasklogger2);
+				tldao.deleteById(tasklogger2.getLoggerId());
 			}
 			 i=1;
 		 }
@@ -103,20 +103,20 @@ public class TaskService {
 	public Page<Tasklist> index(int page,int size,String val,User tu){
 		Page<Tasklist> tasklist=null;
 		List<Order> orders = new ArrayList<>();
-		Pageable pa=new PageRequest(page, size);
+		Pageable pa=PageRequest.of(page, size);
 		if (StringUtil.isEmpty(val)) {
 			// 根据发布人id查询任务
 			orders.addAll(Arrays.asList(new Order(Direction.DESC, "top"), new Order(Direction.DESC, "modifyTime")));
-			Sort sort = new Sort(orders);
-			pa=new PageRequest(page, size, sort);
+			Sort sort = Sort.by(orders);
+			pa=PageRequest.of(page, size, sort);
 			tasklist = tdao.findByUsersId(tu,pa);
 			
 		}else if (("类型").equals(val)) {
 			tasklist = tdao.findByUsersIdOrderByTypeId(tu,pa);
 		} else if (("状态").equals(val)) {
 			orders.addAll(Arrays.asList(new Order(Direction.ASC, "cancel"), new Order(Direction.ASC, "statusId")));
-			Sort sort = new Sort(orders);
-			pa=new PageRequest(page, size, sort);
+			Sort sort = Sort.by(orders);
+			pa=PageRequest.of(page, size, sort);
 			tasklist = tdao.findByUsersId(tu,pa);
 		} else if(("发布时间").equals(val)){
 			tasklist = tdao.findByUsersIdOrderByPublishTimeDesc(tu,pa);
@@ -151,7 +151,7 @@ public class TaskService {
 	}
 	
 	public Page<Tasklist> index3(Long userid,String title,int page,int size){
-		Pageable pa=new PageRequest(page, size);
+		Pageable pa=PageRequest.of(page, size);
 		List<Order> orders = new ArrayList<>();
 		Page<Tasklist> tasklist=null; 
 		// 根据接收人id查询任务id
@@ -165,8 +165,8 @@ public class TaskService {
 
 		if (StringUtil.isEmpty(title)) {
 			orders.addAll(Arrays.asList(new Order(Direction.ASC, "cancel"), new Order(Direction.ASC, "statusId")));
-			Sort sort = new Sort(orders);
-			pa=new PageRequest(page, size, sort);
+			Sort sort = Sort.by(orders);
+			pa=PageRequest.of(page, size, sort);
 			if(taskid.size()>0){
 				
 				tasklist=tdao.findTaskByTaskIds(taskid,pa);
@@ -213,7 +213,7 @@ public class TaskService {
 					Long statusid = tudao.findByuserIdAndTaskId(userid, tid);
 					
 					// 查询发布人
-					User ptu = udao.findOne(task.get(i).getUsersId().getUserId());
+					User ptu = udao.findById(task.get(i).getUsersId().getUserId()).orElse(null);
 					String username = ptu.getUserName();
 					String deptname = ddao.findname(ptu.getDept().getDeptId());
 					

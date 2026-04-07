@@ -37,9 +37,9 @@ public class PossionController {
 	public String positioneditget(@RequestParam(value = "positionid",required=false) Long positionid,Model model){
 		if(positionid!=null){
 			
-			Position position = pdao.findOne(positionid);
+			Position position = pdao.findById(positionid).orElse(null);
 			System.out.println(position);
-			Dept dept = ddao.findOne(position.getDeptid());
+			Dept dept = ddao.findById(position.getDeptid()).orElse(null);
 			model.addAttribute("positiondept",dept);
 			model.addAttribute("position",position);
 		}
@@ -66,7 +66,7 @@ public class PossionController {
 	
 	@RequestMapping("removeposition")
 	public String removeposition(@RequestParam("positionid") Long positionid,Model model){
-		pdao.delete(positionid);
+		pdao.deleteById(positionid);
 		model.addAttribute("success",1);
 		return "/positionmanage";
 	}

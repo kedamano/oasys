@@ -293,14 +293,6 @@ attachment.roopath=D:/oasys/resources/static/attachment
 
 ---
 
-## 📞 联系我们
-
-- **QQ交流群**：416473872
-- **项目主页**：[GitHub](https://github.com/your-repo/oasys)
-- **问题反馈**：[提交Issue](https://github.com/your-repo/oasys/issues)
-
----
-
 <p align="center">
   <b>Made with ❤️ by OASYS Team</b>
 </p>

@@ -28,7 +28,7 @@ public class StatusService {
 	 * 删除方法
 	 */
 	public void deleteStatus(Long statusId){
-		statusDao.delete(statusId);
+		statusDao.deleteById(statusId);
 	}
 
 }

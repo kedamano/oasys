@@ -1,8 +1,5 @@
-/**
- * 
- */
 /**角色权限
- * @author 宋妈
+ * @author lcl
  *
  */
 package cn.gson.oasys.model.entity.role;

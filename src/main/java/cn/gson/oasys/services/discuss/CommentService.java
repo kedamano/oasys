@@ -19,8 +19,8 @@ public class CommentService {
 		return commentDao.save(comment);
 	}
 	
-	public void deleteComment(Long comment){
-		commentDao.delete(comment);
+	public void deleteComment(Long commentId){
+		commentDao.deleteById(commentId);
 	}
 
 }

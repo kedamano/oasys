@@ -126,8 +126,8 @@ public class ChatManageController {
 		Long discussId=Long.parseLong(req.getParameter("discussId"));
 		Integer page=Integer.parseInt(req.getParameter("page"));
 		System.out.println("第几页："+page);
-		Discuss discuss=discussDao.findOne(discussId);
-		User user=uDao.findOne(userId);
+		Discuss discuss=discussDao.findById(discussId).orElse(null);
+		User user=uDao.findById(userId).orElse(null);
 		if(user.getSuperman()){
 		}else{
 			if(Objects.equals(discuss.getUser().getUserId(), user.getUserId())){
@@ -233,8 +233,8 @@ public class ChatManageController {
 			@RequestParam(value="size",defaultValue="5") int size,
 			@SessionAttribute("userId") Long userId){
 		Long id=Long.parseLong(session.getAttribute("id")+"");
-		User user=uDao.findOne(userId);
-		Discuss discuss=discussDao.findOne(id);
+		User user=uDao.findById(userId).orElse(null);
+		Discuss discuss=discussDao.findById(id).orElse(null);
 		//用来处理vote相关的数据
 		voteService.voteServiceHandle(model, user, discuss);
 		if(user.getSuperman()){
@@ -261,7 +261,7 @@ public class ChatManageController {
 		if(!StringUtils.isEmpty(req.getParameter("id"))){
 			//修改界面的显示
 			Long disId=Long.parseLong(req.getParameter("id"));
-			Discuss discuss=discussDao.findOne(disId);
+			Discuss discuss=discussDao.findById(disId).orElse(null);
 			//回填投票的信息
 			if(!Objects.isNull(discuss.getVoteList())){
 				model.addAttribute("voteList", discuss.getVoteList());
@@ -271,12 +271,12 @@ public class ChatManageController {
 			//回填投票标题的信息
 			session.setAttribute("id", disId);
 			model.addAttribute("discuss", discuss);
-			model.addAttribute("typeName", typeDao.findOne(discuss.getTypeId()).getTypeName());
+			model.addAttribute("typeName", typeDao.findById(discuss.getTypeId()).orElse(null).getTypeName());
 		}
 		if(!StringUtils.isEmpty(req.getAttribute("success"))){
 			model.addAttribute("success", "成功了");
 		}
-		User user=uDao.findOne(userId);
+		User user=uDao.findById(userId).orElse(null);
 		List<SystemTypeList> typeList=typeDao.findByTypeModel("chat");
 		model.addAttribute("typeList", typeList);
 		model.addAttribute("user", user);
@@ -291,7 +291,7 @@ public class ChatManageController {
 		
 		HttpSession session=req.getSession();
 		Long userId=Long.parseLong(session.getAttribute("userId")+"");
-		User user=uDao.findOne(userId);
+		User user=uDao.findById(userId).orElse(null);
 		System.out.println(menu);
 		ResultVO res = BindingResultVOUtil.hasErrors(br);
 		// 校验失败
@@ -301,7 +301,7 @@ public class ChatManageController {
 			//修改处理
 			if(!StringUtils.isEmpty(session.getAttribute("id"))){
 				Long disId=Long.parseLong(session.getAttribute("id")+"");
-				Discuss discuss=discussDao.findOne(disId);
+				Discuss discuss=discussDao.findById(disId).orElse(null);
 				//在此处判断一下是哪种类型，投票又不一样；
 				if(discuss.getTypeId()==21){
 					VoteList vote=discuss.getVoteList();

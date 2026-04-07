@@ -75,7 +75,7 @@ public class AttendceController {
 		long typeId, statusId = 10;
 		Attends attends = null;
 		Long userId = Long.parseLong(session.getAttribute("userId") + "");
-		User user = uDao.findOne(userId);
+		User user = uDao.findById(userId).orElse(null);
 		SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd");
 		Date date = new Date();
 		String nowdate = sdf.format(date);
@@ -152,7 +152,7 @@ public class AttendceController {
 				statusId = 12;
 			}
 			aid = attenceDao.findoffworkid(nowdate, userId);
-			Attends attends2=attenceDao.findOne(aid);
+			Attends attends2=attenceDao.findById(aid).orElse(null);
 			attends2.setAttendsIp(attendip);
 			attenceDao.save(attends2);
 			attendceService.updatetime(date, hourmin, statusId, aid);
@@ -279,7 +279,7 @@ public class AttendceController {
 			model.addAttribute("write", 0);
 		} else if (aid != null) {
 			long id = Long.valueOf(aid);
-			Attends attends = attenceDao.findOne(id);
+			Attends attends = attenceDao.findById(id).orElse(null);
 			model.addAttribute("write", 1);
 			model.addAttribute("attends", attends);
 		}
@@ -290,7 +290,7 @@ public class AttendceController {
 	@RequestMapping("attendceedit2")
 	public String DSAGen(HttpServletRequest request) {
 		long id = Long.valueOf(request.getParameter("id"));
-		Attends attends = attenceDao.findOne(id);
+		Attends attends = attenceDao.findById(id).orElse(null);
 		request.setAttribute("attends", attends);
 		typestatus(request);
 		return "attendce/attendceedit2";
@@ -308,7 +308,7 @@ public class AttendceController {
 		String statusname=request.getParameter("status");
 		SystemStatusList statusList=  statusDao.findByStatusModelAndStatusName("aoa_attends_list", statusname);
 		long id = Long.parseLong(request.getParameter("id"));
-		Attends attends=attenceDao.findOne(id);
+		Attends attends=attenceDao.findById(id).orElse(null);
 		attends.setAttendsRemark(remark);
 		attends.setStatusId(statusList.getStatusId());
 		attenceDao.save(attends);
@@ -384,7 +384,7 @@ public class AttendceController {
 		if (ids.size() == 0) {
 			ids.add(0L);
 		}
-		User user = uDao.findOne(userId);
+		User user = uDao.findById(userId).orElse(null);
 		typestatus(request);
 		Page<Attends> page2 = attendceService.paging(page, baseKey, ids,type, status, time);
 		request.setAttribute("alist", page2.getContent());

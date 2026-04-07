@@ -20,7 +20,7 @@ import javax.imageio.ImageIO;
 
 /**
  * 验证码
- * @author 郭华
+ * @author lcl
  *
  */
 public final class VerifyCodeUtils {

@@ -1,7 +1,7 @@
 
 /**
  * mybatis的类
- * @author luoxiang
+ * @author lcl
  *
  */
 package cn.gson.oasys.mappers;

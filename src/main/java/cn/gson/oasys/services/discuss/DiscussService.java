@@ -54,13 +54,13 @@ public class DiscussService {
 	
 	//删除讨论区
 	public void deleteDiscuss(Long discussId){
-		discussDao.delete(discussId);
+		discussDao.deleteById(discussId);
 	}
 	
 	
 	//查看，并将访问量+1
 	public Discuss addOneDiscuss(Long id){
-		Discuss discuss=discussDao.findOne(id);
+		Discuss discuss=discussDao.findById(id).orElse(null);
 		discuss.setVisitNum(discuss.getVisitNum()+1);
 		return this.save(discuss);
 	}
@@ -78,7 +78,7 @@ public class DiscussService {
 			System.out.println("userid是空的");
 			return discussDao.findAll(pa);
 		}else{
-			User user=uDao.findOne(userId);
+			User user=uDao.findById(userId).orElse(null);
 			if(user.getSuperman()){
 				if (!StringUtils.isEmpty(baseKey)) {
 					System.out.println("查找关键字不为空");
@@ -104,7 +104,7 @@ public class DiscussService {
 	public  Page<Discuss> pagingMe(int page, String baseKey, Long userId, String type, String time, String visitnum) {
 		List<Order> orders = new ArrayList<>();
 		Pageable pa = setPageable(page, type, time, visitnum, orders);
-		User user=uDao.findOne(userId);
+		User user=uDao.findById(userId).orElse(null);
 		if (!StringUtils.isEmpty(baseKey)) {
 			System.out.println("查找关键字不为空");
 			return discussDao.findByUserAndTitleLike(user,"%"+baseKey+"%",pa);
@@ -137,8 +137,8 @@ public class DiscussService {
 			orders.add(new Order(Direction.ASC, "typeId"));
 			orders.add(new Order(Direction.DESC, "modifyTime"));
 		}
-		Sort sort = new Sort(orders);
-		Pageable pa = new PageRequest(page, size, sort);
+		Sort sort = Sort.by(orders);
+		Pageable pa = PageRequest.of(page, size, sort);
 		return pa;
 	}
 	//用来显示信息
@@ -151,12 +151,12 @@ public class DiscussService {
 		Pageable pa;
 		Page<Reply> replyPage = null;
 		if(!StringUtils.isEmpty(selectSort)&& selectSort==1){
-			pa=new PageRequest(page, size,new Sort(Direction.DESC,"replayTime"));
+			pa = PageRequest.of(page, size, Direction.DESC, "replayTime");
 		}else{
-			pa=new PageRequest(page, size,new Sort(Direction.ASC,"replayTime"));
+			pa = PageRequest.of(page, size, Direction.ASC, "replayTime");
 		}
-		Discuss discuss=discussDao.findOne(num);
-		User user=uDao.findOne(userId);
+		Discuss discuss=discussDao.findById(num).orElse(null);
+		User user=uDao.findById(userId).orElse(null);
 		Boolean discussContain=discuss.getUsers().contains(user);
 		int discussLikeNum=discuss.getUsers().size();
 		Set<User> setUsers=discuss.getUsers();
@@ -165,7 +165,7 @@ public class DiscussService {
 		model.addAttribute("setUsers", setUsers);
 		//这句是关键代码，从数据库拿到所有数据，也进行排序，只要在这进行判断
 		if(!StringUtils.isEmpty(selectType)){
-			User user2=uDao.findOne(selectType);
+			User user2=uDao.findById(selectType).orElse(null);
 			replyPage=replyDao.findByDiscussAndUser(discuss, user2, pa);
 		}else{
 			replyPage=replyDao.findByDiscuss(discuss,pa);				//根据讨论id找到所有的回复表
@@ -206,7 +206,7 @@ public class DiscussService {
 	
 	//对回复表进行封装
 	public List<Map<String, Object>> replyPackaging(List<Reply> replyList,Long userId){
-		User user=uDao.findOne(userId);
+		User user=uDao.findById(userId).orElse(null);
 		List<Map<String, Object>> replyMap=new ArrayList<>();
 		for (int i = 0; i < replyList.size(); i++) {
 			Map<String, Object> result=new HashMap<>();
@@ -250,7 +250,7 @@ public class DiscussService {
 		for (int i = 0; i < list.size(); i++) {
 			Map<String, Object> result = new HashMap<>();
 			result.put("id", list.get(i).getDiscussId());
-			result.put("typeName", typeDao.findOne(list.get(i).getTypeId()).getTypeName());
+			result.put("typeName", typeDao.findById(list.get(i).getTypeId()).orElse(null).getTypeName());
 			result.put("userName", list.get(i).getUser().getUserName());
 			if(list.get(i).getUsers()==null){
 				result.put("likeNum", 0);
@@ -261,7 +261,7 @@ public class DiscussService {
 			result.put("title", list.get(i).getTitle());
 			result.put("createTime", list.get(i).getCreateTime());
 			result.put("visitNum", list.get(i).getVisitNum());
-			result.put("typecolor", typeDao.findOne(list.get(i).getTypeId()).getTypeColor());
+			result.put("typecolor", typeDao.findById(list.get(i).getTypeId()).orElse(null).getTypeColor());
 			listMap.add(result);
 		}
 		return listMap;

@@ -29,7 +29,7 @@ public class NotepaperService {
 	private String rootpath;
 	
 	public void delete(Long id){
-		ndao.delete(id);
+		ndao.deleteById(id);
 	}
 
 	//@PostConstruct

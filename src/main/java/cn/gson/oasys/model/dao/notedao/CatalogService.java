@@ -14,7 +14,8 @@ public class CatalogService {
 	
 	//删除
 		public int delete(long catalogId) {
-			return catalogDao.delete(catalogId);
+			catalogDao.deleteById(catalogId);
+			return 1;
 		}
 		
 	

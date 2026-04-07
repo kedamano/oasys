@@ -90,7 +90,7 @@ public class FileServices {
 	 */
 	public void findAllParent(FilePath filePath,List<FilePath> parentpaths){
 		if (filePath.getParentId() != 1L) {
-			FilePath filepath1 = fpdao.findOne(filePath.getParentId());
+			FilePath filepath1 = fpdao.findById(filePath.getParentId()).orElse(null);
 			parentpaths.add(filepath1);
 			findAllParent(filepath1,parentpaths);
 		}
@@ -181,7 +181,7 @@ public class FileServices {
 	public void doshare(List<Long> fileids){
 		for (Long fileid : fileids) {
 			
-			FileList filelist = fldao.findOne(fileid);
+			FileList filelist = fldao.findById(fileid).orElse(null);
 			
 			filelist.setFileIsshare(1L);
 			fldao.save(filelist);
@@ -197,13 +197,13 @@ public class FileServices {
 	@Transactional
 	public void deleteFile(List<Long> fileids){
 		for (Long fileid : fileids) {
-			FileList filelist = fldao.findOne(fileid);
+			FileList filelist = fldao.findById(fileid).orElse(null);
 			
 			File file = new File(this.rootPath,filelist.getFilePath());
 			//System.out.println(fileid+":"+file.exists());
 			if(file.exists()&&file.isFile()){
 				System.out.println("现在删除"+filelist.getFileName()+"数据库存档>>>>>>>>>");
-				fldao.delete(fileid);
+				fldao.deleteById(fileid);
 				System.out.println("现在删除"+filelist.getFileName()+"本地文件    >>>>>>>>>");
 				file.delete();
 			}
@@ -217,7 +217,7 @@ public class FileServices {
 	@Transactional
 	public void deletePath(List<Long> pathids){
 		for (Long pathid : pathids) {
-			FilePath filepath = fpdao.findOne(pathid);
+			FilePath filepath = fpdao.findById(pathid).orElse(null);
 //			System.out.println("第一个文件夹："+filepath);
 			
 			//首先删除此文件夹下的文件
@@ -242,7 +242,7 @@ public class FileServices {
 				deletePath(pathids2);
 			}
 			
-			fpdao.delete(filepath);
+			fpdao.deleteById(filepath.getId());
 		}
 	}
 
@@ -254,7 +254,7 @@ public class FileServices {
 //	@Transactional
 //	public void trashfile(List<Long> fileids,Long setistrashhowmany,Long userid){
 //		for (Long fileid : fileids) {
-//			FileList fileList = fldao.findOne(fileid);
+//			FileList fileList = fldao.findById(fileid).orElse(null);
 //			fileList.setFileIstrash(setistrashhowmany);
 //			if(userid != null){
 //				fileList.setFpath(null);
@@ -267,7 +267,7 @@ public class FileServices {
 
 //	public void trashPath(List<Long> pathids){
 //		for (Long pathid : pathids) {
-//			FilePath filepath = fpdao.findOne(pathid);
+//			FilePath filepath = fpdao.findById(pathid).orElse(null);
 //
 //			filepath.setPathIstrash(1L);
 //
@@ -282,7 +282,7 @@ public class FileServices {
 	 */
 	public void trashpath(List<Long> pathids,Long setistrashhaomany,boolean isfirst){
 		for (Long pathid : pathids) {
-			FilePath filepath = fpdao.findOne(pathid);
+			FilePath filepath = fpdao.findById(pathid).orElse(null);
 			//System.out.println("第一个文件夹："+filepath);
 			
 			//首先将此文件夹下的文件放入回收战
@@ -326,7 +326,7 @@ public class FileServices {
 	public void filereturnback(List<Long> checkfileids,Long userid) {
 		FilePath fpath = fpdao.findByParentIdAndPathUserId(1L, userid);
 		for (Long checkfileid : checkfileids) {
-			FileList fileList = fldao.findOne(checkfileid);
+			FileList fileList = fldao.findById(checkfileid).orElse(null);
 
 			if (userid != null) {
 				String name = onlyname(fileList.getFileName(), fpath, fileList.getFileShuffix(), 1, true);
@@ -344,7 +344,7 @@ public class FileServices {
 	 */
 	public void pathreturnback(List<Long> pathids,Long userid){
 		for (Long pathid : pathids) {
-			FilePath filepath = fpdao.findOne(pathid);
+			FilePath filepath = fpdao.findById(pathid).orElse(null);
 			System.out.println("第一个文件夹："+filepath);
 			
 			//首先将此文件夹下的文件还原
@@ -394,13 +394,13 @@ public class FileServices {
 	 */
 	@Transactional
 	public void moveAndcopy(List<Long> mcfileids,List<Long> mcpathids,Long topathid,boolean fromwhere,Long userid){
-		FilePath topath = fpdao.findOne(topathid);
+		FilePath topath = fpdao.findById(topathid).orElse(null);
 		if(fromwhere){
 			System.out.println("这里是移动！！~~");
 			if(!mcfileids.isEmpty()){
 				System.out.println("fileid is not null");
 				for (Long mcfileid : mcfileids) {
-					FileList filelist = fldao.findOne(mcfileid);
+					FileList filelist = fldao.findById(mcfileid).orElse(null);
 					String filename = onlyname(filelist.getFileName(),topath,filelist.getFileShuffix(),1,true);
 					filelist.setFpath(topath);
 					filelist.setFileName(filename);
@@ -410,7 +410,7 @@ public class FileServices {
 			if(!mcpathids.isEmpty()){
 				System.out.println("pathid is not null");
 				for (Long mcpathid : mcpathids) {
-					FilePath filepath = fpdao.findOne(mcpathid);
+					FilePath filepath = fpdao.findById(mcpathid).orElse(null);
 					String name = onlyname(filepath.getPathName(), topath, null, 1, false);
 					filepath.setParentId(topathid);
 					filepath.setPathName(name);
@@ -422,7 +422,7 @@ public class FileServices {
 			if(!mcfileids.isEmpty()){
 				System.out.println("fileid is not null");
 				for (Long mcfileid : mcfileids) {
-					FileList filelist = fldao.findOne(mcfileid);
+					FileList filelist = fldao.findById(mcfileid).orElse(null);
 					copyfile(filelist,topath,true);
 				}
 			}
@@ -436,7 +436,7 @@ public class FileServices {
 	}
 	
 	public void copypath(Long mcpathid,Long topathid,boolean isfirst,Long userid){
-		FilePath filepath = fpdao.findOne(mcpathid);
+		FilePath filepath = fpdao.findById(mcpathid).orElse(null);
 
 		//第一个文件夹的复制
 		FilePath copypath = new FilePath();
@@ -572,14 +572,14 @@ public class FileServices {
 	public void rename(String name,Long renamefp,Long nowpathid,boolean isfile){
 		if(isfile){
 			//文件名修改
-			FileList fl = fldao.findOne(renamefp);
+			FileList fl = fldao.findById(renamefp).orElse(null);
 			String newname = onlyname(name, fl.getFpath(), fl.getFileShuffix(), 1, isfile);
 			fl.setFileName(newname);
 			fldao.save(fl);
 		}else{
 			//文件夹名修改
-			FilePath fp = fpdao.findOne(renamefp);
-			FilePath filepath = fpdao.findOne(nowpathid);
+			FilePath fp = fpdao.findById(renamefp).orElse(null);
+			FilePath filepath = fpdao.findById(nowpathid).orElse(null);
 			String newname = onlyname(name, filepath, null, 1, false);
 			fp.setPathName(newname);
 			fpdao.save(fp);

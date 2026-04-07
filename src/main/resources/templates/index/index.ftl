@@ -14,6 +14,8 @@ maximum-scale=1, user-scalable=no">
 <script type="text/javascript" src="js/common/tocolor.js"></script>
 <link rel="stylesheet" href="css/homelist.css" />
 <link rel="stylesheet" href="css/common/skintheme.css" />
+<!-- 现代化主题样式 -->
+<link rel="stylesheet" href="css/modern-theme.css" />
 
 	<script type="text/javascript">
 		$(function(){
@@ -42,11 +44,11 @@ maximum-scale=1, user-scalable=no">
 		<div class="container-fluid">
 			<div class="row">
 				<#include "/common/leftlist.ftl"> <!--顶层右侧的导航栏，栅格系统分10份-->
-				<div class="col-md-10 moredeep" style="padding: 0; margin: 0;">
+				<div class="col-md-10" style="padding: 0; margin: 0; background: var(--bg-primary);">
 					<!-- 导航栏 -->
 					<#include "/common/navlist.ftl">
 					<div class="col-md-12 list-right"
-						style="background: #ecf0f5; position: relative; height: 845px;padding: 0;">
+						style="background: var(--bg-primary); position: relative; height: 845px; padding: 20px; overflow-y: auto;">
 						<!--内容区块-->
 						<iframe src="test2" frameBorder="0" width="100%" height="92%"></iframe>
 						<!-- 底部栏 -->

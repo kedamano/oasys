@@ -1,7 +1,7 @@
 
 /**
  * 实体类
- * @author luoxiang
+ * @author lcl
  *
  */
 package cn.gson.oasys.model.entity;

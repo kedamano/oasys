@@ -76,7 +76,7 @@ public class TypeSysController {
 	public String typeEdit(HttpServletRequest req) {
 		if (!StringUtils.isEmpty(req.getParameter("typeid"))) {
 			Long typeid = Long.parseLong(req.getParameter("typeid"));
-			SystemTypeList typeObj = typeDao.findOne(typeid);
+			SystemTypeList typeObj = typeDao.findById(typeid).orElse(null);
 			req.setAttribute("typeObj", typeObj);
 			HttpSession session = req.getSession();
 			session.setAttribute("typeid", typeid);

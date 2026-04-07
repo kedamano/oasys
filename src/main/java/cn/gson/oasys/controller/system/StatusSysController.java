@@ -75,7 +75,7 @@ public class StatusSysController {
 	public String typeEdit(HttpServletRequest req){
 		if(!StringUtils.isEmpty(req.getParameter("statusid"))){
 			Long statusid=Long.parseLong(req.getParameter("statusid"));
-			SystemStatusList statusList=statusDao.findOne(statusid);
+			SystemStatusList statusList=statusDao.findById(statusid).orElse(null);
 			req.setAttribute("status", statusList);
 			HttpSession session=req.getSession();
 			session.setAttribute("statusid", statusid);

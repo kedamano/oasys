@@ -76,7 +76,7 @@ public class DeptController {
 	@RequestMapping(value = "deptedit" ,method = RequestMethod.GET)
 	public String changedept(@RequestParam(value = "dept",required=false) Long deptId,Model model){
 		if(deptId!=null){
-			Dept dept = deptdao.findOne(deptId);
+			Dept dept = deptdao.findById(deptId).orElse(null);
 			model.addAttribute("dept",dept);
 		}
 		return "user/deptedit";
@@ -85,10 +85,10 @@ public class DeptController {
 	@RequestMapping("readdept")
 	public String readdept(@RequestParam(value = "deptid") Long deptId,Model model){
 		
-		Dept dept = deptdao.findOne(deptId);
+		Dept dept = deptdao.findById(deptId).orElse(null);
 		User deptmanage = null;
 		if(dept.getDeptmanager()!=null){
-			deptmanage = udao.findOne(dept.getDeptmanager());
+			deptmanage = udao.findById(dept.getDeptmanager()).orElse(null);
 			model.addAttribute("deptmanage",deptmanage);
 		}
 		List<Dept> depts = (List<Dept>) deptdao.findAll();
@@ -122,9 +122,9 @@ public class DeptController {
 			@RequestParam("userid") Long userid,
 			@RequestParam("deptid") Long deptid,
 			Model model){
-		User user = udao.findOne(userid);
-		Dept changedept = deptdao.findOne(changedeptid);
-		Position position = pdao.findOne(positionid);
+		User user = udao.findById(userid).orElse(null);
+		Dept changedept = deptdao.findById(changedeptid).orElse(null);
+		Position position = pdao.findById(positionid).orElse(null);
 		user.setDept(changedept);
 		user.setPosition(position);
 		udao.save(user);
@@ -136,7 +136,7 @@ public class DeptController {
 	
 	@RequestMapping("deletdept")
 	public String deletdept(@RequestParam("deletedeptid") Long deletedeptid){
-		Dept dept = deptdao.findOne(deletedeptid);
+		Dept dept = deptdao.findById(deletedeptid).orElse(null);
 		List<Position> ps = pdao.findByDeptid(deletedeptid);
 		for (Position position : ps) {
 			System.out.println(position);
@@ -156,21 +156,21 @@ public class DeptController {
 			Model model){
 		System.out.println("oldmanageid:"+oldmanageid);
 		System.out.println("newmanageid:"+newmanageid);
-		Dept deptnow = deptdao.findOne(deptid);
+		Dept deptnow = deptdao.findById(deptid).orElse(null);
 		if(oldmanageid!=null){
-			User oldmanage = udao.findOne(oldmanageid);
+			User oldmanage = udao.findById(oldmanageid).orElse(null);
 			
 			Position namage = oldmanage.getPosition();
 			
-			Dept changedept = deptdao.findOne(changedeptid);
-			Position changeposition = pdao.findOne(positionid);
+			Dept changedept = deptdao.findById(changedeptid).orElse(null);
+			Position changeposition = pdao.findById(positionid).orElse(null);
 			
 			oldmanage.setDept(changedept);
 			oldmanage.setPosition(changeposition);
 			udao.save(oldmanage);
 			
 			if(newmanageid!=null){
-				User newmanage = udao.findOne(newmanageid);
+				User newmanage = udao.findById(newmanageid).orElse(null);
 				newmanage.setPosition(namage);
 				deptnow.setDeptmanager(newmanageid);
 				deptdao.save(deptnow);
@@ -181,7 +181,7 @@ public class DeptController {
 			}
 			
 		}else{
-			User newmanage = udao.findOne(newmanageid);
+			User newmanage = udao.findById(newmanageid).orElse(null);
 			Position manage = pdao.findByDeptidAndNameLike(deptid, "%经理").get(0);
 			newmanage.setPosition(manage);
 			deptnow.setDeptmanager(newmanageid);

@@ -55,7 +55,7 @@ public class FileAjaxController {
 	public String filetypeload(@SessionAttribute("userId")Long userid,
 			@RequestParam("type") String type,
 			Model model){
-		User user = udao.findOne(userid);
+		User user = udao.findById(userid).orElse(null);
 		String contenttype;
 		List<FileList> fileLists = null;
 		List<FilePath> filePaths = null;
@@ -135,7 +135,7 @@ public class FileAjaxController {
 			Model model){
 		System.out.println("查找！~~~~~~");
 		String findlike = "%" +findfileandpath+ "%";
-		User user = udao.findOne(userid);
+		User user = udao.findById(userid).orElse(null);
 		FilePath fpath = fpdao.findByParentIdAndPathUserId(1L, userid);
 		String contenttype;
 		List<FileList> fileLists = null;

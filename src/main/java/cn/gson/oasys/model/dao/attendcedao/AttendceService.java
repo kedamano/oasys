@@ -24,7 +24,8 @@ public class AttendceService {
 
 	// 删除
 	public Integer delete(long aid) {
-		return attendceDao.delete(aid);
+		attendceDao.deleteById(aid);
+		return 1;
 	}
 
 	// 更改考勤时间
@@ -39,7 +40,7 @@ public class AttendceService {
 
 	//查找在这个时间段的每个用户的考勤
 //	public Page<Attends> findoneweekatt(int page, String baseKey, Date start,Date end, List<Long> user) {
-//		Pageable pa =new PageRequest(page, 10);
+//		Pageable pa =PageRequest.of(page, 10);
 //		if (!StringUtils.isEmpty(baseKey)) {
 //			// 模糊查询
 //		}else{
@@ -51,7 +52,7 @@ public class AttendceService {
 	
 	// 分页
 	public Page<Attends> paging(int page, String baseKey, List<Long> user, Object type, Object status, Object time) {
-		Pageable pa =new PageRequest(page, 10);
+		Pageable pa =PageRequest.of(page, 10);
 		if (!StringUtils.isEmpty(baseKey)) {
 			// 模糊查询
 			return attendceDao.findsomemohu(baseKey, user, pa);
@@ -87,7 +88,7 @@ public class AttendceService {
 
 	// 单个用户分页
 	public Page<Attends> singlepage(int page, String baseKey, long userid, Object type, Object status, Object time) {
-		Pageable pa = new PageRequest(page, 10);
+		Pageable pa = PageRequest.of(page, 10);
 		//0为降序 1为升序
 		if (!StringUtils.isEmpty(baseKey)) {
 			// 查询

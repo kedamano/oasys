@@ -2,11 +2,11 @@
 <html >
 <head>
 <meta charset="UTF-8">
-<link href="images/favicon1.ico" rel="icon" type="image/x-icon"/>
-<link href="images/favicon1.ico" rel="shortcut icon" type="image/x-icon"/>
+<link href="/images/favicon1.ico" rel="icon" type="image/x-icon"/>
+<link href="/images/favicon1.ico" rel="shortcut icon" type="image/x-icon"/>
 <title>OA办公自动化系统</title>
-<link rel="stylesheet" href="bootstrap/css/bootstrap.min.css">
-<link rel="stylesheet" href="css/login.css">
+<link rel="stylesheet" href="/bootstrap/css/bootstrap.min.css">
+<link rel="stylesheet" href="/css/login.css">
  <style>
 
         .inp {
@@ -110,8 +110,8 @@
   <div class="cont_centrar" style="top:5%;">
     <div class="cont_login">
       <div class="cont_forms cont_forms_active_login" style="height: 480px;width: 400px;border-radius: 15px;">
-        <div class="cont_img_back_"> <img src="images/timg.jpeg" alt="背景图片" /> </div>
-        <form action="logins" method="post" onsubmit="return check();">
+        <div class="cont_img_back_"> <img src="/images/timg.jpeg" alt="背景图片" /> </div>
+        <form action="/logins" method="post" onsubmit="return check();">
         <div class="cont_form_login" style="display: block;opacity: 1;width: 400px;">
         	 <div class="alert alert-danger alert-dismissible"  role="alert" style="position: absolute;padding: 11px;display: none">
 	          	错误信息: <span class="error-mess"></span>
@@ -121,22 +121,19 @@
           <input type="text" placeholder="UserName/TeL" autofocus="autofocus" value="${(userName)!'soli'}" name="userName" class="userName test"/>
           <input type="password" placeholder="Password" value="123456" name="password" class="password test"/>
            <input type="text" placeholder="Code" style="margin-bottom: 20px;width:152px" name="code" class="code test"/>
-           <div class="login-img" style="display:inline-block">
-					<img class="thisimg" onclick="this.src='captcha?r'+Date.now()" src="captcha" alt="验证码" style="width: 100px;height: 42px;border-radius: 3px;">
+		   <div class="login-img" style="display:inline-block">
+					<img class="thisimg" onclick="this.src='/captcha?r'+Date.now()" src="/captcha" alt="验证码" style="width: 100px;height: 42px;border-radius: 3px;">
 				</div>
-		    <br>
+		   <br>
        <button class="btn_login btn" type="submit" >LOGIN</button>
-			<br>
-			<br>
-			<p class="modal-error-mess"> 技术支持 WX电话:18660153393</p>
+		<br>
+		<br>
         </div>
         </form>
       </div>
      <div style="border: 1px solid transparent;">
 <#--      	<p style="margin-top: 550px;font-weight: 400;color: #757575;font-size: 22px;letter-spacing:1px ;">欢迎使用OA办公自动化系统</p>-->
-      	<p style="margin-top: 550px;letter-spacing:1px ;">
-			<a href="http://ccflow.org/?frm=OA_SYS" target="_blank"><img src="images/cc1.png"  style="height:80px" /></a>
-		</p>
+
       </div>
     </div>
     
@@ -165,8 +162,8 @@
 			<!-- /.modal-dialog -->
 		</div>
 		<!-- /.modal -->
-<script type="text/javascript" src="easyui/jquery.min.js"></script>
-<script type="text/javascript" src="bootstrap/js/bootstrap.min.js"></script>
+<script type="text/javascript" src="/easyui/jquery.min.js"></script>
+<script type="text/javascript" src="/bootstrap/js/bootstrap.min.js"></script>
 <#if hasmess??>
 <script type="text/javascript">
 	$(function(){

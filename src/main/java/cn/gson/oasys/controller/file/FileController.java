@@ -63,7 +63,7 @@ public class FileController {
 	@RequestMapping("filemanage")
 	public String usermanage(@SessionAttribute("userId")Long userid,Model model) {
 		System.out.println(userid);
-		User user = udao.findOne(userid);
+		User user = udao.findById(userid).orElse(null);
 		
 		FilePath filepath = fpdao.findByPathName(user.getUserName());
 		
@@ -95,11 +95,11 @@ public class FileController {
 	 */
 	@RequestMapping("filetest")
 	public String text(@SessionAttribute("userId")Long userid,@RequestParam("pathid") Long pathid, Model model) {
-		User user = udao.findOne(userid);
+		User user = udao.findById(userid).orElse(null);
 		FilePath userrootpath = fpdao.findByPathName(user.getUserName());
 		
 		// 查询当前目录
-		FilePath filepath = fpdao.findOne(pathid);
+		FilePath filepath = fpdao.findById(pathid).orElse(null);
 
 		// 查询当前目录的所有父级目录
 		List<FilePath> allparentpaths = new ArrayList<>();
@@ -131,8 +131,8 @@ public class FileController {
 	public String uploadfile(@RequestParam("file") MultipartFile file, @RequestParam("pathid") Long pathid,
 			HttpSession session, Model model) throws IllegalStateException, IOException {
 		Long userid = Long.parseLong(session.getAttribute("userId") + "");
-		User user = udao.findOne(userid);
-		FilePath nowpath = fpdao.findOne(pathid);
+		User user = udao.findById(userid).orElse(null);
+		FilePath nowpath = fpdao.findById(pathid).orElse(null);
 		// true 表示从文件使用上传
 		FileList uploadfile = (FileList) fs.savefile(file, user, nowpath, true);
 		System.out.println(uploadfile);
@@ -261,7 +261,7 @@ public class FileController {
 	public String createpath(@SessionAttribute("userId") Long userid, @RequestParam("pathid") Long pathid, @RequestParam("pathname") String pathname,
 			Model model) {
 		System.out.println(pathid + "aaaaaa" + pathname);
-		FilePath filepath = fpdao.findOne(pathid);
+		FilePath filepath = fpdao.findById(pathid).orElse(null);
 		String newname = fs.onlyname(pathname, filepath, null, 1, false);
 
 		FilePath newfilepath = new FilePath(pathid, newname);
@@ -282,7 +282,7 @@ public class FileController {
 	 */
 	@RequestMapping("imgshow")
 	public void imgshow(HttpServletResponse response, @RequestParam("fileid") Long fileid) {
-		FileList filelist = fldao.findOne(fileid);
+		FileList filelist = fldao.findById(fileid).orElse(null);
 		File file = fs.getFile(filelist.getFilePath());
 		writefile(response, file);
 	}
@@ -295,7 +295,7 @@ public class FileController {
 	@RequestMapping("downfile")
 	public void downFile(HttpServletResponse response, @RequestParam("fileid") Long fileid) {
 		try {
-			FileList filelist = fldao.findOne(fileid);
+			FileList filelist = fldao.findById(fileid).orElse(null);
 			File file = fs.getFile(filelist.getFilePath());
 			response.setContentLength(filelist.getSize().intValue());
 			response.setContentType(filelist.getContentType());
@@ -345,7 +345,7 @@ public class FileController {
 	// @RequestMapping(value = "pathin",method = RequestMethod.POST)
 	// public @ResponseBody Map<Integer, Object>
 	// pathin(@RequestParam("pathid")Long pathid){
-	// FilePath filepath = fpdao.findOne(pathid);
+	// FilePath filepath = fpdao.findById(pathid).orElse(null);
 	// if(null == filepath)
 	// return null;
 	//

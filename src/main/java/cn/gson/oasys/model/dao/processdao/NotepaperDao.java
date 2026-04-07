@@ -19,10 +19,11 @@ public interface NotepaperDao extends JpaRepository<Notepaper, Long> {
 	List<Notepaper> findByUserIdOrderByCreateTimeDesc(long userid);
 	
 	// 根据用户找便签
-	Page<Notepaper> findByUserIdOrderByCreateTimeDesc(User user,Pageable pa);
+	Page<Notepaper> findByUserIdOrderByCreateTimeDesc(User userId,Pageable pa);
 
-	// 根据用户找便签
-	Page<Notepaper> findByUserIdOrderByCreateTimeDesc(Pageable page);
+	// 查找所有便签（不分用户）
+	@Query("SELECT n FROM Notepaper n ORDER BY n.createTime DESC")
+	Page<Notepaper> findAllOrderByCreateTimeDesc(Pageable page);
 
 	/**
 	 * 模糊查询

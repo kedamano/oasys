@@ -20,7 +20,7 @@ public class UserLogRecordService {
 	UserLogRecordDao userLogRecordDao;
 	
 	public Page<LoginRecord> ulogpaging(int page,String basekey,Long userid,Object time) {
-		Pageable  pa=new PageRequest(page, 15);
+		Pageable  pa=PageRequest.of(page, 15);
 		if(!StringUtils.isEmpty(basekey)){
 			//模糊
 			return userLogRecordDao.findbasekey(userid, basekey, pa);

@@ -1,8 +1,5 @@
 /**
- * 
- */
-/**
- * @author admin
+ * @author lcl
  *
  */
 package cn.gson.oasys.model.dao.notedao;

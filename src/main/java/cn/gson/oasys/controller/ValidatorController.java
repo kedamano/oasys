@@ -58,7 +58,7 @@ public class ValidatorController {
 			@RequestParam(value = "page", defaultValue = "0") int page,
 			@RequestParam(value = "size", defaultValue = "10") int size){
 		request.setAttribute("tasklist", tlist);
-		Pageable pa=new PageRequest(page, size);
+		Pageable pa = PageRequest.of(page, size);
 		
 		// 这里返回ResultVO对象，如果校验通过，ResultEnum.SUCCESS.getCode()返回的值为200；否则就是没有通过；
 		ResultVO res = BindingResultVOUtil.hasErrors(br);

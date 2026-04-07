@@ -83,7 +83,7 @@ public class MenuSysController {
 	 */
 	@RequestMapping("changeSortId")
 	public String changeSortId(HttpServletRequest req,@SessionAttribute("userId")Long userId) {
-		User user=uDao.findOne(userId);
+		User user=uDao.findById(userId).orElse(null);
 		Long parentId = Long.parseLong(req.getParameter("parentid"));
 		Long menuId = Long.parseLong(req.getParameter("menuid"));
 		Integer sortId = Integer.parseInt(req.getParameter("sortid"));
@@ -127,7 +127,7 @@ public class MenuSysController {
 		session.removeAttribute("getId");
 		if (!StringUtils.isEmpty(req.getParameter("id"))) {
 			Long getId = Long.parseLong(req.getParameter("id"));
-			SystemMenu menuObj = iDao.findOne(getId);
+			SystemMenu menuObj = iDao.findById(getId).orElse(null);
 			if (!StringUtils.isEmpty(req.getParameter("add"))) {
 				Long getAdd = menuObj.getMenuId();
 				String getName=menuObj.getMenuName();

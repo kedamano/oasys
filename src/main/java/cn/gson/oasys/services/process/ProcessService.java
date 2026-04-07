@@ -151,7 +151,7 @@ public class ProcessService {
    * @return
    */
 	public void user(int page,int size,Model model){
-		Pageable pa=new PageRequest(page, size);
+		Pageable pa=PageRequest.of(page, size);
 		//查看用户并分页
 		Page<User> pageuser=udao.findAll(pa);
 		List<User> userlist=pageuser.getContent();
@@ -168,7 +168,7 @@ public class ProcessService {
 	
 	
 	public Page<AubUser> index(User user,int page,int size,String val,Model model){
-		Pageable pa=new PageRequest(page, size);
+		Pageable pa=PageRequest.of(page, size);
 		Page<AubUser> pagelist=null;
 		Page<AubUser> pagelist2=null;
 		List<Order> orders = new ArrayList<>();
@@ -176,8 +176,8 @@ public class ProcessService {
 		SystemStatusList status=sdao.findByStatusModelAndStatusName("aoa_process_list", val);
 		if(StringUtil.isEmpty(val)){
 			orders.add(new Order(Direction.DESC, "applyTime"));
-			Sort sort = new Sort(orders);
-			pa=new PageRequest(page, size,sort);
+			Sort sort = Sort.by(orders);
+			pa=PageRequest.of(page, size,sort);
 			pagelist=redao.findByUserIdOrderByStatusId(user,false, pa);
 		}else if(!Objects.isNull(u)){
 			pagelist=redao.findprocesslist(user,u,false,pa);
@@ -201,7 +201,7 @@ public class ProcessService {
 		List<AubUser> prolist=page.getContent();
 		for (int i = 0; i < prolist.size(); i++) {
 			String harryname=tydao.findname(prolist.get(i).getDeeply());
-			SystemStatusList status=sdao.findOne(prolist.get(i).getStatusId());
+			SystemStatusList status=sdao.findById(prolist.get(i).getStatusId()).orElse(null);
 			Map<String, Object> result=new HashMap<>();
 			result.put("typename", prolist.get(i).getTypeNmae());
 			result.put("title", prolist.get(i).getProcessName());
@@ -224,9 +224,9 @@ public class ProcessService {
 		List<Reviewed> revie=redao.findByReviewedTimeNotNullAndProId(process);
 		for (int i = 0; i <revie.size(); i++) {
 			Map<String, Object> result=new HashMap<>();
-			User u=udao.findOne(revie.get(i).getUserId().getUserId());
-			Position po=pdao.findOne(u.getPosition().getId());
-			SystemStatusList status=sdao.findOne(revie.get(i).getStatusId());
+			User u=udao.findById(revie.get(i).getUserId().getUserId()).orElse(null);
+			Position po=pdao.findById(u.getPosition().getId()).orElse(null);
+			SystemStatusList status=sdao.findById(revie.get(i).getStatusId()).orElse(null);
 			result.put("poname", po.getName());
 			result.put("username", u.getUserName());
 			result.put("retime",revie.get(i).getReviewedTime());
@@ -284,8 +284,8 @@ public class ProcessService {
 	 * 公用
 	 */
 	public void  index6(Model model,Long id,int page,int size){
-		User lu=udao.findOne(id);//申请人
-		Pageable pa=new PageRequest(page, size);
+		User lu=udao.findById(id).orElse(null);//申请人
+		Pageable pa=PageRequest.of(page, size);
 		List<SystemTypeList> harrylist=tydao.findByTypeModel("aoa_process_list");
 		//查看用户并分页
 		Page<User> pageuser=udao.findAll(pa);

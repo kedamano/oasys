@@ -53,8 +53,8 @@ public class UserController {
 	public String usermanage(Model model,@RequestParam(value="page",defaultValue="0") int page,
 			@RequestParam(value="size",defaultValue="10") int size
 			) {
-		Sort sort=new Sort(new Order(Direction.ASC,"dept"));
-		Pageable pa=new PageRequest(page, size,sort);
+		Sort sort=Sort.by(new Order(Direction.ASC,"dept"));
+		Pageable pa=PageRequest.of(page, size,sort);
 		Page<User> userspage = udao.findByIsLock(0, pa);
 		List<User> users=userspage.getContent();
 		model.addAttribute("users",users);
@@ -68,8 +68,8 @@ public class UserController {
 			@RequestParam(value="size",defaultValue="10") int size,
 			@RequestParam(value="usersearch",required=false) String usersearch
 			){
-		Sort sort=new Sort(new Order(Direction.ASC,"dept"));
-		Pageable pa=new PageRequest(page, size,sort);
+		Sort sort=Sort.by(new Order(Direction.ASC,"dept"));
+		Pageable pa=PageRequest.of(page, size,sort);
 		Page<User> userspage = null;
 		if(StringUtil.isEmpty(usersearch)){
 			userspage =  udao.findByIsLock(0, pa);
@@ -89,7 +89,7 @@ public class UserController {
 	@RequestMapping(value="useredit",method = RequestMethod.GET)
 	public String usereditget(@RequestParam(value = "userid",required=false) Long userid,Model model) {
 		if(userid!=null){
-			User user = udao.findOne(userid);
+			User user = udao.findById(userid).orElse(null);
 			model.addAttribute("where","xg");
 			model.addAttribute("user",user);
 		}
@@ -115,9 +115,9 @@ public class UserController {
 		System.out.println(deptid);
 		System.out.println(positionid);
 		System.out.println(roleid);
-		Dept dept = ddao.findOne(deptid);
-		Position position = pdao.findOne(positionid);
-		Role role = rdao.findOne(roleid);
+		Dept dept = ddao.findById(deptid).orElse(null);
+		Position position = pdao.findById(positionid).orElse(null);
+		Role role = rdao.findById(roleid).orElse(null);
 		if(user.getUserId()==null){
 			String pinyin=PinyinHelper.convertToPinyinString(user.getUserName(), "", PinyinFormat.WITHOUT_TONE);
 			user.setPinyin(pinyin);
@@ -128,7 +128,7 @@ public class UserController {
 			user.setFatherId(dept.getDeptmanager());
 			udao.save(user);
 		}else{
-			User user2 = udao.findOne(user.getUserId());
+			User user2 = udao.findById(user.getUserId()).orElse(null);
 			user2.setUserTel(user.getUserTel());
 			user2.setRealName(user.getRealName());
 			user2.setEamil(user.getEamil());
@@ -156,7 +156,7 @@ public class UserController {
 	
 	@RequestMapping("deleteuser")
 	public String deleteuser(@RequestParam("userid") Long userid,Model model){
-		User user = udao.findOne(userid);
+		User user = udao.findById(userid).orElse(null);
 		
 		user.setIsLock(1);
 		

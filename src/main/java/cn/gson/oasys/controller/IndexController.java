@@ -118,7 +118,7 @@ public class IndexController {
 			return "login/login";
 		}
 		Long userId = Long.parseLong(session.getAttribute("userId") + "");
-		User user=uDao.findOne(userId);
+		User user=uDao.findById(userId).orElse(null);
 		menuService.findMenuSys(req,user);
 		
 		List<ScheduleList> aboutmenotice = dayser.aboutmeschedule(userId);
@@ -178,7 +178,7 @@ public class IndexController {
 	@RequestMapping("menucha")
 	public String menucha(HttpSession session, Model model,HttpServletRequest req){
 		Long userId = Long.parseLong(session.getAttribute("userId") + "");
-		User user=uDao.findOne(userId);
+		User user=uDao.findById(userId).orElse(null);
 		String val=null;
 		if(!StringUtils.isEmpty(req.getParameter("val"))){
 			val=req.getParameter("val");
@@ -230,7 +230,7 @@ public class IndexController {
 	@RequestMapping("test2")
 	public String test2(HttpSession session, Model model, HttpServletRequest request) {
 		Long userId = Long.parseLong(session.getAttribute("userId") + "");
-		User user=uDao.findOne(userId);
+		User user=uDao.findById(userId).orElse(null);
 		request.setAttribute("user", user);
 		//计算三个模块的记录条数
 		request.setAttribute("filenum", filedao.count());
@@ -240,11 +240,11 @@ public class IndexController {
 		List<Map<String, Object>> list = nm.findMyNoticeLimit(userId);
 		model.addAttribute("user", user);
 		for (Map<String, Object> map : list) {
-			map.put("status", statusDao.findOne((Long) map.get("status_id")).getStatusName());
-			map.put("type", typeDao.findOne((Long) map.get("type_id")).getTypeName());
-			map.put("statusColor", statusDao.findOne((Long) map.get("status_id")).getStatusColor());
-			map.put("userName", uDao.findOne((Long) map.get("user_id")).getUserName());
-			map.put("deptName", uDao.findOne((Long) map.get("user_id")).getDept().getDeptName());
+			map.put("status", statusDao.findById((Long) map.get("status_id")).orElse(null).getStatusName());
+			map.put("type", typeDao.findById((Long) map.get("type_id")).orElse(null).getTypeName());
+			map.put("statusColor", statusDao.findById((Long) map.get("status_id")).orElse(null).getStatusColor());
+			map.put("userName", uDao.findById((Long) map.get("user_id")).orElse(null).getUserName());
+			map.put("deptName", uDao.findById((Long) map.get("user_id")).orElse(null).getDept().getDeptName());
 		}
 		// List<Map<String, Object>>
 		// noticeList=informRService.setList(noticeList1);

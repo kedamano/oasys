@@ -10,12 +10,10 @@ import javax.persistence.Id;
 import javax.persistence.JoinColumn;
 import javax.persistence.ManyToOne;
 import javax.persistence.Table;
+import javax.validation.constraints.NotBlank;
 import javax.validation.constraints.NotNull;
 import javax.validation.constraints.Past;
-
-import org.hibernate.validator.constraints.Length;
-import org.hibernate.validator.constraints.NotBlank;
-import org.hibernate.validator.constraints.NotEmpty;
+import javax.validation.constraints.Size;
 
 import cn.gson.oasys.model.entity.user.User;
 
@@ -23,7 +21,7 @@ import cn.gson.oasys.model.entity.user.User;
 @Table(name="aoa_plan_list")
 /**
  * 计划表
- * @author 宋佳
+ * @author lcl
  *
  */
 public class Plan {
@@ -53,14 +51,14 @@ public class Plan {
 	@Column(name="create_time")
 	private Date createTime;   //记录创建时间
 	
-	@NotEmpty(message="标题输入框不能为空")
-	@Length(min=0,max=50)
+	@NotBlank(message="标题输入框不能为空")
+	@Size(min=0,max=50)
 	private String title;   //标题
 	
 	private String label;   //标签
 	
 	@Column(name="plan_content")
-	@NotEmpty(message="计划输入框不能为空")
+	@NotBlank(message="计划输入框不能为空")
 	private String planContent;   //计划内容
 	
 	@Column(name="plan_summary")

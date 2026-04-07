@@ -1,8 +1,7 @@
-
 /**
  * 异常处理
  * 自定义异常
- * @author luoxiang
+ * @author lcl
  *
  */
 package cn.gson.oasys.exception;

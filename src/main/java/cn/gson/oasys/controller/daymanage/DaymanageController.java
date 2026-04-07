@@ -62,9 +62,9 @@ public class DaymanageController {
 		List<Order> orders=new ArrayList<>();
 		orders.add(new Order(Direction.DESC, "statusId"));
 		orders.add(new Order(Direction.DESC, "createTime"));
-		Sort sort=new Sort(orders);
-		Pageable pa=new PageRequest(page, size,sort);
-		User user = udao.findOne(userid);
+		Sort sort=Sort.by(orders);
+		Pageable pa=PageRequest.of(page, size,sort);
+		User user = udao.findById(userid).orElse(null);
 		Page<ScheduleList> myday = daydao.findByUser(user, pa);
 		
 		List<ScheduleList> scheduleLists = myday.getContent();
@@ -87,9 +87,9 @@ public class DaymanageController {
 		List<SystemTypeList> types = typedao.findByTypeModel("aoa_schedule_list");
 		List<SystemStatusList> statuses = statusdao.findByStatusModel("aoa_schedule_list");
 		
-		Sort sort=new Sort(new Order(Direction.ASC,"user"));
-		Pageable pa=new PageRequest(page, size,sort);
-		User user = udao.findOne(userid);
+		Sort sort=Sort.by(new Order(Direction.ASC,"user"));
+		Pageable pa=PageRequest.of(page, size,sort);
+		User user = udao.findById(userid).orElse(null);
 		Page<ScheduleList> myday = daydao.findByUser(user, pa);
 		
 		List<ScheduleList> scheduleLists = myday.getContent();
@@ -110,9 +110,9 @@ public class DaymanageController {
 		List<SystemTypeList> types = typedao.findByTypeModel("aoa_schedule_list");
 		List<SystemStatusList> statuses = statusdao.findByStatusModel("aoa_schedule_list");
 		
-		Sort sort=new Sort(new Order(Direction.ASC,"user"));
-		Pageable pa=new PageRequest(page, size,sort);
-		User user = udao.findOne(userid);
+		Sort sort=Sort.by(new Order(Direction.ASC,"user"));
+		Pageable pa=PageRequest.of(page, size,sort);
+		User user = udao.findById(userid).orElse(null);
 		List<User> users = new ArrayList<>();
 		users.add(user);
 		Page<ScheduleList> aboutmeday = daydao.findByUsers(users, pa);
@@ -137,9 +137,9 @@ public class DaymanageController {
 		List<SystemTypeList> types = typedao.findByTypeModel("aoa_schedule_list");
 		List<SystemStatusList> statuses = statusdao.findByStatusModel("aoa_schedule_list");
 		
-		Sort sort=new Sort(new Order(Direction.ASC,"user"));
-		Pageable pa=new PageRequest(page, size,sort);
-		User user = udao.findOne(userid);
+		Sort sort=Sort.by(new Order(Direction.ASC,"user"));
+		Pageable pa=PageRequest.of(page, size,sort);
+		User user = udao.findById(userid).orElse(null);
 		List<User> users = new ArrayList<>();
 		users.add(user);
 		Page<ScheduleList> aboutmeday = daydao.findByUsers(users, pa);
@@ -167,7 +167,7 @@ public class DaymanageController {
 		List<SystemStatusList> statuses = statusdao.findByStatusModel("aoa_schedule_list");
 		ScheduleList rc = null;
 		if(rcid!=null){
-			rc = daydao.findOne(rcid);
+			rc = daydao.findById(rcid).orElse(null);
 			System.out.println(rc);
 		}
 		
@@ -180,7 +180,7 @@ public class DaymanageController {
 	@RequestMapping("addandchangeday")
 	public String addandchangeday(ScheduleList scheduleList,@RequestParam("shareuser") String shareuser,BindingResult br,
 			@SessionAttribute("userId") Long userid){
-		User user = udao.findOne(userid);
+		User user = udao.findById(userid).orElse(null);
 		System.out.println(shareuser);
 		List<User> users = new ArrayList<>();
 		
@@ -203,9 +203,9 @@ public class DaymanageController {
 	
 	@RequestMapping("dayremove")
 	public String dayremove(@RequestParam(value="rcid") Long rcid){
-		ScheduleList rc = daydao.findOne(rcid);
+		ScheduleList rc = daydao.findById(rcid).orElse(null);
 		
-		daydao.delete(rc);
+		daydao.deleteById(rc.getRcId());
 		
 		return "/daymanage";
 	}

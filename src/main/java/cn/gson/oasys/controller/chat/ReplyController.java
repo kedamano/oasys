@@ -75,15 +75,15 @@ public class ReplyController {
         Long discussId = Long.parseLong(req.getParameter("replyId"));
         String module = req.getParameter("module");    //用来判断是保存在哪个表
 
-        User user = uDao.findOne(userId);
+        User user = uDao.findById(userId).orElse(null);
         System.out.println(discussId);
         System.out.println(module);
         Discuss dis = null;
         if ("discuss".equals(module)) {
-            dis = discussDao.findOne(discussId);
+            dis = discussDao.findById(discussId).orElse(null);
             num = dis.getDiscussId();
         } else {
-            Reply replyyy = replyDao.findOne(discussId);
+            Reply replyyy = replyDao.findById(discussId).orElse(null);
             dis = replyyy.getDiscuss();
             num = dis.getDiscussId();
         }
@@ -94,18 +94,18 @@ public class ReplyController {
             if ("discuss".equals(module)) {
                 //说明是回复-楼主
                 System.out.println("回复-楼主");
-                Discuss discuss = discussDao.findOne(discussId);
+                Discuss discuss = discussDao.findById(discussId).orElse(null);
                 Reply reply = new Reply(new Date(), comment, user, discuss);
                 num = discuss.getDiscussId();
                 replyService.save(reply);
             } else { //说明是回复-评论
                 System.out.println("回复-评论");
-                Reply reply = replyDao.findOne(discussId);
+                Reply reply = replyDao.findById(discussId).orElse(null);
                 Comment comment2 = new Comment(new Date(), comment, user, reply);
                 commentservice.save(comment2);
                 num = reply.getDiscuss().getDiscussId();
             }
-            Discuss discuss = discussDao.findOne(num);
+            Discuss discuss = discussDao.findById(num).orElse(null);
             if (user.getSuperman()) {
                 model.addAttribute("manage", "具有管理权限");
             } else {
@@ -143,9 +143,9 @@ public class ReplyController {
         String module = req.getParameter("module");
         int number = 0;
         int likenum = 0;
-        User user = uDao.findOne(userId);
+        User user = uDao.findById(userId).orElse(null);
         if ("discuss".equals(module)) {
-            Discuss discuss = discussDao.findOne(replyId);
+            Discuss discuss = discussDao.findById(replyId).orElse(null);
             Set<User> users = discuss.getUsers();
             likenum = discuss.getUsers().size();
             if (!discuss.getUsers().contains(user)) {
@@ -160,7 +160,7 @@ public class ReplyController {
             discuss.setUsers(users);
             disService.save(discuss);
         } else if ("reply".equals(module)) {
-            Reply reply = replyDao.findOne(replyId);
+            Reply reply = replyDao.findById(replyId).orElse(null);
             Set<User> users = reply.getUsers();
             likenum = reply.getUsers().size();
             if (!reply.getUsers().contains(user)) {
@@ -201,10 +201,10 @@ public class ReplyController {
                               @RequestParam(value = "page", defaultValue = "0") int page,
                               @RequestParam(value = "size", defaultValue = "5") int size,
                               @SessionAttribute("userId") Long userId, Model model) {
-        User user = uDao.findOne(userId);
+        User user = uDao.findById(userId).orElse(null);
         System.out.println(size);
         Long num = Long.parseLong(req.getParameter("num"));
-        Discuss discuss = discussDao.findOne(num);
+        Discuss discuss = discussDao.findById(num).orElse(null);
         Long discussId = Long.parseLong(req.getParameter("replyId"));
         String module = req.getParameter("module");    //用来判断是保存在哪个表
         if (user.getSuperman()) {
@@ -217,7 +217,7 @@ public class ReplyController {
         }
         if ("reply".equals(module)) {
             System.out.println("删除回复了");
-            Reply reply = replyDao.findOne(discussId);
+            Reply reply = replyDao.findById(discussId).orElse(null);
             replyService.deleteReply(reply);
         } else if ("comment".equals(module)) {
             System.out.println("删除评论了");
@@ -237,9 +237,9 @@ public class ReplyController {
         Long discussId = Long.parseLong(req.getParameter("discussId"));
         Long titleId = Long.parseLong(req.getParameter("titleId"));
         Integer selectOne = Integer.parseInt(req.getParameter("selectType"));
-        Discuss discuss = discussDao.findOne(discussId);
-        User user = uDao.findOne(userId);
-        VoteTitles voteTitle = voteTitleDao.findOne(titleId);
+        Discuss discuss = discussDao.findById(discussId).orElse(null);
+        User user = uDao.findById(userId).orElse(null);
+        VoteTitles voteTitle = voteTitleDao.findById(titleId).orElse(null);
         VoteTitleUser voteTitleUser = new VoteTitleUser(discuss.getVoteList().getVoteId(), voteTitle, user);
         VoteList vote = discuss.getVoteList();
         Date date = new Date();
@@ -270,12 +270,12 @@ public class ReplyController {
         Long replyId = Long.parseLong(req.getParameter("replyId"));
         String module = req.getParameter("module");
         Integer size = Integer.parseInt(req.getParameter("size"));
-        User user = uDao.findOne(userId);
+        User user = uDao.findById(userId).orElse(null);
         if ("discuss".equals(module)) {
             //处理讨论表的点赞，刷新
             likeThisFun(req, userId);
             disService.setDiscussMess(model, replyId, userId, 0, size);
-//			Discuss discuss=discussDao.findOne(replyId);
+//			Discuss discuss=discussDao.findById(replyId).orElse(null);
 //			int discussLikeNum=discuss.getUsers().size();
 //			Set<User> setUsers=discuss.getUsers();
 //			model.addAttribute("discuss", discuss);
@@ -286,7 +286,7 @@ public class ReplyController {
             //处理回复表的点赞，刷新
             String rightNum = req.getParameter("rightNum");
             likeThisFun(req, userId);
-            Reply reply = replyDao.findOne(replyId);
+            Reply reply = replyDao.findById(replyId).orElse(null);
             int likeNum = reply.getUsers().size();
             Set<User> users = reply.getUsers();
             model.addAttribute("rightNum", rightNum);

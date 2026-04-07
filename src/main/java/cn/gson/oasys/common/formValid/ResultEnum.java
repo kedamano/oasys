@@ -4,8 +4,8 @@ package cn.gson.oasys.common.formValid;
  * Description:
  * 异常结果抛出
  *
- * @author zzy
- * @create 2017-09-12 14:56
+ * @author lcl
+ * @create 2026-04-07 22:34
  */
 public enum ResultEnum {
     ERROR(2, "验证失败"),

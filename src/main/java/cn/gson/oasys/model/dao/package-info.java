@@ -1,7 +1,7 @@
 
 /**
  * dao层
- * @author luoxiang
+ * @author lcl
  *
  */
 package cn.gson.oasys.model.dao;

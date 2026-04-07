@@ -1,8 +1,5 @@
-/**
- * 
- */
 /**任务实体类
- * @author 宋妈
+ * @author lcl
  *
  */
 package cn.gson.oasys.model.entity.task;

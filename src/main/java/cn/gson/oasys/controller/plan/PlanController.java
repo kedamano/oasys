@@ -74,7 +74,7 @@ public class PlanController {
 	public String DSAGec(HttpServletRequest request, HttpSession session) {
 		long realuserid = Long.valueOf(session.getAttribute("userId") + "");
 		long pid = Long.valueOf(request.getParameter("pid"));
-		long userid = planDao.findOne(pid).getUser().getUserId();
+		long userid = planDao.findById(pid).orElse(null).getUser().getUserId();
 		if (userid == realuserid) {
 			planservice.delete(pid);
 			return "redirect:/planview";
@@ -133,7 +133,7 @@ public class PlanController {
 		System.out.println("pid的"+pid);
 		plantablepaging(request, model, session, page, baseKey);
 		if(!StringUtils.isEmpty(pid)){
-		Plan plan = planDao.findOne(Long.valueOf(pid));
+		Plan plan = planDao.findById(Long.valueOf(pid)).orElse(null);
 		if(plan.getPlanComment()==null)
 			plan.setPlanComment(comment);
 		else
@@ -160,7 +160,7 @@ public class PlanController {
 			model.addAttribute("plan", null);
 			model.addAttribute("pid", pid);
 		} else if (pid > 0) {
-			Plan plan = planDao.findOne(pid);
+			Plan plan = planDao.findById(pid).orElse(null);
 			model.addAttribute("plan", plan);
 			model.addAttribute("pid", pid);
 		}
@@ -187,7 +187,7 @@ public class PlanController {
 
 		HttpSession session = req.getSession();
 		long userid = Long.valueOf(session.getAttribute("userId") + "");
-		User user = userDao.findOne(userid);
+		User user = userDao.findById(userid).orElse(null);
 
 		// 获取到类型和状态id
 		String type = req.getParameter("type");
@@ -220,7 +220,7 @@ public class PlanController {
 				planDao.save(plan);
 			}
 			if (pid > 0) {
-				plan = planDao.findOne(pid);
+				plan = planDao.findById(pid).orElse(null);
 				if (plan.getAttachId() == null) {
 					if (!file.isEmpty()) {
 						att = (Attachment) fServices.savefile(file, user, null, false);
@@ -252,7 +252,7 @@ public class PlanController {
 			String time, String icon) {
 		new AttendceController().setSomething(baseKey, type, status, time, icon, model);
 		Long userid = Long.valueOf(session.getAttribute("userId") + "");
-		User user = userDao.findOne(userid);
+		User user = userDao.findById(userid).orElse(null);
 		Page<Plan> page2 = planservice.paging(page, baseKey, userid, type, status, time);
 		typestatus(model);
 		model.addAttribute("plist", page2.getContent());

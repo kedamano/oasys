@@ -1,7 +1,7 @@
 
 /**
  * 表单验证
- * @author luoxiang
+ * @author lcl
  *
  */
 package cn.gson.oasys.common.formValid;

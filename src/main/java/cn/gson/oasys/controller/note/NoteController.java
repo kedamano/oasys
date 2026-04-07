@@ -183,7 +183,7 @@ public class NoteController {
 		Long attid = null;
 		Set<User> userss = null;
 		Long userid = Long.parseLong(session.getAttribute("userId") + "");
-		User user = userDao.findOne(userid);
+		User user = userDao.findById(userid).orElse(null);
 		Long nid = Long.valueOf(request.getParameter("id"));
 		// 接下来就是获取的数据
 		String catalogname = request.getParameter("catalogname");
@@ -238,7 +238,7 @@ public class NoteController {
 			}
 			// nid大于0就是修改某个对象
 			if (nid > 0) {
-				note = noteDao.findOne(nid);
+				note = noteDao.findById(nid).orElse(null);
 				if (note.getAttachId() == null) {
 					if (!file.isEmpty()) {
 						att = (Attachment) fs.savefile(file, user, null, false);
@@ -366,7 +366,7 @@ public class NoteController {
 	public String test3332(HttpServletRequest request, @Param("title") String title, HttpSession session) {
 		int flag = 0;
 		Long userid = Long.parseLong(session.getAttribute("userId") + "");
-		User user = userDao.findOne(userid);
+		User user = userDao.findById(userid).orElse(null);
 		String catalogName = request.getParameter("name");
 		if (catalogName != null) {
 			List<String> catanamelist = catalogDao.findcataname(userid);
@@ -393,8 +393,8 @@ public class NoteController {
 		FileInputStream fis = null;
 		OutputStream os = null;
 		Long nid = Long.valueOf(id);
-		Note note = noteDao.findOne(nid);
-		User user = userDao.findOne(note.getCreatemanId());
+		Note note = noteDao.findById(nid).orElse(null);
+		User user = userDao.findById(note.getCreatemanId()).orElse(null);
 		if (note.getAttachId() != null) {
 			att = attDao.findByAttachmentId(note.getAttachId());
 			Request.setAttribute("att", att);
@@ -417,7 +417,7 @@ public class NoteController {
 				|| request.getParameter("nid").length() == 0) {
 		} else {
 			Long nid = Long.valueOf(request.getParameter("nid"));
-			Note note = noteDao.findOne(nid);
+			Note note = noteDao.findById(nid).orElse(null);
 			att = attDao.findByAttachmentId(note.getAttachId());
 		}
 		File file = fs.get(att);
@@ -536,9 +536,9 @@ public class NoteController {
 		cataloglist = (List<Catalog>) catalogDao.findcatauser(userid);
 		//将根目录放在第一
 		if(cataloglist.size()==0)
-			cataloglist.add(catalogDao.findOne(33l));
+			cataloglist.add(catalogDao.findById(33l).orElse(null));
 		else
-		cataloglist.set(0, catalogDao.findOne(33l));
+		cataloglist.set(0, catalogDao.findById(33l).orElse(null));
 		
 		System.out.println("目录"+cataloglist);
 		// 用户 就是联系人
@@ -548,7 +548,7 @@ public class NoteController {
 			//从目录编辑那里进来的
 			String newnid = nId.substring(4, nId.length());
 			long ca = Long.valueOf(newnid);
-			Catalog cate = catalogDao.findOne(ca);
+			Catalog cate = catalogDao.findById(ca).orElse(null);
 			Request.setAttribute("cata", cate);
 			Request.setAttribute("note", null);
 			Request.setAttribute("id", -3);
@@ -563,9 +563,9 @@ public class NoteController {
 
 			// 修改
 			else if (nid > 0) {
-				Note note = noteDao.findOne(nid);
+				Note note = noteDao.findById(nid).orElse(null);
 				long ca = Long.valueOf(note.getCatalogId());
-				Catalog cate = catalogDao.findOne(ca);
+				Catalog cate = catalogDao.findById(ca).orElse(null);
 				Request.setAttribute("cata", cate);
 				Request.setAttribute("note", note);
 				// 修改id
@@ -582,7 +582,7 @@ public class NoteController {
 	}
 	
 	public void userget(int page,int size,Model model){
-		Pageable pa=new PageRequest(page, size);
+		Pageable pa=PageRequest.of(page, size);
 		//查看用户并分页
 		Page<User> pageuser=userDao.findAll(pa);
 		List<User> userlist=pageuser.getContent();
@@ -601,7 +601,7 @@ public class NoteController {
 	public String serch(Model model,HttpServletRequest req, @SessionAttribute("userId") Long userId,
 			@RequestParam(value = "page", defaultValue = "0") int page,
 			@RequestParam(value = "size", defaultValue = "10") int size){
-		Pageable pa=new PageRequest(page, size);
+		Pageable pa=PageRequest.of(page, size);
 		String name=null;
 		String qufen=null;
 		Page<User> pageuser=null;
@@ -647,10 +647,10 @@ public class NoteController {
 	}
 	private void notedelete(long realuserId, long noteid) {
 		//删除共享笔记就是只删除中间表noteid对应的那个userid
-		Note note =noteDao.findOne(noteid);
+		Note note =noteDao.findById(noteid).orElse(null);
 		if(note.getTypeId()==7)
 		{
-			noteUserDao.delete(noteUserDao.findid(noteid, realuserId));
+			noteUserDao.deleteById(noteUserDao.findid(noteid, realuserId));
 		}
 		//如果笔记的类型不是共享类型的就直接删除
 		else

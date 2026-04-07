@@ -45,9 +45,9 @@ public class AddressService {
 			result.put("sex", addressList.get(i).get("sex"));
 			result.put("phone_number", addressList.get(i).get("phone_number"));
 			result.put("email", addressList.get(i).get("email"));
-//			!Objects.isNull(atDao.findOne(d.getAttachment()))
+//			!Objects.isNull(atDao.findById(d.getAttachment().orElse(null)))
 			if(addressList.get(i).get("image_path")!=null){
-				result.put("image_path", atDao.findOne(Long.parseLong((addressList.get(i).get("image_path")+""))).getAttachmentPath());
+				result.put("image_path", atDao.findById(Long.parseLong((addressList.get(i).get("image_path")+""))).orElse(null).getAttachmentPath());
 			}else{
 				result.put("image_path", "timg.jpg");
 			}

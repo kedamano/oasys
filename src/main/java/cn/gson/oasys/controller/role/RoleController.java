@@ -60,7 +60,7 @@ public class RoleController {
 	@RequestMapping("rolemanage")
 	public ModelAndView index(@RequestParam(value = "page", defaultValue = "0") int page,
 			@RequestParam(value = "size", defaultValue = "10") int size){
-		Pageable pa=new PageRequest(page, size);
+		Pageable pa=PageRequest.of(page, size);
 		ModelAndView mav=new ModelAndView("role/rolemanage");
 		Page<Role> pagerole=rdao.findAll(pa);
 		List<Role>  rolelist=pagerole.getContent();
@@ -77,7 +77,7 @@ public class RoleController {
 	public String roleser(HttpServletRequest req,Model model,
 			@RequestParam(value = "page", defaultValue = "0") int page,
 			@RequestParam(value = "size", defaultValue = "10") int size){
-		Pageable pa=new PageRequest(page, size);
+		Pageable pa=PageRequest.of(page, size);
 		Page<Role> pagerole=null;
 		List<Role>  rolelist=null;
 		String val=null;
@@ -109,7 +109,7 @@ public class RoleController {
 	
 		Long roleid=Long.parseLong(req.getParameter("id"));
 		
-		Role role=rdao.findOne(roleid);
+		Role role=rdao.findById(roleid).orElse(null);
 		List<Rolemenu> oneMenuAll=rpdao.findbyparentall(0L, roleid);
 		List<Rolemenu> twoMenuAll=rpdao.findbyparents(0L, roleid);
 		
@@ -154,7 +154,7 @@ public class RoleController {
 		if(!StringUtil.isEmpty(req.getParameter("id"))){
 			id=req.getParameter("id");
 			Long lid=Long.parseLong(id);
-			role=rdao.findOne(lid);
+			role=rdao.findById(lid).orElse(null);
 			
 		}
 		model.addAttribute("role", role);
@@ -173,7 +173,7 @@ public class RoleController {
 		}
 		if(!StringUtil.isEmpty(id)){
 			Long lid=Long.parseLong(id);
-			Role roles=rdao.findOne(lid);
+			Role roles=rdao.findById(lid).orElse(null);
 			roles.setRoleName(role.getRoleName());
 			rdao.save(roles);
 			
@@ -191,7 +191,7 @@ public class RoleController {
 	public String index5(HttpServletRequest req,Model model,HttpSession session){
 		String userId = ((String) session.getAttribute("userId")).trim();
 		Long userid = Long.parseLong(userId);
-		User user=udao.findOne(userid);
+		User user=udao.findById(userid).orElse(null);
 		String id=null;
 		if(!StringUtil.isEmpty(req.getParameter("id"))){
 			id=req.getParameter("id");
@@ -204,7 +204,7 @@ public class RoleController {
 				model.addAttribute("error", "此角色下还有职员，不允许删除。");
 				return "common/proce";
 			}else{
-				Role r=rdao.findOne(lid);
+				Role r=rdao.findById(lid).orElse(null);
 				rdao.delete(r);
 			}
 		}else{

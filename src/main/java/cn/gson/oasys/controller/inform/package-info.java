@@ -1,7 +1,7 @@
 
 /**
  * 通知管理
- * @author luoxiang
+ * @author lcl
  *
  */
 package cn.gson.oasys.controller.inform;

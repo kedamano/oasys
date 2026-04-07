@@ -26,7 +26,8 @@ public class NoteService {
 	
 	//删除
 	public int delete(long noteId) {
-		return noteDao.delete(noteId);
+		noteDao.deleteById(noteId);
+		return 1;
 	}
 	
 	public int updatecollect(long isCollected,long noteId) {
@@ -41,7 +42,7 @@ public class NoteService {
 	
 	//排序分页
 	public Page<Note> sortpage(int page, String baseKey, long userid,Long isCollected,Long catalogId,Long typeId, Object type, Object status, Object time) {
-		Pageable pa = new PageRequest(page, 10);
+		Pageable pa = PageRequest.of(page, 10);
 		System.out.println("进来了"+baseKey+";目录"+catalogId);
 		if(!StringUtils.isEmpty(baseKey)&&StringUtils.isEmpty(catalogId)){
 			return noteDao.findBytitleOrderByCreateTimeDesc(baseKey, userid, pa);

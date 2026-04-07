@@ -24,13 +24,13 @@ public class Planservice {
 	
 	//删除
 	public Integer delete(long pid) {
-		return planDao.delete(pid);
-		
+		planDao.deleteById(pid);
+		return 1;
 	}
 	
 	//分页
 	public Page<Plan> paging(int page,String baseKey,long userid, Object type, Object status, Object time){
-		Pageable pa=new PageRequest(page, 10);
+		Pageable pa=PageRequest.of(page, 10);
 		if(!StringUtils.isEmpty(baseKey)){
 			System.out.println("进来了");
 			return planDao.findBybasekey(baseKey, userid, pa);

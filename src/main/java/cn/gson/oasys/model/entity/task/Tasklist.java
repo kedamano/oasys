@@ -17,9 +17,7 @@ import javax.persistence.Table;
 import javax.persistence.Temporal;
 import javax.persistence.TemporalType;
 import javax.persistence.Transient;
-import javax.validation.constraints.NotNull;
-
-import org.hibernate.validator.constraints.NotEmpty;
+import javax.validation.constraints.NotBlank;
 
 import com.alibaba.fastjson.annotation.JSONField;
 
@@ -55,11 +53,11 @@ public class Tasklist implements Serializable {
 	private Date modifyTime;//任务修改时间
 	
 	@Column(name="title",nullable=false)
-	@NotEmpty(message="主题名字不能为空")
+	@NotBlank(message="主题名字不能为空")
 	private String title;//任务主题
 	
 	@Column(name="reciverlist")
-	@NotEmpty(message="接收人不能为空")
+	@NotBlank(message="接收人不能为空")
 	private String reciverlist;
 	
 	@ManyToOne

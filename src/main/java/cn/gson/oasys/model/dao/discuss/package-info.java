@@ -1,7 +1,6 @@
-
 /**
  * 讨论区dao
- * @author luoxiang
+ * @author lcl
  *
  */
 package cn.gson.oasys.model.dao.discuss;

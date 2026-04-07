@@ -102,7 +102,7 @@ public class InformManageController {
 	@RequestMapping("forwardother")
 	public String forwardOther(@SessionAttribute("userId")Long userId,@RequestParam(value="noticeId")Long noticeId){
 		List<User> users=uDao.findByFatherId(userId);
-		NoticesList nl=informDao.findOne(noticeId);
+		NoticesList nl=informDao.findById(noticeId).orElse(null);
 		List<NoticeUserRelation> nurs=new  ArrayList<>();
 		for (User user : users) {
 			nurs.add(new NoticeUserRelation(nl, user, false));
@@ -146,7 +146,7 @@ public class InformManageController {
 	public String infromDelete(HttpSession session, HttpServletRequest req) {
 		Long noticeId = Long.parseLong(req.getParameter("id"));
 		Long userId = Long.parseLong(session.getAttribute("userId") + "");
-		NoticesList notice = informDao.findOne(noticeId);
+		NoticesList notice = informDao.findById(noticeId).orElse(null);
 		if (!Objects.equals(userId, notice.getUserId())) {
 			System.out.println("权限不匹配，不能删除");
 			return "redirect:/notlimit";
@@ -164,8 +164,8 @@ public class InformManageController {
 	public String informListDelete(HttpServletRequest req, HttpSession session) {
 		Long userId = Long.parseLong(session.getAttribute("userId") + "");
 		Long noticeId = Long.parseLong(req.getParameter("id"));
-		NoticeUserRelation relation = informrelationDao.findByUserIdAndNoticeId(uDao.findOne(userId),
-				informDao.findOne(noticeId));
+		NoticeUserRelation relation = informrelationDao.findByUserIdAndNoticeId(uDao.findById(userId).orElse(null),
+				informDao.findById(noticeId).orElse(null));
 		if (Objects.isNull(relation)) {
 			System.out.println("权限不匹配，不能删除");
 			return "redirect:/notlimit";
@@ -215,10 +215,10 @@ public class InformManageController {
 		req.setAttribute("statusList", statusList);
 		if (!StringUtils.isEmpty(req.getParameter("id"))) {
 			Long noticeId = Long.parseLong(req.getParameter("id"));
-			NoticesList noticeList = informDao.findOne(noticeId);
+			NoticesList noticeList = informDao.findById(noticeId).orElse(null);
 			model.addAttribute("noticeList", noticeList);
-			model.addAttribute("typeName", typeDao.findOne(noticeList.getTypeId()).getTypeName());
-			model.addAttribute("statusName", statusDao.findOne(noticeList.getStatusId()).getStatusName());
+			model.addAttribute("typeName", typeDao.findById(noticeList.getTypeId()).orElse(null).getTypeName());
+			model.addAttribute("statusName", statusDao.findById(noticeList.getStatusId()).orElse(null).getStatusName());
 			session.setAttribute("noticeId", noticeId);
 		}
 
@@ -234,13 +234,13 @@ public class InformManageController {
 		if (!StringUtils.isEmpty(req.getParameter("read"))) {
 			if (("0").equals(req.getParameter("read"))) {
 				Long relationId = Long.parseLong(req.getParameter("relationid"));
-				NoticeUserRelation relation = informrelationDao.findOne(relationId);
+				NoticeUserRelation relation = informrelationDao.findById(relationId).orElse(null);
 				relation.setRead(true);
 				informrelationservice.save(relation);
 			}
 		}
-		NoticesList notice = informDao.findOne(noticeId);
-		User user = uDao.findOne(notice.getUserId());
+		NoticesList notice = informDao.findById(noticeId).orElse(null);
+		User user = uDao.findById(notice.getUserId()).orElse(null);
 		model.addAttribute("notice", notice);
 		model.addAttribute("userName", user.getUserName());
 		return "inform/informshow";
@@ -284,7 +284,7 @@ public class InformManageController {
 			// 判断是否从编辑界面进来的，前面有"session.setAttribute("getId",getId);",在这里获取，并remove掉；
 			if (!StringUtils.isEmpty(session.getAttribute("noticeId"))) {
 				menuId = (Long) session.getAttribute("noticeId"); // 获取进入编辑界面的menuID值
-				NoticesList inform = informDao.findOne(menuId);
+				NoticesList inform = informDao.findById(menuId).orElse(null);
 				menu.setNoticeTime(inform.getNoticeTime());
 				menu.setNoticeId(menuId);
 				session.removeAttribute("noticeId");

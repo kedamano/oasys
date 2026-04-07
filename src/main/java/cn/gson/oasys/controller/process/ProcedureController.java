@@ -163,7 +163,7 @@ public class ProcedureController {
 	@RequestMapping("apply")
 	public String apply(@RequestParam("filePath")MultipartFile filePath,HttpServletRequest req,@Valid Bursement bu,BindingResult br,
 			@SessionAttribute("userId") Long userId) throws IllegalStateException, IOException{
-		User lu=udao.findOne(userId);//申请人
+		User lu=udao.findById(userId).orElse(null);//申请人
 		User reuser=udao.findByUserName(bu.getUsername());//审核人
 		User zhuti=udao.findByUserName(bu.getNamemoney());//证明人
 		Integer allinvoice=0;
@@ -207,7 +207,7 @@ public class ProcedureController {
 	public String flowManage(@SessionAttribute("userId") Long userId,Model model,
 			@RequestParam(value = "page", defaultValue = "0") int page,
 			@RequestParam(value = "size", defaultValue = "10") int size){
-		Pageable pa=new PageRequest(page, size);
+		Pageable pa=PageRequest.of(page, size);
 		Page<ProcessList> pagelist=prodao.findByuserId(userId,pa);
 		List<ProcessList> prolist=pagelist.getContent();
 		
@@ -227,7 +227,7 @@ public class ProcedureController {
 	public String ser(@SessionAttribute("userId") Long userId,Model model,HttpServletRequest req,
 			@RequestParam(value = "page", defaultValue = "0") int page,
 			@RequestParam(value = "size", defaultValue = "10") int size){
-		Pageable pa=new PageRequest(page, size);
+		Pageable pa=PageRequest.of(page, size);
 		String val=null;
 		if(!StringUtil.isEmpty(req.getParameter("val"))){
 			val=req.getParameter("val");
@@ -266,7 +266,7 @@ public class ProcedureController {
 	public String auding(@SessionAttribute("userId") Long userId,Model model,
 			@RequestParam(value = "page", defaultValue = "0") int page,
 			@RequestParam(value = "size", defaultValue = "10") int size){
-		User user=udao.findOne(userId);
+		User user=udao.findById(userId).orElse(null);
 		Page<AubUser> pagelist=proservice.index(user, page, size,null,model);
 		List<Map<String, Object>> prolist=proservice.index2(pagelist,user);
 		model.addAttribute("page", pagelist);
@@ -283,7 +283,7 @@ public class ProcedureController {
 	public String serch(@SessionAttribute("userId") Long userId,Model model,HttpServletRequest req,
 			@RequestParam(value = "page", defaultValue = "0") int page,
 			@RequestParam(value = "size", defaultValue = "10") int size){
-		User user=udao.findOne(userId);
+		User user=udao.findById(userId).orElse(null);
 		
 		String val=null;
 		if(!StringUtil.isEmpty(req.getParameter("val"))){
@@ -305,7 +305,7 @@ public class ProcedureController {
 	 */
 	@RequestMapping("particular")
 	public String particular(@SessionAttribute("userId") Long userId,Model model,HttpServletRequest req){
-		User user=udao.findOne(userId);//审核人或者申请人
+		User user=udao.findById(userId).orElse(null);//审核人或者申请人
 		User audit=null;//最终审核人
 		String id=req.getParameter("id");
 		Long proid=Long.parseLong(id);
@@ -313,7 +313,7 @@ public class ProcedureController {
 		String name=null;
 		
 		Map<String, Object> map=new HashMap<>();
-		ProcessList process=prodao.findOne(proid);//查看该条申请
+		ProcessList process=prodao.findById(proid).orElse(null);//查看该条申请
 		Boolean flag=process.getUserId().getUserId().equals(userId);//判断是申请人还是审核人
 		
 		if(!flag){
@@ -324,9 +324,9 @@ public class ProcedureController {
 		map=proservice.index3(name,user,typename,process);
 			if(("费用报销").equals(typename)){
 				Bursement bu=budao.findByProId(process);
-				User prove=udao.findOne(bu.getUsermoney().getUserId());//证明人
+				User prove=udao.findById(bu.getUsermoney().getUserId()).orElse(null);//证明人
 			if(!Objects.isNull(bu.getOperation())){
-				audit=udao.findOne(bu.getOperation().getUserId());//最终审核人
+				audit=udao.findById(bu.getOperation().getUserId()).orElse(null);//最终审核人
 			}
 				List<DetailsBurse> detaillist=dedao.findByBurs(bu);
 				String type=tydao.findname(bu.getTypeId());
@@ -404,11 +404,11 @@ public class ProcedureController {
 	public String auditing(@SessionAttribute("userId") Long userId,Model model,HttpServletRequest req,
 			@RequestParam(value = "page", defaultValue = "0") int page,
 			@RequestParam(value = "size", defaultValue = "10") int size){
-		User u=udao.findOne(userId);
+		User u=udao.findById(userId).orElse(null);
 		
 		//流程id
 		Long id=Long.parseLong(req.getParameter("id"));
-		ProcessList process=prodao.findOne(id);
+		ProcessList process=prodao.findById(id).orElse(null);
 		
 		Reviewed re=redao.findByProIdAndUserId(process.getProcessId(), u);//查找审核表
 		
@@ -421,7 +421,7 @@ public class ProcedureController {
 			EvectionMoney emoney=emdao.findByProId(process);
 			model.addAttribute("bu", emoney);
 		}else if(("转正申请").equals(typename)||("离职申请").equals(typename)){
-			User zhuan=udao.findOne(process.getUserId().getUserId());
+			User zhuan=udao.findById(process.getUserId().getUserId()).orElse(null);
 			model.addAttribute("position", zhuan);
 		}
 		proservice.user(page, size, model);
@@ -445,14 +445,14 @@ public class ProcedureController {
 	 */
 	@RequestMapping("susave")
 	public String save(@SessionAttribute("userId") Long userId,Model model,HttpServletRequest req,Reviewed reviewed){
-		User u=udao.findOne(userId);
+		User u=udao.findById(userId).orElse(null);
 		String name=null;
 		String typename=req.getParameter("type");
 		Long proid=Long.parseLong(req.getParameter("proId"));
 		
-		ProcessList pro=prodao.findOne(proid);//找到该条流程
+		ProcessList pro=prodao.findById(proid).orElse(null);//找到该条流程
 		
-		User shen=udao.findOne(pro.getUserId().getUserId());//申请人
+		User shen=udao.findById(pro.getUserId().getUserId()).orElse(null);//申请人
 		if(!StringUtil.isEmpty(req.getParameter("liuzhuan"))){
 			name=req.getParameter("liuzhuan");
 		}
@@ -626,7 +626,7 @@ public class ProcedureController {
 	@RequestMapping("moneyeve")
 	public String moneyeve(@RequestParam("filePath")MultipartFile filePath,HttpServletRequest req,@Valid EvectionMoney eve,BindingResult br,
 			@SessionAttribute("userId") Long userId,Model model) throws IllegalStateException, IOException{
-			User lu=udao.findOne(userId);//申请人
+			User lu=udao.findById(userId).orElse(null);//申请人
 			User shen=udao.findByUserName(eve.getShenname());//审核人
 			Long roleid=lu.getRole().getRoleId();//申请人角色id
 			Long fatherid=lu.getFatherId();//申请人父id
@@ -690,7 +690,7 @@ public class ProcedureController {
 	@RequestMapping("evec")
 	public String evec(@RequestParam("filePath")MultipartFile filePath,HttpServletRequest req,@Valid Evection eve,BindingResult br,
 			@SessionAttribute("userId") Long userId) throws IllegalStateException, IOException{
-		User lu=udao.findOne(userId);//申请人
+		User lu=udao.findById(userId).orElse(null);//申请人
 		User shen=udao.findByUserName(eve.getNameuser());//审核人
 		Long roleid=lu.getRole().getRoleId();//申请人角色id
 		Long fatherid=lu.getFatherId();//申请人父id
@@ -732,7 +732,7 @@ public class ProcedureController {
 		@RequestMapping("over")
 		public String over(HttpServletRequest req,@Valid Overtime eve,BindingResult br,
 				@SessionAttribute("userId") Long userId) throws IllegalStateException, IOException{
-			User lu=udao.findOne(userId);//申请人
+			User lu=udao.findById(userId).orElse(null);//申请人
 			User shen=udao.findByUserName(eve.getNameuser());//审核人
 			Long roleid=lu.getRole().getRoleId();//申请人角色id
 			Long fatherid=lu.getFatherId();//申请人父id
@@ -775,14 +775,14 @@ public class ProcedureController {
 	@RequestMapping("holi")
 	public String holi(@RequestParam("filePath")MultipartFile filePath,HttpServletRequest req,@Valid Holiday eve,BindingResult br,
 			@SessionAttribute("userId") Long userId,Model model) throws IllegalStateException, IOException{
-		User lu=udao.findOne(userId);//申请人
+		User lu=udao.findById(userId).orElse(null);//申请人
 		User shen=udao.findByUserName(eve.getNameuser());//审核人
 		Long roleid=lu.getRole().getRoleId();//申请人角色id
 		Long fatherid=lu.getFatherId();//申请人父id
 		Long userid=shen.getUserId();//审核人userid
 		String val=req.getParameter("val");
 		if(roleid>=3L && Objects.equals(fatherid, userid)){
-			SystemTypeList  type=tydao.findOne(eve.getTypeId());
+			SystemTypeList  type=tydao.findById(eve.getTypeId()).orElse(null);
 			if(eve.getTypeId()==40){
 				if(type.getTypeSortValue()<eve.getLeaveDays()){
 					model.addAttribute("error", "婚假必须小于10天。");
@@ -832,7 +832,7 @@ public class ProcedureController {
 		@RequestMapping("regu")
 		public String regu(HttpServletRequest req,@Valid Regular eve,BindingResult br,
 				@SessionAttribute("userId") Long userId,Model model) throws IllegalStateException, IOException{
-			User lu=udao.findOne(userId);//申请人
+			User lu=udao.findById(userId).orElse(null);//申请人
 			User shen=udao.findByUserName(eve.getNameuser());//审核人
 			Long roleid=lu.getRole().getRoleId();//申请人角色id
 			Long fatherid=lu.getFatherId();//申请人父id
@@ -878,7 +878,7 @@ public class ProcedureController {
 		@RequestMapping("res")
 		public String res(HttpServletRequest req,@Valid Resign eve,BindingResult br,
 				@SessionAttribute("userId") Long userId,Model model) throws IllegalStateException, IOException{
-			User lu=udao.findOne(userId);//申请人
+			User lu=udao.findById(userId).orElse(null);//申请人
 			User shen=udao.findByUserName(eve.getNameuser());//审核人
 			Long roleid=lu.getRole().getRoleId();//申请人角色id
 			Long fatherid=lu.getFatherId();//申请人父id
@@ -905,7 +905,7 @@ public class ProcedureController {
 		 */
 		@RequestMapping("sdelete")
 		public String dele(HttpServletRequest req,@SessionAttribute("userId") Long userId,Model model){
-			User lu=udao.findOne(userId);//审核人
+			User lu=udao.findById(userId).orElse(null);//审核人
 			Long proid=Long.parseLong(req.getParameter("id"));
 			Reviewed rev=redao.findByProIdAndUserId(proid, lu);
 			if(!Objects.isNull(rev)){
@@ -926,7 +926,7 @@ public class ProcedureController {
 		@RequestMapping("file")
 		public void downFile(HttpServletResponse response, @RequestParam("fileid") Long fileid) {
 			try {
-				Attachment attd = AttDao.findOne(fileid);
+				Attachment attd = AttDao.findById(fileid).orElse(null);
 				File file = new File(rootpath,attd.getAttachmentPath());
 				response.setContentLength(attd.getAttachmentSize().intValue());
 				response.setContentType(attd.getAttachmentType());

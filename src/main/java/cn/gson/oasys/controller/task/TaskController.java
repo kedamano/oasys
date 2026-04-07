@@ -83,7 +83,7 @@ public class TaskController {
 			@RequestParam(value = "size", defaultValue = "10") int size) {
 
 		// 通过发布人id找用户
-		User tu = udao.findOne(userId);
+		User tu = udao.findById(userId).orElse(null);
 		// 根据发布人id查询任务
 		Page<Tasklist> tasklist=tservice.index(page, size, null, tu);
 		List<Map<String, Object>> list=tservice.index2(tasklist, tu);
@@ -104,7 +104,7 @@ public class TaskController {
 			@RequestParam(value = "size", defaultValue = "10") int size) {
 	
 		// 通过发布人id找用户
-		User tu = udao.findOne(userId);
+		User tu = udao.findById(userId).orElse(null);
 		String val=null;
 		if(!StringUtil.isEmpty(request.getParameter("val"))){
 			val = request.getParameter("val").trim();
@@ -129,7 +129,7 @@ public class TaskController {
 	public ModelAndView index2(@SessionAttribute("userId") Long userId,
 			@RequestParam(value = "page", defaultValue = "0") int page,
 			@RequestParam(value = "size", defaultValue = "10") int size) {
-		Pageable pa=new PageRequest(page, size);
+		Pageable pa=PageRequest.of(page, size);
 		ModelAndView mav = new ModelAndView("task/addtask");
 		// 查询类型表
 		Iterable<SystemTypeList> typelist = tydao.findAll();
@@ -158,7 +158,7 @@ public class TaskController {
 	 */
 	@RequestMapping("addtasks")
 	public String addtask(@SessionAttribute("userId") Long userId, HttpServletRequest request) {
-		User userlist = udao.findOne(userId);
+		User userlist = udao.findById(userId).orElse(null);
 		Tasklist list = (Tasklist) request.getAttribute("tasklist");
 		request.getAttribute("success");
 		list.setUsersId(userlist);
@@ -188,21 +188,21 @@ public class TaskController {
 	public ModelAndView index3(HttpServletRequest req, @SessionAttribute("userId") Long userId,
 			@RequestParam(value = "page", defaultValue = "0") int page,
 			@RequestParam(value = "size", defaultValue = "10") int size) {
-		Pageable pa=new PageRequest(page, size);
+		Pageable pa=PageRequest.of(page, size);
 		ModelAndView mav = new ModelAndView("task/edittask");
 		// 得到链接中的任务id
 		String taskid = req.getParameter("id");
 		Long ltaskid = Long.parseLong(taskid);
 		// 通过任务id得到相应的任务
-		Tasklist task = tdao.findOne(ltaskid);
+		Tasklist task = tdao.findById(ltaskid).orElse(null);
 		// 得到状态id
 		Long statusid = task.getStatusId().longValue();
 		// 得到类型id
 		Long typeid = task.getTypeId();
 		// 查看状态表
-		SystemStatusList status = sdao.findOne(statusid);
+		SystemStatusList status = sdao.findById(statusid).orElse(null);
 		// 查询类型表
-		SystemTypeList type = tydao.findOne(typeid);
+		SystemTypeList type = tydao.findById(typeid).orElse(null);
 
 		// 查询部门下面的员工
 		Page<User> pagelist = udao.findByFatherId(userId,pa);
@@ -231,7 +231,7 @@ public class TaskController {
 	public String update(Tasklist task, HttpSession session) {
 		String userId = ((String) session.getAttribute("userId")).trim();
 		Long userid = Long.parseLong(userId);
-		User userlist = udao.findOne(userid);
+		User userlist = udao.findById(userid).orElse(null);
 		task.setUsersId(userlist);
 		task.setPublishTime(new Date());
 		task.setModifyTime(new Date());
@@ -266,15 +266,15 @@ public class TaskController {
 		String taskid = req.getParameter("id");
 		Long ltaskid = Long.parseLong(taskid);
 		// 通过任务id得到相应的任务
-		Tasklist task = tdao.findOne(ltaskid);
+		Tasklist task = tdao.findById(ltaskid).orElse(null);
 		Long statusid = task.getStatusId().longValue();
 
 		// 根据状态id查看状态表
-		SystemStatusList status = sdao.findOne(statusid);
+		SystemStatusList status = sdao.findById(statusid).orElse(null);
 		// 查看状态表
 		Iterable<SystemStatusList> statuslist = sdao.findAll();
 		// 查看发布人
-		User user = udao.findOne(task.getUsersId().getUserId());
+		User user = udao.findById(task.getUsersId().getUserId()).orElse(null);
 		// 查看任务日志表
 		List<Tasklogger> logger = tldao.findByTaskId(ltaskid);
 		mav.addObject("task", task);
@@ -292,7 +292,7 @@ public class TaskController {
 	 */
 	@RequestMapping("tasklogger")
 	public String tasklogger(Tasklogger logger, @SessionAttribute("userId") Long userId) {
-		User userlist = udao.findOne(userId);
+		User userlist = udao.findById(userId).orElse(null);
 		logger.setCreateTime(new Date());
 		logger.setUsername(userlist.getUserName());
 		// 存日志
@@ -313,7 +313,7 @@ public class TaskController {
 	public String index5(@SessionAttribute("userId") Long userId, Model model,
 			@RequestParam(value = "page", defaultValue = "0") int page,
 			@RequestParam(value = "size", defaultValue = "10") int size) {
-		Pageable pa=new PageRequest(page, size);
+		Pageable pa=PageRequest.of(page, size);
 		Page<Tasklist> tasklist= tservice.index3(userId, null, page, size);
 		
 		Page<Tasklist> tasklist2=tdao.findByTickingIsNotNull(pa);
@@ -364,18 +364,18 @@ public class TaskController {
 
 		Long ltaskid = Long.parseLong(taskid);
 		// 通过任务id得到相应的任务
-		Tasklist task = tdao.findOne(ltaskid);
+		Tasklist task = tdao.findById(ltaskid).orElse(null);
 
 		// 查看状态表
 		Iterable<SystemStatusList> statuslist = sdao.findAll();
 		// 查询接收人的任务状态
 		Long ustatus = tudao.findByuserIdAndTaskId(userId, ltaskid);
 
-		SystemStatusList status = sdao.findOne(ustatus);
+		SystemStatusList status = sdao.findById(ustatus).orElse(null);
 		/*System.out.println(status);*/
 
 		// 查看发布人
-		User user = udao.findOne(task.getUsersId().getUserId());
+		User user = udao.findById(task.getUsersId().getUserId()).orElse(null);
 		// 查看任务日志表
 		List<Tasklogger> logger = tldao.findByTaskId(ltaskid);
 
@@ -397,9 +397,9 @@ public class TaskController {
 		// 获取用户id
 		
 		// 查找用户
-		User user = udao.findOne(userId);
+		User user = udao.findById(userId).orElse(null);
 		// 查任务
-		Tasklist task = tdao.findOne(logger.getTaskId().getTaskId());
+		Tasklist task = tdao.findById(logger.getTaskId().getTaskId()).orElse(null);
 		logger.setCreateTime(new Date());
 		logger.setUsername(user.getUserName());
 		// 存日志
@@ -456,7 +456,7 @@ public class TaskController {
 		Long ltaskid = Long.parseLong(taskid);
 		
 		// 根据任务id找出这条任务
-		Tasklist task = tdao.findOne(ltaskid);
+		Tasklist task = tdao.findById(ltaskid).orElse(null);
 		if(task.getUsersId().getUserId().equals(userId)){
 			// 删除日志表
 			int i=tservice.detelelogger(ltaskid);

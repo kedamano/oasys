@@ -23,7 +23,7 @@ public class AddreddUserService {
 	}
 	//保存通讯录联系的集合
 	public List<DirectorUser> savaList(List<DirectorUser> dus){
-		return addressUserDao.save(dus);
+		return addressUserDao.saveAll(dus);
 	}
 	
 	//删除一个通讯录联系人对象

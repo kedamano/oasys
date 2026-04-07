@@ -1,102 +1,51 @@
-<div class="col-md-12 green" >
-	<div class="modal fade"  id="myModal" tabindex="-1" role="dialog" aria-labelledby="myModalLabel">
-		<div class="modal-dialog" role="document">
-			<div class="modal-content">
-				<div class="modal-header">
-					<button type="button" class="close" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button>
-					<h4 class="modal-title">捐赠【OASYS】 </h4>
-				</div>
-				<div class="modal-body" style="text-align: center;">
-					<h4>项目的发展离不开您的支持，请作者喝杯咖啡吧！</h4>
-					<div style="display: inline-block">
-						<h4>支付宝</h4>
-						<img src="http://pic.yupoo.com/felixluo/93036494/9a0646aa.jpeg" alt="zhifubao.jpeg" width="150"  align=center />
-					</div>
-					<div style="display: inline-block;margin: 0px 20px 0 20px;">
-						<h4>微信</h4>
-						<img src="http://pic.yupoo.com/felixluo/66100130/455e5d47.jpeg" alt="weichat.jpeg" width="150"  align=center />
-					</div>
-					<div style="display: inline-block;">
-						<img  src="http://pic.yupoo.com/felixluo/dd33c805/fb3b68c1.jpeg" alt="me.jpeg"  width="150"  align=center />
-					</div>
-					<div style="    display: inline-block;    border-left: 2px solid green;    padding: 10px 5px;">
-						捐赠 <span style="    background-color: #009688;    color: #ffffff;    padding: 0 6px; border-radius: 2px;">9.9元</span>
-						,可获得作者手把手教你本地运行与部署。请扫码加我好友，备注:
-						<span style="    background-color: #009688;    color: #ffffff;    padding: 0 6px; border-radius: 2px;">help</span>
-					</div>
-				</div>
-				<div class="modal-footer">
-					<button type="button" class="btn btn-primary" data-dismiss="modal">关闭</button>
-				</div>
-			</div><!-- /.modal-content -->
-		</div><!-- /.modal-dialog -->
-	</div><!-- /.modal -->
+<div class="col-md-12" style="background: var(--bg-secondary);">
 	<!--导航栏左侧按钮，-->
 	<ul class="nav navbar-nav navbar-left" style="margin-left: -15px;">
-		<li><a href="#" class="green-none white"><span
+		<li><a href="#" style="color: var(--text-secondary);"><span
 				class="glyphicon glyphicon-menu-hamburger"></span></a></li>
 	</ul>
 	<!--右侧导航栏-->
-	<ul class="nav navbar-nav navbar-right moredeep">
-		<li>
-			<a class="green-none white"  >
-				<span class="glyphicon ">技术支持 WX电话:18660153393</span>
-			</a>
-		</li>
-		<li>
-			<a href="http://ccflow.org/?frm=OA_SYS" target="_blank" class="green-none white">
-				<span class="glyphicon ">驰骋BPM</span>
-			</a>
-		</li>
-		<li>
-			<a href="javascript:void(0)" class="green-none white" data-toggle="modal" data-target="#myModal">
-				<span class="glyphicon glyphicon glyphicon-jpy">捐赠</span>
-			</a>
-		</li>
-		<li>
-			<a href="https://gitee.com/aaluoxiang/oa_system" target="_blank" class="green-none white">
-				<span class="glyphicon glyphicon-star">Git源码</span>
-			</a>
-		</li>
-		<li><a href="javascript:changepath('/infromlist');" class="green-none white"><span
+	<ul class="nav navbar-nav navbar-right">
+		<li><a href="javascript:changepath('/infromlist');" style="color: var(--text-secondary);"><span
 				class="glyphicon glyphicon-bell"></span>
 				<#if notice==0>
-					<span class="badge blue-badge badge-notice"></span>
+					<span class="badge" style="background: var(--primary-color);"></span>
 				<#else>
-					<span class="badge blue-badge badge-notice">${(notice)!''}</span>
+					<span class="badge" style="background: var(--primary-color);">${(notice)!''}</span>
 				</#if>
 				</a>
 		</li>
-		<li><a href="javascript:changepath('/mail');" class="green-none white"><span
+		<li><a href="javascript:changepath('/mail');" style="color: var(--text-secondary);"><span
 				class="glyphicon glyphicon-envelope"></span>
 				<#if mail==0>
-					<span class="badge yellow-badge badge-mail"></span>
+					<span class="badge" style="background: #faad14;"></span>
 				<#else>
-					<span class="badge yellow-badge badge-mail">${(mail)!''}</span>
+					<span class="badge" style="background: #faad14;">${(mail)!''}</span>
 				</#if>
 				</a>
 		</li>
-		<li><a href="javascript:changepath('/mytask');" class="green-none white"><span
+		<li><a href="javascript:changepath('/mytask');" style="color: var(--text-secondary);"><span
 				class="glyphicon glyphicon-flag"></span>
 				<#if task==0>
-					<span class="badge red-badge"></span>
+					<span class="badge" style="background: #ff4d4f;"></span>
 				<#else>
-					<span class="badge red-badge">${(task)!''}</span>
+					<span class="badge" style="background: #ff4d4f;">${(task)!''}</span>
 				</#if>
 				</a>
 		</li>
 		<li class="dropdown">
 		<!--设置导航栏头像面板--> 
-		<a href="#" class="green-none white" data-toggle="dropdown">
+		<a href="#" data-toggle="dropdown" style="color: var(--text-secondary);">
 				<img src="/image/${(user.imgPath)!'/timg.jpg'}" class="user-image" /> <span>${user.userName}</span>
 		</a> <!--设置点击按钮弹出用户面板层-->
 			<ul class="dropdown-menu" style="padding:0;">
-				<li class="user-header green"><img src="/image/${(user.imgPath)!'/timg.jpg'}"
-					class="img-circle" style="width: 100px;height:100px;" />
-					<p class="white" style="">
-						<span>${user.dept.deptName} </span> / <span> ${user.role.roleName}</span><br> <small>${user.position.name}</small>
+				<li class="user-header" style="background: var(--bg-tertiary); text-align: center; padding: 20px;">
+					<img src="/image/${(user.imgPath)!'/timg.jpg'}"
+						class="img-circle" style="width: 90px; height: 90px; border: 3px solid var(--border-color);" />
+					<p style="color: var(--text-primary); margin-top: 10px;">
+						<span>${user.dept.deptName} </span> / <span> ${user.role.roleName}</span><br> <small style="color: var(--text-muted);">${user.position.name}</small>
 					</p></li>
-				<li class="user-footer">
+				<li class="user-footer" style="padding: 10px;">
 					<div class="pull-left">
 						<a href="javascript:changepath('userpanel');" class="btn btn-default">用户面板</a>
 					</div>
@@ -107,11 +56,11 @@
 			</ul>
 		</li>
 
-		<li style="position: relative;"><a  id="history" class="green-none white" data-toggle="dropdown"><span
+		<li style="position: relative;"><a  id="history" data-toggle="dropdown" style="color: var(--text-secondary);"><span
 				class="glyphicon glyphicon-time"></span></a>
 				
 		<ul id="historypanel" class="dropdown-menu"
-				style="position: absolute; background-color: #222d32;">
+				style="position: absolute; background-color: var(--bg-secondary);">
 				<#include "/user/userlog.ftl"/>
 		</ul>
 	</li>

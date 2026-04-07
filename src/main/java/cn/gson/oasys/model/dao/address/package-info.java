@@ -1,7 +1,7 @@
 
 /**
  * 通讯录
- * @author luoxiang
+ * @author lcl
  *
  */
 package cn.gson.oasys.model.dao.address;

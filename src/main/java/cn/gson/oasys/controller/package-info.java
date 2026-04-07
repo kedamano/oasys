@@ -1,7 +1,7 @@
 
 /**
  * 控制层 controller
- * @author luoxiang刚好
+ * @author lcl
  *
  */
 package cn.gson.oasys.controller;

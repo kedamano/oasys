@@ -28,7 +28,7 @@ public class TypeService {
 	 * 删除方法
 	 */
 	public void deleteType(Long typeId){
-		 typeDao.delete(typeId);
+		 typeDao.deleteById(typeId);
 	}
 	
 

@@ -17,8 +17,7 @@ import javax.persistence.ManyToOne;
 import javax.persistence.OneToMany;
 import javax.persistence.OneToOne;
 import javax.persistence.Table;
-
-import org.hibernate.validator.constraints.NotEmpty;
+import javax.validation.constraints.NotBlank;
 
 import cn.gson.oasys.model.entity.user.User;
 /**
@@ -27,7 +26,7 @@ import cn.gson.oasys.model.entity.user.User;
  * 投票id
  * 没有外键
  * 讨论表
- * @author admin
+ * @author lcl
  *
  */
 @Entity
@@ -57,7 +56,7 @@ public class Discuss {
 	@Column(name="attachment_id")
 	private Integer attachmentId;  //附件id没有外键为了查找方便
 	
-	@NotEmpty(message="标题不能为空")
+	@NotBlank(message="标题不能为空")
 	private String title;    //标题
 	
 	private String content;   //内容

@@ -1,7 +1,7 @@
 
 /**
  * 通知公告service
- * @author luoxiang
+ * @author lcl
  *
  */
 package cn.gson.oasys.services.inform;

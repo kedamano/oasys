@@ -1,13 +1,12 @@
 package cn.gson.oasys.model.entity.system;
 
 import javax.persistence.*;
-
-import org.hibernate.validator.constraints.NotEmpty;
+import javax.validation.constraints.NotBlank;
 
 /**
  * 系统状态总表
  * 
- * @author luoxiang
+ * @author lcl
  *
  */
 @Entity
@@ -20,7 +19,7 @@ public class SystemStatusList {
 	private Long statusId; // 状态id
 
 	@Column(name = "status_name")
-	@NotEmpty(message="状态名称不能为空")
+	@NotBlank(message="状态名称不能为空")
 	private String statusName; // 状态名称
 
 	@Column(name = "sort_value")

@@ -83,7 +83,7 @@ public class UserpanelController {
 			@RequestParam(value = "page", defaultValue = "0") int page,
 			@RequestParam(value = "size", defaultValue = "10") int size){
 		
-		Pageable pa=new PageRequest(page, size);
+		Pageable pa=PageRequest.of(page, size);
 		User user=null;
 		if(!StringUtil.isEmpty((String) req.getAttribute("errormess"))){
 			 user=(User) req.getAttribute("users");
@@ -95,14 +95,14 @@ public class UserpanelController {
 		}
 		else{
 			//找到这个用户
-			user=udao.findOne(userId);
+			user=udao.findById(userId).orElse(null);
 		}
 		
 		//找到部门名称
 		String deptname=ddao.findname(user.getDept().getDeptId());
 		
 		//找到职位名称
-		String positionname=pdao.findById(user.getPosition().getId());
+		String positionname=pdao.findById(user.getPosition().getId()).orElse(null).getName();
 		
 		//找未读通知消息
 		List<NoticeUserRelation> noticelist=irdao.findByReadAndUserId(false, user);
@@ -134,8 +134,8 @@ public class UserpanelController {
 	public String index(@SessionAttribute("userId") Long userId,Model model,
 			@RequestParam(value = "page", defaultValue = "0") int page,
 			@RequestParam(value = "size", defaultValue = "10") int size){
-		Pageable pa=new PageRequest(page, size);
-		User user=udao.findOne(userId);
+		Pageable pa=PageRequest.of(page, size);
+		User user=udao.findById(userId).orElse(null);
 		//找便签
 		Page<Notepaper> list=ndao.findByUserIdOrderByCreateTimeDesc(user,pa);
 		List<Notepaper> notepaperlist=list.getContent();
@@ -149,7 +149,7 @@ public class UserpanelController {
 	 */
 	@RequestMapping("writep")
 	public String savepaper(Notepaper npaper,@SessionAttribute("userId") Long userId,@RequestParam(value="concent",required=false)String concent){
-		User user=udao.findOne(userId);
+		User user=udao.findById(userId).orElse(null);
 		npaper.setCreateTime(new Date());
 		npaper.setUserId(user);
 		System.out.println("内容"+npaper.getConcent());
@@ -166,10 +166,10 @@ public class UserpanelController {
 	 */
 	@RequestMapping("notepaper")
 	public String deletepaper(HttpServletRequest request,@SessionAttribute("userId") Long userId){
-		User user=udao.findOne(userId);
+		User user=udao.findById(userId).orElse(null);
 		String paperid=request.getParameter("id");
 		Long lpid = Long.parseLong(paperid);
-		Notepaper note=ndao.findOne(lpid);
+		Notepaper note=ndao.findById(lpid).orElse(null);
 		if(user.getUserId().equals(note.getUserId().getUserId())){
 			nservice.delete(lpid);
 		}else{
@@ -188,7 +188,7 @@ public class UserpanelController {
 	public String saveemp(@RequestParam("filePath")MultipartFile filePath,HttpServletRequest request,@Valid User user,
 			BindingResult br,@SessionAttribute("userId") Long userId) throws IllegalStateException, IOException{
 		String imgpath=nservice.upload(filePath);
-		User users=udao.findOne(userId);
+		User users=udao.findById(userId).orElse(null);
 		
 		//重新set用户
 		users.setRealName(user.getRealName());
@@ -235,21 +235,34 @@ public class UserpanelController {
 	@RequestMapping("image/**")
 	public void image(Model model, HttpServletResponse response, @SessionAttribute("userId") Long userId, HttpServletRequest request)
 			throws Exception {
-		String projectPath = ClassUtils.getDefaultClassLoader().getResource("").getPath();
-		System.out.println(projectPath);
-		String startpath = new String(URLDecoder.decode(request.getRequestURI(), "utf-8"));
-		
+		String startpath = URLDecoder.decode(request.getRequestURI(), "utf-8");
 		String path = startpath.replace("/image", "");
 		
+		// 处理中文路径编码问题
 		File f = new File(rootpath, path);
 		
+		// 如果文件不存在，返回默认图片
+		if (!f.exists() || !f.isFile()) {
+			response.setStatus(HttpServletResponse.SC_NOT_FOUND);
+			return;
+		}
+		
 		ServletOutputStream sos = response.getOutputStream();
-		FileInputStream input = new FileInputStream(f.getPath());
-		byte[] data = new byte[(int) f.length()];
-		IOUtils.readFully(input, data);
-		// 将文件流输出到浏览器
-		IOUtils.write(data, sos);
-		input.close();
+		try (FileInputStream input = new FileInputStream(f)) {
+			byte[] data = new byte[(int) f.length()];
+			IOUtils.readFully(input, data);
+			// 设置图片内容类型
+			String fileName = f.getName().toLowerCase();
+			if (fileName.endsWith(".png")) {
+				response.setContentType("image/png");
+			} else if (fileName.endsWith(".jpg") || fileName.endsWith(".jpeg")) {
+				response.setContentType("image/jpeg");
+			} else if (fileName.endsWith(".gif")) {
+				response.setContentType("image/gif");
+			}
+			// 将文件流输出到浏览器
+			IOUtils.write(data, sos);
+		}
 		sos.close();
 	}
 

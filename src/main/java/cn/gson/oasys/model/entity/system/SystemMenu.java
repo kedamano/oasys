@@ -2,18 +2,16 @@ package cn.gson.oasys.model.entity.system;
 
 import javax.persistence.*;
 import javax.validation.constraints.Min;
+import javax.validation.constraints.NotBlank;
 import javax.validation.constraints.NotNull;
 import javax.validation.constraints.Pattern;
 
-import org.hibernate.validator.constraints.Length;
-import org.hibernate.validator.constraints.NotEmpty;
-import org.hibernate.validator.constraints.Range;
 import org.springframework.util.StringUtils;
 
 /**
  * 系统菜单实体类表
  * 
- * @author luoxiang
+ * @author lcl
  *
  */
 @Entity
@@ -29,11 +27,11 @@ public class SystemMenu {
 	private Long parentId=0L; // 父id
 
 	@Column(name = "menu_name")
-	@NotEmpty(message="菜单名字不能为空")
+	@NotBlank(message="菜单名字不能为空")
 	private String menuName; // 菜单名字
 
 	@Column(name = "menu_url")
-	@NotEmpty(message="{sysMenu.menuUrl.NotNull}")
+	@NotBlank(message="{sysMenu.menuUrl.NotNull}")
 	private String menuUrl; // 菜单链接
 
 	@Column(name = "menu_icon")

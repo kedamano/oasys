@@ -94,7 +94,7 @@ public class MailController {
 			@RequestParam(value = "page", defaultValue = "0") int page,
 			@RequestParam(value = "size", defaultValue = "10") int size) {
 		//查找用户
-		User user=udao.findOne(userId);
+		User user=udao.findById(userId).orElse(null);
 		//查找未读邮件
 		List<Mailreciver> noreadlist=mrdao.findByReadAndDelAndReciverId(false, false, user);
 		//查找创建了但是却没有发送的邮件
@@ -127,7 +127,7 @@ public class MailController {
 			@RequestParam(value = "page", defaultValue = "0") int page,
 			@RequestParam(value = "size", defaultValue = "10") int size){
 		//查找用户
-		User user=udao.findOne(userId);
+		User user=udao.findById(userId).orElse(null);
 		String title=req.getParameter("title");
 		Page<Pagemail> pagelist=null;
 		Page<Inmaillist> pagemail=null;
@@ -196,7 +196,7 @@ public class MailController {
 						return "redirect:/notlimit";
 					}
 				}else{
-					Inmaillist imail= imdao.findOne(mailid);
+					Inmaillist imail= imdao.findById(mailid).orElse(null);
 					//判断这条邮件的del字段是为true
 					if(imail.getDel().equals(true)){
 						List<Mailreciver> mreciver=mrdao.findByMailId(mailid);
@@ -238,7 +238,7 @@ public class MailController {
 	public String watch(@SessionAttribute("userId") Long userId, Model model,HttpServletRequest req,
 			@RequestParam(value = "page", defaultValue = "0") int page,
 			@RequestParam(value = "size", defaultValue = "10") int size){
-			User user=udao.findOne(userId);
+			User user=udao.findById(userId).orElse(null);
 			String title=req.getParameter("title");
 			String ids=req.getParameter("ids");
 			Page<Pagemail> pagelist=null;
@@ -293,7 +293,7 @@ public class MailController {
 	public String star(@SessionAttribute("userId") Long userId, Model model,HttpServletRequest req,
 			@RequestParam(value = "page", defaultValue = "0") int page,
 			@RequestParam(value = "size", defaultValue = "10") int size){
-			User user=udao.findOne(userId);
+			User user=udao.findById(userId).orElse(null);
 			String title=req.getParameter("title");
 			String ids=req.getParameter("ids");
 			Page<Pagemail> pagelist=null;
@@ -379,7 +379,7 @@ public class MailController {
 	public String serch(@SessionAttribute("userId") Long userId, Model model,HttpServletRequest req,
 			@RequestParam(value = "page", defaultValue = "0") int page,
 			@RequestParam(value = "size", defaultValue = "10") int size){
-		User user=udao.findOne(userId);
+		User user=udao.findById(userId).orElse(null);
 		String title=req.getParameter("title");
 		String val=null;
 		Page<Pagemail> pagelist=null;
@@ -432,7 +432,7 @@ public class MailController {
 			@RequestParam(value = "page", defaultValue = "0") int page,
 			@RequestParam(value = "size", defaultValue = "10") int size){
 		// 通过邮箱建立用户id找用户对象
-		User tu = udao.findOne(userId);
+		User tu = udao.findById(userId).orElse(null);
 		
 		Page<Mailnumber> pagelist=mservice.index(page, size, tu, null,model);
 		List<Map<String, Object>> list=mservice.up(pagelist);
@@ -451,7 +451,7 @@ public class MailController {
 			@RequestParam(value = "page", defaultValue = "0") int page,
 			@RequestParam(value = "size", defaultValue = "10") int size){
 		// 通过发布人id找用户
-		User tu = udao.findOne(userId);
+		User tu = udao.findById(userId).orElse(null);
 		//得到传过来的值
 		String val =null;
 		if(!StringUtil.isEmpty(request.getParameter("val"))){
@@ -474,7 +474,7 @@ public class MailController {
 	@RequestMapping("addaccount")
 	public String add(@SessionAttribute("userId") Long userId, Model model,HttpServletRequest req){
 		// 通过用户id找用户
-		User tu = udao.findOne(userId);
+		User tu = udao.findById(userId).orElse(null);
 		
 		Mailnumber mailn=null;
 		if(StringUtil.isEmpty(req.getParameter("id"))){
@@ -500,7 +500,7 @@ public class MailController {
 		}else{
 			
 			Long id=Long.parseLong(req.getParameter("id"));
-			Mailnumber mailnum=mndao.findOne(id);
+			Mailnumber mailnum=mndao.findById(id).orElse(null);
 			model.addAttribute("type", tydao.findname(mailnum.getMailType()));
 			model.addAttribute("status", sdao.findname(mailnum.getStatus()));
 			model.addAttribute("mails", mailnum);
@@ -515,7 +515,7 @@ public class MailController {
 	 */
 	@RequestMapping("saveaccount")
 	public String save(HttpServletRequest request,@Valid Mailnumber mail,BindingResult br, @SessionAttribute("userId") Long userId){
-		User tu=udao.findOne(userId);
+		User tu=udao.findById(userId).orElse(null);
 		request.setAttribute("mail", mail);
 		ResultVO res = BindingResultVOUtil.hasErrors(br);
 		if (!ResultEnum.SUCCESS.getCode().equals(res.getCode())) {
@@ -533,7 +533,7 @@ public class MailController {
 				mail.setMailCreateTime(new Date());
 				mndao.save(mail);
 			}else{
-				Mailnumber mails=mndao.findOne(mail.getMailNumberId());
+				Mailnumber mails=mndao.findById(mail.getMailNumberId()).orElse(null);
 				mails.setMailType(mail.getMailType());
 				mails.setStatus(mail.getStatus());
 				mails.setMailDes(mail.getMailDes());
@@ -555,7 +555,7 @@ public class MailController {
 	public String edit(HttpServletRequest request,@SessionAttribute("userId") Long userId){
 		//得到账号id
 		Long accountid=Long.parseLong(request.getParameter("id"));
-		Mailnumber mail=mndao.findOne(accountid);
+		Mailnumber mail=mndao.findById(accountid).orElse(null);
 		if(mail.getMailUserId().getUserId().equals(userId)){
 			mservice.dele(accountid);
 		}else{
@@ -573,7 +573,7 @@ public class MailController {
 			@RequestParam(value = "page", defaultValue = "0") int page,
 			@RequestParam(value = "size", defaultValue = "10") int size) {
 		
-		User mu=udao.findOne(userId);
+		User mu=udao.findById(userId).orElse(null);
 		//得到编辑过来的id
 		String id=null;
 		if(!StringUtil.isEmpty(request.getParameter("id"))){
@@ -585,7 +585,7 @@ public class MailController {
 		if(!StringUtil.isEmpty(id)){
 			Long lid=Long.parseLong(id);
 			//找到这条邮件
-			Inmaillist	mail=imdao.findOne(lid);
+			Inmaillist	mail=imdao.findById(lid).orElse(null);
 			if(!StringUtil.isEmpty(request.getParameter("huifu"))){
 				huifu=request.getParameter("huifu");
 				model.addAttribute("title",huifu+mail.getMailTitle());
@@ -595,8 +595,8 @@ public class MailController {
 				model.addAttribute("title",mail.getMailTitle());
 				model.addAttribute("content", mail.getContent());
 			}
-			model.addAttribute("status", sdao.findOne(mail.getMailStatusid()));
-			model.addAttribute("type", tydao.findOne(mail.getMailType()));
+			model.addAttribute("status", sdao.findById(mail.getMailStatusid()).orElse(null));
+			model.addAttribute("type", tydao.findById(mail.getMailType()).orElse(null));
 			model.addAttribute("id", "回复");
 			
 		}else{
@@ -622,7 +622,7 @@ public class MailController {
 	 */
 	@RequestMapping("pushmail")
 	public String push(@RequestParam("file")MultipartFile file,HttpServletRequest request,@Valid Inmaillist mail,BindingResult br,@SessionAttribute("userId") Long userId) throws IllegalStateException, IOException{
-		User tu=udao.findOne(userId);
+		User tu=udao.findById(userId).orElse(null);
 		
 		String name=null;
 		Attachment attaid=null;
@@ -655,7 +655,7 @@ public class MailController {
 			mail.setMailCreateTime(new Date());
 			mail.setMailUserid(tu);
 			if(!mail.getInmail().equals(0)){
-				number=mndao.findOne(mail.getInmail());
+				number=mndao.findById(mail.getInmail()).orElse(null);
 				mail.setMailNumberid(number);
 			}
 			//存邮件
@@ -704,7 +704,7 @@ public class MailController {
 	public String serch(Model model,HttpServletRequest req, @SessionAttribute("userId") Long userId,
 			@RequestParam(value = "page", defaultValue = "0") int page,
 			@RequestParam(value = "size", defaultValue = "10") int size){
-		Pageable pa=new PageRequest(page, size);
+		Pageable pa=PageRequest.of(page, size);
 		String name=null;
 		String qufen=null;
 		Page<User> pageuser=null;
@@ -756,8 +756,8 @@ public class MailController {
 	public  String index3(HttpServletRequest req,@SessionAttribute("userId") Long userId,Model model,
 			@RequestParam(value = "page", defaultValue = "0") int page,
 			@RequestParam(value = "size", defaultValue = "10") int size) {
-		Pageable pa=new PageRequest(page, size);
-		User mu=udao.findOne(userId);
+		Pageable pa=PageRequest.of(page, size);
+		User mu=udao.findById(userId).orElse(null);
 		String mess=req.getParameter("title");
 		
 		Page<Pagemail> pagelist=null;
@@ -799,7 +799,7 @@ public class MailController {
 	 */
 	@RequestMapping("smail")
 	public  String index4(HttpServletRequest req,@SessionAttribute("userId") Long userId,Model model) {
-		User mu=udao.findOne(userId);
+		User mu=udao.findById(userId).orElse(null);
 		//邮件id
 		Long id=Long.parseLong(req.getParameter("id"));
 		//title
@@ -812,7 +812,7 @@ public class MailController {
 		}
 		
 		//找到该邮件信息
-		Inmaillist mail=imdao.findOne(id);
+		Inmaillist mail=imdao.findById(id).orElse(null);
 		String filetype=null;
 		if(!Objects.isNull(mail.getMailFileid())){
 			String filepath= mail.getMailFileid().getAttachmentPath();
@@ -828,7 +828,7 @@ public class MailController {
 		model.addAttribute("filetype", filetype);
 		}
 		
-		User pushuser=udao.findOne(mail.getMailUserid().getUserId());
+		User pushuser=udao.findById(mail.getMailUserid().getUserId()).orElse(null);
 		model.addAttribute("pushname", pushuser.getUserName());
 		model.addAttribute("mail", mail);
 		model.addAttribute("mess", title);
@@ -845,7 +845,7 @@ public class MailController {
 			@RequestParam(value = "page", defaultValue = "0") int page,
 			@RequestParam(value = "size", defaultValue = "10") int size){
 		//查找用户
-		User user=udao.findOne(userId);
+		User user=udao.findById(userId).orElse(null);
 		String title=req.getParameter("title");
 		Page<Pagemail> pagelist=null;
 		List<Map<String, Object>> maillist=null;

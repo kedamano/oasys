@@ -37,7 +37,7 @@ public class ZhipuAIService {
     private RestTemplate restTemplate;
     
     // 用户会话缓存 (简单实现，生产环境建议使用Redis)
-    private Map<Long, List<AIChatMessage>> userConversations = new ConcurrentHashMap<>();
+    private Map<String, List<AIChatMessage>> userConversations = new ConcurrentHashMap<>();
     
     // 系统提示词，定义AI助手的角色
     private static final String SYSTEM_PROMPT = "你是OASYS智能办公助手，一个专业的OA系统AI助手。\n" +

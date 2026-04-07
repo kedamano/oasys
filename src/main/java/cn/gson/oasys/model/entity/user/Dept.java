@@ -8,12 +8,11 @@ import javax.persistence.GeneratedValue;
 import javax.persistence.GenerationType;
 import javax.persistence.Id;
 import javax.persistence.Table;
+import javax.validation.constraints.NotBlank;
 import javax.validation.constraints.Pattern;
-
-import org.hibernate.validator.constraints.NotEmpty;
 /**
  * 部门实体类
- * @author Administrator
+ * @author lcl
  *
  */
 @Entity
@@ -25,7 +24,7 @@ public class Dept {
 	private Long deptId;	//部门id
 	
 	@Column(name = "dept_name")
-	@NotEmpty(message="部门名称不为空")
+	@NotBlank(message="部门名称不为空")
 	private String deptName;	//部门名字  非空 唯一
 	
 	@Column(name = "dept_tel")

@@ -53,10 +53,10 @@ public class InformService {
 
 	// 删除通知
 	public void deleteOne(Long noticeId) {
-		NoticesList notice = informDao.findOne(noticeId);
+		NoticesList notice = informDao.findById(noticeId).orElse(null);
 		List<NoticeUserRelation> relationList = informrelationDao.findByNoticeId(notice);
-		informrelationDao.delete(relationList);
-		informDao.delete(noticeId);
+		informrelationDao.deleteAll(relationList);
+		informDao.deleteById(noticeId);
 		System.out.println("通知删除成功！");
 
 	}
@@ -74,8 +74,8 @@ public class InformService {
 			result.put("noticeTime", noticelist.get(i).getNoticeTime());
 			result.put("top", noticelist.get(i).getTop());
 			result.put("url", noticelist.get(i).getUrl());
-			result.put("username", udao.findOne(noticelist.get(i).getUserId()).getUserName());
-			result.put("deptname", udao.findOne(noticelist.get(i).getUserId()).getDept().getDeptName());
+			result.put("username", udao.findById(noticelist.get(i).getUserId()).orElse(null).getUserName());
+			result.put("deptname", udao.findById(noticelist.get(i).getUserId()).orElse(null).getDept().getDeptName());
 			list.add(result);
 		}
 		return list;
@@ -84,14 +84,14 @@ public class InformService {
 	public Page<NoticesList> pageThis(int page,Long userId){
 		int size=10;
 		Sort sort = getSort();
-		Pageable pa = new PageRequest(page, size, sort);
+		Pageable pa = PageRequest.of(page, size, sort);
 		return informDao.findByUserId(userId, pa);
 	}
 
 	private Sort getSort() {
 		List<Order> orders = new ArrayList<>();
 		orders.addAll(Arrays.asList(new Order(Direction.DESC, "top"), new Order(Direction.DESC, "modifyTime")));
-		Sort sort = new Sort(orders);
+		Sort sort = Sort.by(orders);
 		return sort;
 	}
 	
@@ -129,16 +129,16 @@ public class InformService {
 		else if (!StringUtils.isEmpty(baseKey)) {
 			String key="%"+baseKey+"%";
 			Sort sort = getSort();
-			pa=new PageRequest(page, size, sort);
+			pa=PageRequest.of(page, size, sort);
 			
 			return informDao.findByBaseKey(userId, key,pa);
 		}
 		System.out.println("orders:"+orders);
 		if(orders.size()>0){
-			Sort sort = new Sort(orders);
-			 pa= new PageRequest(page, size, sort);
+			Sort sort = Sort.by(orders);
+			 pa= PageRequest.of(page, size, sort);
 		}else{
-			pa=new PageRequest(page, size);
+			pa=PageRequest.of(page, size);
 		}
 		return informDao.findByUserId(userId, pa);
 	}
