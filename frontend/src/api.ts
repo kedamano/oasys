@@ -10,6 +10,7 @@ import type {
   AdminUser,
   AiUsage,
   AttendanceData,
+  AuditRow,
   BriefingResponse,
   Catalog,
   ChatMessage,
@@ -34,6 +35,9 @@ import type {
   NoticeData,
   PlanItem,
   ProfileData,
+  PushLog,
+  PushResult,
+  PushSettings,
   Reminder,
   ReplyItem,
   ReviewItem,
@@ -41,6 +45,7 @@ import type {
   SmartFormResult,
   Subscription,
   TaskData,
+  ToolPermissionData,
   ToolResponse,
 } from './types';
 
@@ -105,7 +110,30 @@ export const api = {
   expense: (body: any) => request<ToolResponse>('/api/workspace/expense', { method: 'POST', body: JSON.stringify(body) }),
   knowledge: (q: string) =>
     request<{ success: boolean; matches: any[] }>(`/api/workspace/knowledge?q=${encodeURIComponent(q)}`),
-  audit: () => request<{ success: boolean; audits: any[] }>('/api/workspace/audit'),
+  audit: (roleId?: number | null, scope?: string) => {
+    const query = new URLSearchParams();
+    if (roleId) query.set('roleId', String(roleId));
+    if (scope) query.set('scope', scope);
+    const suffix = query.toString();
+    return request<{ success: boolean; audits: AuditRow[]; canFilter: boolean; roles: { id: number; name: string }[] }>(
+      `/api/workspace/audit${suffix ? `?${suffix}` : ''}`,
+    );
+  },
+  pushSettings: () =>
+    request<{ success: boolean; settings: PushSettings; webhookConfigured: boolean; webhookType: string }>(
+      '/api/workspace/push/settings',
+    ),
+  savePushSettings: (settings: Partial<PushSettings>) =>
+    request<{ success: boolean; settings: PushSettings; message?: string }>('/api/workspace/push/settings', {
+      method: 'PUT',
+      body: JSON.stringify(settings),
+    }),
+  runPush: (type: 'briefing' | 'reminder', channels?: string[]) =>
+    request<PushResult>('/api/workspace/push/run', {
+      method: 'POST',
+      body: JSON.stringify({ type, channels }),
+    }),
+  pushLogs: () => request<{ success: boolean; logs: PushLog[] }>('/api/workspace/push/logs'),
   insightsOverview: () => request<InsightsOverview>('/api/workspace/insights/overview'),
   insightsAsk: (question: string) =>
     request<InsightAnswer>('/api/workspace/insights/ask', { method: 'POST', body: JSON.stringify({ question }) }),
@@ -250,6 +278,17 @@ export const api = {
   adminStatuses: () => request<{ success: boolean; message?: string; statuses: AdminStatus[] }>('/api/workspace/admin/statuses'),
   adminTypes: () => request<{ success: boolean; message?: string; types: AdminType[] }>('/api/workspace/admin/types'),
   adminLogs: () => request<{ success: boolean; message?: string } & AdminLogs>('/api/workspace/admin/logs'),
+  adminToolPermissions: () => request<ToolPermissionData>('/api/workspace/admin/tool-permissions'),
+  saveToolPermissions: (roleId: number, tools: string[]) =>
+    request<{ success: boolean; message?: string; matrix?: Record<string, Record<string, boolean>> }>(
+      `/api/workspace/admin/tool-permissions/${roleId}`,
+      { method: 'PUT', body: JSON.stringify({ tools }) },
+    ),
+  resetToolPermissions: (roleId: number) =>
+    request<{ success: boolean; message?: string; matrix?: Record<string, Record<string, boolean>> }>(
+      `/api/workspace/admin/tool-permissions/${roleId}`,
+      { method: 'DELETE' },
+    ),
   address: (q?: string) =>
     request<{ success: boolean; contacts: AddressContact[] }>(`/api/workspace/address${q ? `?q=${encodeURIComponent(q)}` : ''}`),
   createAddress: (body: any) => request<{ success: boolean; message?: string }>('/api/workspace/address', { method: 'POST', body: JSON.stringify(body) }),

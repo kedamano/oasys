@@ -20,6 +20,9 @@ public class AiLlmUsage {
     @Column(name = "user_id")
     private Long userId;
 
+    @Column(name = "provider", length = 60)
+    private String provider;
+
     @Column(name = "model", length = 80)
     private String model;
 
@@ -41,6 +44,9 @@ public class AiLlmUsage {
     @Column(name = "error", length = 500)
     private String error;
 
+    @Column(name = "cost")
+    private Double cost;
+
     @Column(name = "created_at", nullable = false)
     private Date createdAt;
 
@@ -58,6 +64,14 @@ public class AiLlmUsage {
 
     public void setUserId(Long userId) {
         this.userId = userId;
+    }
+
+    public String getProvider() {
+        return provider;
+    }
+
+    public void setProvider(String provider) {
+        this.provider = provider;
     }
 
     public String getModel() {
@@ -114,6 +128,14 @@ public class AiLlmUsage {
 
     public void setError(String error) {
         this.error = error;
+    }
+
+    public Double getCost() {
+        return cost;
+    }
+
+    public void setCost(Double cost) {
+        this.cost = cost;
     }
 
     public Date getCreatedAt() {

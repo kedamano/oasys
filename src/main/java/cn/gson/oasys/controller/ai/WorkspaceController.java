@@ -5,10 +5,13 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -29,6 +32,7 @@ import cn.gson.oasys.ai.service.ApprovalCopilotService;
 import cn.gson.oasys.ai.service.BriefingService;
 import cn.gson.oasys.ai.service.InsightsService;
 import cn.gson.oasys.ai.service.KnowledgeService;
+import cn.gson.oasys.ai.service.PushService;
 import cn.gson.oasys.ai.service.ReminderService;
 import cn.gson.oasys.ai.service.SmartFormService;
 import cn.gson.oasys.ai.tool.AiToolRegistry;
@@ -60,6 +64,12 @@ public class WorkspaceController {
     private final AiLlmUsageRepository llmUsageRepository;
     private final AiSubscriptionRepository subscriptionRepository;
     private final LlmGateway llmGateway;
+
+    @Autowired
+    private PushService pushService;
+
+    @Autowired
+    private JdbcTemplate jdbc;
 
     public WorkspaceController(AiToolRegistry toolRegistry, UserDao userDao, BriefingService briefingService,
             ReminderService reminderService, ApprovalCopilotService copilotService, KnowledgeService knowledgeService,
@@ -269,22 +279,58 @@ public class WorkspaceController {
     }
 
     @GetMapping("/audit")
-    public Map<String, Object> audit(@SessionAttribute("userId") Long userId) {
+    public Map<String, Object> audit(@SessionAttribute("userId") Long userId,
+            @RequestParam(required = false) Long roleId,
+            @RequestParam(required = false) String scope) {
+        boolean manager = isManager(userId);
+        boolean filterAll = manager && (roleId != null || "all".equalsIgnoreCase(scope));
         List<Map<String, Object>> rows = new ArrayList<>();
-        for (AiToolAudit audit : auditRepository.findTop50ByUserIdOrderByCreatedAtDesc(userId)) {
-            Map<String, Object> row = new LinkedHashMap<>();
-            row.put("id", audit.getId());
-            row.put("toolName", audit.getToolName());
-            row.put("arguments", audit.getArgumentsJson());
-            row.put("summary", audit.getResultSummary());
-            row.put("success", audit.getSuccess());
-            row.put("durationMs", audit.getDurationMs());
-            row.put("createdAt", OaToolSupport.formatDateTime(audit.getCreatedAt()));
-            rows.add(row);
+        if (filterAll) {
+            StringBuilder sql = new StringBuilder(
+                    "SELECT a.id, a.tool_name, a.arguments_json, a.result_summary, a.success, a.duration_ms, a.created_at, "
+                            + "u.real_name AS user_name, u.role_id, r.role_name "
+                            + "FROM ai_tool_audit a LEFT JOIN aoa_user u ON u.user_id = a.user_id "
+                            + "LEFT JOIN aoa_role_ r ON r.role_id = u.role_id ");
+            List<Object> args = new ArrayList<>();
+            if (roleId != null) {
+                sql.append("WHERE u.role_id = ? ");
+                args.add(roleId);
+            }
+            sql.append("ORDER BY a.created_at DESC LIMIT 100");
+            for (Map<String, Object> row : jdbc.queryForList(sql.toString(), args.toArray())) {
+                Map<String, Object> item = new LinkedHashMap<>();
+                item.put("id", toLong(row.get("id")));
+                item.put("toolName", row.get("tool_name"));
+                item.put("arguments", row.get("arguments_json"));
+                item.put("summary", row.get("result_summary"));
+                item.put("success", toBool(row.get("success")));
+                item.put("durationMs", row.get("duration_ms"));
+                item.put("createdAt", fmt(row.get("created_at")));
+                item.put("userName", row.get("user_name"));
+                item.put("roleId", toLong(row.get("role_id")));
+                item.put("roleName", row.get("role_name"));
+                rows.add(item);
+            }
+        } else {
+            for (AiToolAudit audit : auditRepository.findTop50ByUserIdOrderByCreatedAtDesc(userId)) {
+                Map<String, Object> row = new LinkedHashMap<>();
+                row.put("id", audit.getId());
+                row.put("toolName", audit.getToolName());
+                row.put("arguments", audit.getArgumentsJson());
+                row.put("summary", audit.getResultSummary());
+                row.put("success", audit.getSuccess());
+                row.put("durationMs", audit.getDurationMs());
+                row.put("createdAt", OaToolSupport.formatDateTime(audit.getCreatedAt()));
+                rows.add(row);
+            }
         }
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("success", true);
         result.put("audits", rows);
+        result.put("canFilter", manager);
+        result.put("roles", manager
+                ? jdbc.queryForList("SELECT role_id AS id, role_name AS name FROM aoa_role_ ORDER BY role_id")
+                : new ArrayList<>());
         return result;
     }
 
@@ -315,8 +361,11 @@ public class WorkspaceController {
         int success = 0;
         long totalTokens = 0;
         long totalDuration = 0;
+        double totalCost = 0;
         Map<String, int[]> byModel = new LinkedHashMap<>();
         Map<String, long[]> tokensByModel = new LinkedHashMap<>();
+        Map<String, double[]> costByModel = new LinkedHashMap<>();
+        Map<String, String> providerByModel = new LinkedHashMap<>();
         List<Map<String, Object>> recent = new ArrayList<>();
         for (AiLlmUsage row : rows) {
             boolean ok = Boolean.TRUE.equals(row.getSuccess());
@@ -325,21 +374,29 @@ public class WorkspaceController {
             }
             int tokens = row.getTotalTokens() == null ? 0 : row.getTotalTokens();
             int duration = row.getDurationMs() == null ? 0 : row.getDurationMs();
+            double cost = row.getCost() == null ? 0 : row.getCost();
             totalTokens += tokens;
             totalDuration += duration;
+            totalCost += cost;
             String model = row.getModel() == null ? "unknown" : row.getModel();
+            String provider = row.getProvider();
             int[] counts = byModel.computeIfAbsent(model, k -> new int[2]);
             counts[0]++;
             if (ok) {
                 counts[1]++;
             }
-            long[] tokenSum = tokensByModel.computeIfAbsent(model, k -> new long[1]);
-            tokenSum[0] += tokens;
+            tokensByModel.computeIfAbsent(model, k -> new long[1])[0] += tokens;
+            costByModel.computeIfAbsent(model, k -> new double[1])[0] += cost;
+            if (provider != null) {
+                providerByModel.putIfAbsent(model, provider);
+            }
             if (recent.size() < 20) {
                 Map<String, Object> item = new LinkedHashMap<>();
                 item.put("id", row.getId());
+                item.put("provider", provider);
                 item.put("model", model);
                 item.put("tokens", tokens);
+                item.put("cost", round(cost));
                 item.put("durationMs", duration);
                 item.put("success", ok);
                 item.put("error", row.getError());
@@ -351,22 +408,72 @@ public class WorkspaceController {
         for (Map.Entry<String, int[]> entry : byModel.entrySet()) {
             Map<String, Object> item = new LinkedHashMap<>();
             item.put("model", entry.getKey());
+            item.put("provider", providerByModel.get(entry.getKey()));
             item.put("calls", entry.getValue()[0]);
             item.put("success", entry.getValue()[1]);
             item.put("tokens", tokensByModel.get(entry.getKey())[0]);
+            item.put("cost", round(costByModel.get(entry.getKey())[0]));
             models.add(item);
         }
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("success", true);
         result.put("configured", llmGateway.isConfigured());
         result.put("candidates", llmGateway.candidateModels());
+        result.put("providers", llmGateway.providerStatus());
         result.put("calls", calls);
         result.put("successCalls", success);
         result.put("successRate", calls == 0 ? 0 : Math.round(success * 1000.0 / calls) / 10.0);
         result.put("totalTokens", totalTokens);
+        result.put("totalCost", round(totalCost));
         result.put("avgDurationMs", calls == 0 ? 0 : totalDuration / calls);
         result.put("models", models);
         result.put("recent", recent);
+        return result;
+    }
+
+    @GetMapping("/push/settings")
+    public Map<String, Object> pushSettings(@SessionAttribute("userId") Long userId) {
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("success", true);
+        result.put("settings", pushService.settings(userId));
+        result.put("webhookConfigured", pushService.webhookConfigured());
+        result.put("webhookType", pushService.webhookType());
+        return result;
+    }
+
+    @PutMapping("/push/settings")
+    public Map<String, Object> savePushSettings(@SessionAttribute("userId") Long userId,
+            @RequestBody Map<String, Object> body) {
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("success", true);
+        result.put("settings", pushService.saveSettings(userId, body));
+        result.put("message", "推送设置已保存");
+        return result;
+    }
+
+    @PostMapping("/push/run")
+    public Map<String, Object> runPush(@SessionAttribute("userId") Long userId,
+            @RequestBody(required = false) Map<String, Object> body) {
+        String type = body == null || body.get("type") == null ? "briefing" : String.valueOf(body.get("type"));
+        List<String> channels = new ArrayList<>();
+        if (body != null && body.get("channels") instanceof List) {
+            for (Object channel : (List<?>) body.get("channels")) {
+                if (channel != null) {
+                    channels.add(String.valueOf(channel));
+                }
+            }
+        }
+        if ("reminder".equals(type)) {
+            return pushService.pushReminders(userId, channels.isEmpty() ? null : channels, false);
+        }
+        return pushService.pushBriefing(userId, channels.isEmpty() ? null : channels, false);
+    }
+
+    @GetMapping("/push/logs")
+    public Map<String, Object> pushLogs(@SessionAttribute("userId") Long userId) {
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("success", true);
+        result.put("logs", pushService.logs(userId, 30));
         return result;
     }
 
@@ -446,5 +553,52 @@ public class WorkspaceController {
     @SuppressWarnings("unchecked")
     private Map<String, Object> castMap(Object value) {
         return value instanceof Map ? (Map<String, Object>) value : new LinkedHashMap<>();
+    }
+
+    private boolean isManager(Long userId) {
+        try {
+            List<Map<String, Object>> rows = jdbc.queryForList("SELECT role_id FROM aoa_user WHERE user_id = ?", userId);
+            if (rows.isEmpty()) {
+                return false;
+            }
+            Long roleId = toLong(rows.get(0).get("role_id"));
+            return roleId != null && roleId <= 4L;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private Long toLong(Object value) {
+        if (value instanceof Number) {
+            return ((Number) value).longValue();
+        }
+        return null;
+    }
+
+    private boolean toBool(Object value) {
+        if (value instanceof Boolean) {
+            return (Boolean) value;
+        }
+        if (value instanceof Number) {
+            return ((Number) value).intValue() != 0;
+        }
+        return "true".equalsIgnoreCase(String.valueOf(value)) || "1".equals(String.valueOf(value));
+    }
+
+    private String fmt(Object value) {
+        if (value == null) {
+            return "";
+        }
+        if (value instanceof java.util.Date) {
+            return OaToolSupport.formatDateTime((java.util.Date) value);
+        }
+        if (value instanceof java.time.LocalDateTime) {
+            return ((java.time.LocalDateTime) value).format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"));
+        }
+        return String.valueOf(value);
+    }
+
+    private double round(double value) {
+        return Math.round(value * 1000000.0) / 1000000.0;
     }
 }

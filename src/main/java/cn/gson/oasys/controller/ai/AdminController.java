@@ -24,6 +24,9 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.bind.annotation.SessionAttribute;
 
+import cn.gson.oasys.ai.service.ToolPermissionService;
+import cn.gson.oasys.ai.tool.AiTool;
+import cn.gson.oasys.ai.tool.AiToolRegistry;
 import cn.gson.oasys.ai.tool.OaToolSupport;
 
 /**
@@ -36,6 +39,12 @@ public class AdminController {
 
     @Autowired
     private JdbcTemplate jdbc;
+
+    @Autowired
+    private AiToolRegistry toolRegistry;
+
+    @Autowired
+    private ToolPermissionService toolPermissionService;
 
     // ------------------------------------------------------------------
     // Profile
@@ -710,6 +719,74 @@ public class AdminController {
         int deleted = jdbc.update("DELETE FROM aoa_director_users WHERE director_id = ? AND user_id = ?", id, userId);
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("success", deleted > 0);
+        return result;
+    }
+
+    // ------------------------------------------------------------------
+    // Tool permissions
+    // ------------------------------------------------------------------
+
+    @GetMapping("/admin/tool-permissions")
+    public Map<String, Object> toolPermissions(@SessionAttribute("userId") Long userId) {
+        Map<String, Object> result = new LinkedHashMap<>();
+        if (!isManager(userId)) {
+            result.put("success", false);
+            result.put("message", "无权限访问管理后台");
+            return result;
+        }
+        List<Map<String, Object>> tools = new ArrayList<>();
+        for (AiTool tool : toolRegistry.all()) {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("name", tool.name());
+            item.put("label", tool.label());
+            item.put("description", tool.description());
+            item.put("requiresConfirmation", tool.requiresConfirmation());
+            tools.add(item);
+        }
+        result.put("success", true);
+        result.put("roles", toolPermissionService.roles());
+        result.put("tools", tools);
+        result.put("matrix", toolPermissionService.matrix(toolRegistry.all()));
+        return result;
+    }
+
+    @PutMapping("/admin/tool-permissions/{roleId}")
+    public Map<String, Object> saveToolPermissions(@SessionAttribute("userId") Long userId,
+            @PathVariable("roleId") Long roleId, @RequestBody Map<String, Object> body) {
+        Map<String, Object> result = new LinkedHashMap<>();
+        if (!isManager(userId)) {
+            result.put("success", false);
+            result.put("message", "无权限访问管理后台");
+            return result;
+        }
+        List<String> allowed = new ArrayList<>();
+        if (body != null && body.get("tools") instanceof List) {
+            for (Object tool : (List<?>) body.get("tools")) {
+                if (tool != null) {
+                    allowed.add(String.valueOf(tool));
+                }
+            }
+        }
+        toolPermissionService.save(roleId, allowed, toolRegistry.all());
+        result.put("success", true);
+        result.put("message", "工具权限已保存");
+        result.put("matrix", toolPermissionService.matrix(toolRegistry.all()));
+        return result;
+    }
+
+    @DeleteMapping("/admin/tool-permissions/{roleId}")
+    public Map<String, Object> resetToolPermissions(@SessionAttribute("userId") Long userId,
+            @PathVariable("roleId") Long roleId) {
+        Map<String, Object> result = new LinkedHashMap<>();
+        if (!isManager(userId)) {
+            result.put("success", false);
+            result.put("message", "无权限访问管理后台");
+            return result;
+        }
+        toolPermissionService.reset(roleId);
+        result.put("success", true);
+        result.put("message", "已恢复该角色的全部工具权限");
+        result.put("matrix", toolPermissionService.matrix(toolRegistry.all()));
         return result;
     }
 

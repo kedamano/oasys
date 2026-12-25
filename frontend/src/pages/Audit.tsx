@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react';
-import { Activity, Check, Cpu, Gauge, ShieldCheck, X, Zap } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+import { Activity, BellRing, Check, Cpu, Gauge, RefreshCw, Send, ShieldCheck, Wallet, X, Zap } from 'lucide-react';
 import { api } from '../api';
 import { useToast } from '../components/Toast';
-import type { AiUsage } from '../types';
+import type { AiUsage, AuditRow, PushLog, PushSettings } from '../types';
 
 const TOOL_LABELS: Record<string, string> = {
   get_my_profile: '读取个人档案',
@@ -23,21 +23,134 @@ const TOOL_LABELS: Record<string, string> = {
   approve_process: '审批流程申请',
 };
 
+const CHANNEL_LABELS: Record<string, string> = {
+  inbox: '站内信',
+  mail: '邮件',
+  webhook: 'IM Webhook',
+};
+
+const PUSH_TYPE_LABELS: Record<string, string> = {
+  briefing: '每日简报',
+  reminder: '待办提醒',
+};
+
+const PROVIDER_STATUS: Record<string, { label: string; cls: string }> = {
+  ok: { label: '正常', cls: 'badge-green' },
+  unconfigured: { label: '未配置', cls: 'badge-yellow' },
+  disabled: { label: '已停用', cls: 'badge-gray' },
+  rate_limited: { label: '限流中', cls: 'badge-yellow' },
+  budget_exceeded: { label: '预算已用完', cls: 'badge-red' },
+};
+
+const PUSH_SWITCHES: { key: keyof PushSettings; label: string; hint: string }[] = [
+  { key: 'briefing', label: '每日简报', hint: '定时生成并推送今日工作简报' },
+  { key: 'reminder', label: '待办提醒', hint: '逾期任务、待审批、日程等提醒' },
+  { key: 'inbox', label: '站内信', hint: '写入通知中心' },
+  { key: 'mail', label: '邮件', hint: '发送到站内邮箱' },
+  { key: 'webhook', label: 'IM Webhook', hint: '推送到钉钉/企业微信/飞书' },
+];
+
 export function Audit() {
   const { toast } = useToast();
-  const [audits, setAudits] = useState<any[]>([]);
+  const [audits, setAudits] = useState<AuditRow[]>([]);
   const [usage, setUsage] = useState<AiUsage | null>(null);
+  const [pushSettings, setPushSettings] = useState<PushSettings | null>(null);
+  const [pushLogs, setPushLogs] = useState<PushLog[]>([]);
+  const [webhookConfigured, setWebhookConfigured] = useState(false);
+  const [webhookType, setWebhookType] = useState('generic');
+  const [roleFilter, setRoleFilter] = useState('');
+  const [canFilter, setCanFilter] = useState(false);
+  const [roles, setRoles] = useState<{ id: number; name: string }[]>([]);
   const [loading, setLoading] = useState(true);
+  const [pushing, setPushing] = useState('');
+  const [savingSettings, setSavingSettings] = useState(false);
+
+  const loadAudits = useCallback(async (filter: string) => {
+    const roleId = filter && filter !== 'all' ? Number(filter) : null;
+    const scope = filter === 'all' ? 'all' : undefined;
+    const response = await api.audit(roleId, scope);
+    setAudits(response.audits || []);
+    setCanFilter(!!response.canFilter);
+    setRoles(response.roles || []);
+  }, []);
+
+  const loadAll = useCallback(
+    async (filter: string) => {
+      setLoading(true);
+      try {
+        const [usageResponse, settingsResponse, logsResponse] = await Promise.all([
+          api.aiUsage(),
+          api.pushSettings(),
+          api.pushLogs(),
+          loadAudits(filter),
+        ]);
+        setUsage(usageResponse);
+        setPushSettings(settingsResponse.settings);
+        setWebhookConfigured(settingsResponse.webhookConfigured);
+        setWebhookType(settingsResponse.webhookType || 'generic');
+        setPushLogs(logsResponse.logs || []);
+      } catch (error: any) {
+        toast(error?.message || '加载审计记录失败', 'error');
+      } finally {
+        setLoading(false);
+      }
+    },
+    [loadAudits, toast],
+  );
 
   useEffect(() => {
-    Promise.all([api.audit(), api.aiUsage()])
-      .then(([auditResponse, usageResponse]) => {
-        setAudits(auditResponse.audits || []);
-        setUsage(usageResponse);
-      })
-      .catch((error) => toast(error?.message || '加载审计记录失败', 'error'))
-      .finally(() => setLoading(false));
-  }, [toast]);
+    loadAll(roleFilter);
+  }, [loadAll, roleFilter]);
+
+  const toggleSetting = async (key: keyof PushSettings) => {
+    if (!pushSettings) {
+      return;
+    }
+    const previous = pushSettings;
+    const next = { ...pushSettings, [key]: !pushSettings[key] };
+    setPushSettings(next);
+    setSavingSettings(true);
+    try {
+      const response = await api.savePushSettings(next);
+      setPushSettings(response.settings);
+      toast('推送设置已保存', 'success');
+    } catch (error: any) {
+      setPushSettings(previous);
+      toast(error?.message || '保存失败', 'error');
+    } finally {
+      setSavingSettings(false);
+    }
+  };
+
+  const runPush = async (type: 'briefing' | 'reminder') => {
+    setPushing(type);
+    try {
+      const response = await api.runPush(type);
+      if (response.skipped) {
+        toast(response.message || '没有可推送的内容', 'info');
+      } else {
+        const results = response.results || [];
+        const ok = results.filter((item) => item.status === 'success').length;
+        const failed = results.filter((item) => item.status === 'failed');
+        if (failed.length) {
+          toast(
+            `已推送 ${ok} 个渠道，${failed.length} 个失败：${failed
+              .map((item) => `${CHANNEL_LABELS[item.channel] || item.channel}（${item.message || '失败'}）`)
+              .join('；')}`,
+            'error',
+          );
+        } else {
+          toast(`已推送到 ${ok} 个渠道`, 'success');
+        }
+      }
+      const logsResponse = await api.pushLogs();
+      setPushLogs(logsResponse.logs || []);
+    } catch (error: any) {
+      toast(error?.message || '推送失败', 'error');
+    } finally {
+      setPushing('');
+    }
+  };
 
   const maxTokens = Math.max(1, ...(usage?.models || []).map((model) => model.tokens));
 
@@ -46,7 +159,23 @@ export function Audit() {
       <div className="page-header">
         <div>
           <h1 className="page-title">AI 审计</h1>
-          <div className="page-desc">记录 AI 助理代表你执行的每一次工具调用，以及模型网关的调用量与 Token 消耗</div>
+          <div className="page-desc">记录 AI 助理代表你执行的每一次工具调用，以及模型网关的调用量、Token 消耗与主动推送记录</div>
+        </div>
+        <div className="row" style={{ gap: 8 }}>
+          {canFilter && (
+            <select className="select" value={roleFilter} onChange={(event) => setRoleFilter(event.target.value)}>
+              <option value="">仅我的记录</option>
+              <option value="all">全部角色</option>
+              {roles.map((role) => (
+                <option key={role.id} value={String(role.id)}>
+                  {role.name}
+                </option>
+              ))}
+            </select>
+          )}
+          <button className="btn" onClick={() => loadAll(roleFilter)} disabled={loading}>
+            <RefreshCw size={14} className={loading ? 'spin' : ''} /> 刷新
+          </button>
         </div>
       </div>
 
@@ -92,7 +221,53 @@ export function Audit() {
                   </div>
                   <div className="usage-value">{usage?.avgDurationMs ?? 0} ms</div>
                 </div>
+                <div className="usage-tile">
+                  <div className="usage-label">
+                    <Wallet size={13} /> 累计成本
+                  </div>
+                  <div className="usage-value">¥{Number(usage?.totalCost ?? 0).toFixed(4)}</div>
+                </div>
               </div>
+
+              {!!usage?.providers?.length && (
+                <div className="provider-grid">
+                  {(usage.providers || []).map((provider) => {
+                    const status = PROVIDER_STATUS[provider.status] || { label: provider.status, cls: 'badge-gray' };
+                    const budget = provider.dailyTokenBudget || 0;
+                    const percent = budget > 0 ? Math.min(100, Math.round((provider.todayTokens / budget) * 100)) : 0;
+                    return (
+                      <div className="provider-card" key={provider.id}>
+                        <div className="provider-head">
+                          <span className="provider-name">{provider.name}</span>
+                          <span className={`badge ${status.cls}`}>{status.label}</span>
+                        </div>
+                        <div className="provider-meta">
+                          <div>模型：{(provider.models || []).join(' / ') || '—'}</div>
+                          <div>
+                            限流：{provider.rpm > 0 ? `${provider.rpm} 次/分钟` : '不限'} · 今日 Token：
+                            {Number(provider.todayTokens || 0).toLocaleString('zh-CN')}
+                            {budget > 0 ? ` / ${Number(budget).toLocaleString('zh-CN')}` : ''}
+                          </div>
+                          {budget > 0 && (
+                            <div className="bar-track" style={{ marginTop: 6 }}>
+                              <div
+                                className={`bar-fill ${percent >= 90 ? 'bar-fill-danger' : 'bar-fill-top'}`}
+                                style={{ width: `${Math.max(2, percent)}%` }}
+                              />
+                            </div>
+                          )}
+                          <div style={{ marginTop: 4 }}>
+                            今日成本：¥{Number(provider.todayCost || 0).toFixed(4)}
+                            {provider.costPer1kInput > 0 || provider.costPer1kOutput > 0
+                              ? ` · 单价 ¥${provider.costPer1kInput}/¥${provider.costPer1kOutput} 每千 Token`
+                              : ''}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
 
               {!!usage?.candidates?.length && (
                 <div className="usage-models">
@@ -100,9 +275,9 @@ export function Audit() {
                     模型路由（按顺序尝试，失败自动降级）：{usage.candidates.join(' → ')}
                   </div>
                   {(usage.models || []).map((model) => (
-                    <div className="bar-row" key={model.model}>
+                    <div className="bar-row" key={`${model.provider || ''}-${model.model}`}>
                       <div className="bar-label" title={model.model}>
-                        {model.model}
+                        {model.provider ? `${model.provider}/${model.model}` : model.model}
                       </div>
                       <div className="bar-track">
                         <div
@@ -112,6 +287,7 @@ export function Audit() {
                       </div>
                       <div className="bar-value">
                         {model.calls} 次 · {Number(model.tokens).toLocaleString('zh-CN')} tokens
+                        {model.cost ? ` · ¥${Number(model.cost).toFixed(4)}` : ''}
                       </div>
                     </div>
                   ))}
@@ -125,7 +301,78 @@ export function Audit() {
       <div className="card">
         <div className="card-header">
           <div className="card-title">
-            <ShieldCheck size={15} /> 最近 50 条工具调用
+            <BellRing size={15} /> 主动推送
+          </div>
+          <div className="row" style={{ gap: 8 }}>
+            <button className="btn btn-sm" onClick={() => runPush('briefing')} disabled={pushing !== ''}>
+              <Send size={13} className={pushing === 'briefing' ? 'spin' : ''} /> 立即推送简报
+            </button>
+            <button className="btn btn-sm" onClick={() => runPush('reminder')} disabled={pushing !== ''}>
+              <Send size={13} className={pushing === 'reminder' ? 'spin' : ''} /> 立即推送提醒
+            </button>
+          </div>
+        </div>
+        <div className="card-body">
+          <div className="muted" style={{ fontSize: 12, marginBottom: 10 }}>
+            定时任务每天 08:00 生成每日简报、09:00 / 14:00 / 18:00 检查待办提醒，按下方开关推送到站内信、邮件与 IM Webhook。
+            {webhookConfigured
+              ? ` Webhook 已配置（${webhookType}）。`
+              : ' Webhook 未配置（在 application.properties 设置 ai.push.webhook-url 后启用）。'}
+          </div>
+          <div className="switch-grid">
+            {PUSH_SWITCHES.map((item) => (
+              <div className="switch-item" key={item.key}>
+                <div>
+                  <div style={{ fontWeight: 600 }}>{item.label}</div>
+                  <div className="muted" style={{ fontSize: 11 }}>
+                    {item.hint}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className={`switch ${pushSettings?.[item.key] ? 'on' : ''}`}
+                  aria-label={item.label}
+                  disabled={savingSettings || !pushSettings}
+                  onClick={() => toggleSetting(item.key)}
+                />
+              </div>
+            ))}
+          </div>
+          {pushLogs.length === 0 ? (
+            <div className="muted" style={{ fontSize: 12 }}>
+              暂无推送记录，点击「立即推送简报」或「立即推送提醒」体验。
+            </div>
+          ) : (
+            <div>
+              {pushLogs.slice(0, 10).map((log) => (
+                <div className="audit-row" key={log.id}>
+                  <span className={`badge ${log.status === 'success' ? 'badge-green' : 'badge-red'}`}>
+                    {log.status === 'success' ? <Check size={11} /> : <X size={11} />}
+                    {log.status === 'success' ? '成功' : '失败'}
+                  </span>
+                  <div style={{ minWidth: 0, flex: 1 }}>
+                    <div className="row" style={{ gap: 8 }}>
+                      <span style={{ fontWeight: 600 }}>{PUSH_TYPE_LABELS[log.type] || log.type}</span>
+                      <span className="badge badge-gray">{CHANNEL_LABELS[log.channel] || log.channel}</span>
+                    </div>
+                    <div className="secondary" style={{ fontSize: 12, marginTop: 2 }}>
+                      {log.error ? `失败原因：${log.error}` : log.title || '—'}
+                    </div>
+                  </div>
+                  <div className="muted mono" style={{ fontSize: 11, textAlign: 'right', flexShrink: 0 }}>
+                    {log.createdAt}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+
+      <div className="card">
+        <div className="card-header">
+          <div className="card-title">
+            <ShieldCheck size={15} /> 最近工具调用
           </div>
           <span className="badge badge-gray">{audits.length} 条</span>
         </div>
@@ -156,6 +403,12 @@ export function Audit() {
                     <span className="muted mono" style={{ fontSize: 11 }}>
                       {audit.toolName}
                     </span>
+                    {audit.userName && (
+                      <span className="badge badge-blue">
+                        {audit.userName}
+                        {audit.roleName ? ` · ${audit.roleName}` : ''}
+                      </span>
+                    )}
                   </div>
                   <div className="secondary" style={{ fontSize: 12, marginTop: 2 }}>
                     {audit.summary || '—'}

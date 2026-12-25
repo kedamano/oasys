@@ -250,6 +250,13 @@ src/main/resources/static/css/ai-assistant.css                        # 增强
 - **旧路由兼容重定向**：新增 `LegacyRedirectController`，`/`、`/index`、`/task`、`/mail`、`/filemanage`、`/noteview`、`/chatmanage`、`/planview`、`/flowmanage`、`/usermanage`、`/addrmanage`、`/userpanel` 等旧路由 302 到对应新 SPA 路由。
 - **验证**：后端 35 个单元测试全部通过；浏览器验证新登录页登录、`/workspace/mail`（收件箱 3 封/2 未读）、`/files`（上传/下载/新建文件夹/删除）、`/notes`、`/discuss`（23 话题）、`/plans`（9 条）、`/flows`（22 条 + KPI）、`/profile`、`/admin`（29 用户）、`/contacts` 地址簿均加载真实数据；API 创建/更新/删除与文件上传下载均验证通过，测试数据已清理。
 
+### 4.11 Phase 3 增强：主动推送、多模型网关、工具级权限（本次追加）
+
+- **主动推送**：新增 `PushService` 与 `ai_push_log`、`ai_push_setting` 表；`@EnableScheduling` 定时任务每天 08:00 生成每日简报、09:00 / 14:00 / 18:00 检查待办提醒；按用户开关推送到站内信（`aoa_notice_list` + `aoa_notice_user_relation`）、站内邮件（`aoa_in_mail_list` + `aoa_mail_reciver`）与 IM Webhook（钉钉 / 企业微信 / 飞书 / 通用 JSON，`ai.push.webhook-url`、`ai.push.webhook-type`）；支持当日去重与推送日志；新增 `/api/workspace/push/settings`、`/push/run`、`/push/logs` 接口与 AI 审计页「主动推送」面板。
+- **多模型网关增强**：`LlmGateway` 支持 `ai.llm.providers` 多供应商配置（智谱 GLM / DeepSeek / 通义千问 / 私有化 OpenAI 兼容端点），按 `priority` 顺序路由与失败降级；每供应商支持 `rpm` 滑动窗口限流、`daily-token-budget` 每日 Token 预算、`cost-per-1k-input/output` 成本核算；`ai_llm_usage` 新增 `provider`、`cost` 列（`SchemaMigration` 自动迁移），AI 审计页展示供应商状态卡、今日 Token/预算进度、成本与按模型用量。
+- **工具级权限**：新增 `ToolPermissionService` 与 `ai_role_tool` 表；`AiToolRegistry.definitions(roleId)` 按角色过滤暴露给模型的工具，`execute` 对越权调用返回明确错误并写入审计；`ToolContext` 增加 `roleId`；系统管理新增「工具权限」tab（角色 × 工具矩阵，保存/恢复全部权限）；审计接口支持 `roleId` / `scope=all` 按角色筛选，审计行展示用户与角色。
+- **验证**：后端 36 个单元测试全部通过（新增 `ToolPermissionTest`）；真实环境验证推送简报/提醒到站内信与邮件成功、推送日志与去重、供应商状态（智谱 GLM 正常、限流 60 次/分钟、预算 2,000,000）、AI 对话经多供应商网关正常调用工具、工具权限保存/恢复、审计按角色筛选。
+
 ---
 
 ## 5. 后续路线图

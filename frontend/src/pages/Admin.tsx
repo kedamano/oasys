@@ -10,6 +10,7 @@ import {
   RefreshCw,
   Search,
   ShieldCheck,
+  SlidersHorizontal,
   Tags,
   Trash2,
   Unlock,
@@ -28,9 +29,10 @@ import type {
   AdminStatus,
   AdminType,
   AdminUser,
+  ToolPermissionData,
 } from '../types';
 
-type TabKey = 'users' | 'depts' | 'positions' | 'roles' | 'menus' | 'statuses' | 'types' | 'logs';
+type TabKey = 'users' | 'depts' | 'positions' | 'roles' | 'menus' | 'statuses' | 'types' | 'logs' | 'tools';
 
 const TABS: { key: TabKey; label: string; icon: any }[] = [
   { key: 'users', label: '用户管理', icon: Users },
@@ -41,6 +43,7 @@ const TABS: { key: TabKey; label: string; icon: any }[] = [
   { key: 'statuses', label: '状态管理', icon: Tags },
   { key: 'types', label: '类型管理', icon: Tags },
   { key: 'logs', label: '登录日志', icon: Clock },
+  { key: 'tools', label: '工具权限', icon: SlidersHorizontal },
 ];
 
 export function Admin() {
@@ -58,6 +61,10 @@ export function Admin() {
   const [statuses, setStatuses] = useState<AdminStatus[]>([]);
   const [types, setTypes] = useState<AdminType[]>([]);
   const [logs, setLogs] = useState<AdminLogs>({ logins: [], logs: [] });
+  const [toolPerms, setToolPerms] = useState<ToolPermissionData | null>(null);
+  const [permRole, setPermRole] = useState<number | null>(null);
+  const [permDraft, setPermDraft] = useState<Record<string, boolean>>({});
+  const [savingPerm, setSavingPerm] = useState(false);
   const [options, setOptions] = useState<{
     depts: { id: number; name: string }[];
     positions: { id: number; name: string }[];
@@ -156,6 +163,19 @@ export function Admin() {
               break;
             }
             setLogs({ logins: response.logins || [], logs: response.logs || [] });
+            break;
+          }
+          case 'tools': {
+            const response = await api.adminToolPermissions();
+            if (!response.success) {
+              setDenied(response.message || '无权限访问管理后台');
+              setToolPerms(null);
+              break;
+            }
+            setToolPerms(response);
+            const nextRole = response.roles?.[0]?.id ?? null;
+            setPermRole(nextRole);
+            setPermDraft(nextRole != null ? { ...(response.matrix?.[String(nextRole)] || {}) } : {});
             break;
           }
           default:
@@ -298,6 +318,86 @@ export function Admin() {
       );
     }
     switch (tab) {
+      case 'tools': {
+        if (!toolPerms) {
+          return null;
+        }
+        return (
+          <div className="card-body">
+            <div className="row" style={{ gap: 10, flexWrap: 'wrap', marginBottom: 12 }}>
+              <div className="field" style={{ minWidth: 200 }}>
+                <label className="field-label">角色</label>
+                <select
+                  className="select"
+                  value={permRole ?? ''}
+                  onChange={(event) => {
+                    const roleId = Number(event.target.value);
+                    setPermRole(roleId);
+                    setPermDraft({ ...(toolPerms.matrix?.[String(roleId)] || {}) });
+                  }}
+                >
+                  {toolPerms.roles.map((role) => (
+                    <option key={role.id} value={role.id}>
+                      {role.name}（{role.members} 人）
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div style={{ flex: 1 }} />
+              <button className="btn" onClick={resetPerms} disabled={savingPerm}>
+                恢复全部权限
+              </button>
+              <button className="btn btn-primary" onClick={savePerms} disabled={savingPerm}>
+                {savingPerm ? <Loader2 size={14} className="spin" /> : null} 保存权限
+              </button>
+            </div>
+            <div className="muted" style={{ fontSize: 12, marginBottom: 10 }}>
+              勾选该角色可用的 AI 工具；未配置过的角色默认拥有全部工具权限。保存后 AI 助理只会看到并执行被允许的工具。
+            </div>
+            <div className="perm-scroll">
+              <table className="perm-table">
+                <thead>
+                  <tr>
+                    <th>工具</th>
+                    <th>说明</th>
+                    <th>类型</th>
+                    <th>允许</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {toolPerms.tools.map((tool) => (
+                    <tr key={tool.name}>
+                      <td>
+                        <div style={{ fontWeight: 600 }}>{tool.label}</div>
+                        <div className="muted mono" style={{ fontSize: 11 }}>
+                          {tool.name}
+                        </div>
+                      </td>
+                      <td style={{ textAlign: 'left', fontSize: 12 }} className="secondary">
+                        {tool.description}
+                      </td>
+                      <td>
+                        {tool.requiresConfirmation ? (
+                          <span className="badge badge-yellow">需确认</span>
+                        ) : (
+                          <span className="badge badge-gray">只读</span>
+                        )}
+                      </td>
+                      <td>
+                        <input
+                          type="checkbox"
+                          checked={!!permDraft[tool.name]}
+                          onChange={() => setPermDraft((prev) => ({ ...prev, [tool.name]: !prev[tool.name] }))}
+                        />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        );
+      }
       case 'users':
         return (
           <div className="list">
@@ -520,6 +620,52 @@ export function Admin() {
         );
       default:
         return null;
+    }
+  };
+
+  const savePerms = async () => {
+    if (permRole == null || !toolPerms) {
+      return;
+    }
+    setSavingPerm(true);
+    try {
+      const tools = toolPerms.tools.filter((tool) => permDraft[tool.name]).map((tool) => tool.name);
+      const response = await api.saveToolPermissions(permRole, tools);
+      if (!response.success) {
+        toast(response.message || '保存失败', 'error');
+        return;
+      }
+      if (response.matrix) {
+        setToolPerms({ ...toolPerms, matrix: response.matrix });
+      }
+      toast('工具权限已保存', 'success');
+    } catch (error: any) {
+      toast(error?.message || '保存失败', 'error');
+    } finally {
+      setSavingPerm(false);
+    }
+  };
+
+  const resetPerms = async () => {
+    if (permRole == null || !toolPerms) {
+      return;
+    }
+    setSavingPerm(true);
+    try {
+      const response = await api.resetToolPermissions(permRole);
+      if (!response.success) {
+        toast(response.message || '操作失败', 'error');
+        return;
+      }
+      if (response.matrix) {
+        setToolPerms({ ...toolPerms, matrix: response.matrix });
+        setPermDraft({ ...(response.matrix[String(permRole)] || {}) });
+      }
+      toast('已恢复该角色的全部工具权限', 'success');
+    } catch (error: any) {
+      toast(error?.message || '操作失败', 'error');
+    } finally {
+      setSavingPerm(false);
     }
   };
 

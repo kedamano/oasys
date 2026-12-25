@@ -195,17 +195,106 @@ export interface SmartFormResult {
   rawText: string;
 }
 
+export interface ProviderStatus {
+  id: string;
+  name: string;
+  configured: boolean;
+  enabled: boolean;
+  models: string[];
+  rpm: number;
+  dailyTokenBudget: number;
+  todayTokens: number;
+  todayCost: number;
+  costPer1kInput: number;
+  costPer1kOutput: number;
+  status: string;
+}
+
 export interface AiUsage {
   success: boolean;
   configured: boolean;
   candidates: string[];
+  providers?: ProviderStatus[];
   calls: number;
   successCalls: number;
   successRate: number;
   totalTokens: number;
+  totalCost?: number;
   avgDurationMs: number;
-  models: { model: string; calls: number; success: number; tokens: number }[];
-  recent: { id: number; model: string; tokens: number; durationMs: number; success: boolean; error?: string; createdAt: string }[];
+  models: { model: string; provider?: string | null; calls: number; success: number; tokens: number; cost?: number }[];
+  recent: {
+    id: number;
+    provider?: string | null;
+    model: string;
+    tokens: number;
+    cost?: number;
+    durationMs: number;
+    success: boolean;
+    error?: string;
+    createdAt: string;
+  }[];
+}
+
+export interface AuditRow {
+  id: number;
+  toolName: string;
+  arguments?: string;
+  summary?: string;
+  success: boolean;
+  durationMs?: number;
+  createdAt: string;
+  userName?: string;
+  roleId?: number | null;
+  roleName?: string;
+}
+
+export interface PushSettings {
+  inbox: boolean;
+  mail: boolean;
+  webhook: boolean;
+  briefing: boolean;
+  reminder: boolean;
+}
+
+export interface PushLog {
+  id: number;
+  type: string;
+  channel: string;
+  title: string;
+  status: string;
+  error?: string;
+  createdAt: string;
+}
+
+export interface PushResult {
+  success: boolean;
+  type: string;
+  skipped?: boolean;
+  message?: string;
+  title?: string;
+  content?: string;
+  results: { channel: string; status: string; message?: string }[];
+}
+
+export interface ToolPermissionRole {
+  id: number;
+  name: string;
+  members: number;
+}
+
+export interface ToolPermissionTool {
+  name: string;
+  label: string;
+  description: string;
+  requiresConfirmation: boolean;
+}
+
+export interface ToolPermissionData {
+  success: boolean;
+  message?: string;
+  roles: ToolPermissionRole[];
+  tools: ToolPermissionTool[];
+  matrix: Record<string, Record<string, boolean>>;
 }
 
 export interface Subscription {

@@ -155,7 +155,7 @@ public class AiAgentService {
         AiTool tool = toolRegistry.get(action.getToolName());
         JSONObject args = parseArgs(action.getArgumentsJson());
         User user = support.user(userId);
-        ToolContext context = new ToolContext(userId, conversation.getId(), user.getRealName());
+        ToolContext context = new ToolContext(userId, conversation.getId(), user.getRealName(), roleId(user));
         AiMessage toolMessage = messageRepository
                 .findFirstByConversationIdAndToolCallIdOrderByIdDesc(conversation.getId(), action.getToolCallId());
 
@@ -325,14 +325,15 @@ public class AiAgentService {
 
     private String runLoop(Long userId, AiConversation conversation, AgentEventSink sink) {
         User user = support.user(userId);
-        ToolContext context = new ToolContext(userId, conversation.getId(), user.getRealName());
+        Long roleId = roleId(user);
+        ToolContext context = new ToolContext(userId, conversation.getId(), user.getRealName(), roleId);
         for (int step = 0; step < MAX_STEPS; step++) {
             List<Map<String, Object>> messages = buildLlmMessages(conversation, user);
             sink.emit("status", OaToolSupport.map("stage", "thinking",
                     "text", step == 0 ? "正在理解你的问题..." : "正在整理结果..."));
             LlmResponse response;
             try {
-                response = llmClient.chat(messages, toolRegistry.definitions(),
+                response = llmClient.chat(messages, toolRegistry.definitions(roleId),
                         delta -> sink.emit("delta", OaToolSupport.map("content", delta)));
             } catch (LlmException e) {
                 logger.warn("LLM call failed for user {}: {}", userId, e.getMessage());
@@ -441,6 +442,10 @@ public class AiAgentService {
                 + "6. 时间使用 yyyy-MM-dd HH:mm 格式；用户说“明天上午”等相对时间时，请结合当前时间换算成具体时间。\n"
                 + "7. 回答使用简体中文，简洁清晰，适当使用 Markdown 列表。不要向用户暴露工具名称、JSON 或内部实现细节。\n"
                 + "8. 如果工具返回错误，向用户说明原因并给出可行建议。";
+    }
+
+    private Long roleId(User user) {
+        return user == null || user.getRole() == null ? null : user.getRole().getRoleId();
     }
 
     private Map<String, Object> message(String role, String content) {

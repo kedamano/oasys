@@ -65,6 +65,17 @@ public class ZhipuLlmClient implements LlmClient {
         if (!isConfigured()) {
             throw new LlmException("AI 服务未配置，请设置环境变量 ZHIPU_API_KEY 后重启应用");
         }
+        return chat(apiUrl, apiKey, modelName, messages, tools, onDelta);
+    }
+
+    public LlmResponse chat(String baseUrl, String key, String modelName, List<Map<String, Object>> messages,
+            List<Map<String, Object>> tools, Consumer<String> onDelta) {
+        if (key == null || key.trim().isEmpty()) {
+            throw new LlmException("AI 服务未配置，请设置 API Key 后重启应用");
+        }
+        if (baseUrl == null || baseUrl.trim().isEmpty()) {
+            throw new LlmException("AI 服务地址未配置");
+        }
         String targetModel = modelName == null || modelName.trim().isEmpty() ? model : modelName.trim();
         JSONObject body = new JSONObject(true);
         body.put("model", targetModel);
@@ -79,12 +90,12 @@ public class ZhipuLlmClient implements LlmClient {
 
         HttpURLConnection conn = null;
         try {
-            conn = (HttpURLConnection) new URL(apiUrl).openConnection();
+            conn = (HttpURLConnection) new URL(baseUrl.trim()).openConnection();
             conn.setRequestMethod("POST");
             conn.setConnectTimeout(connectTimeoutMs);
             conn.setReadTimeout(readTimeoutMs);
             conn.setDoOutput(true);
-            conn.setRequestProperty("Authorization", "Bearer " + apiKey.trim());
+            conn.setRequestProperty("Authorization", "Bearer " + key.trim());
             conn.setRequestProperty("Content-Type", "application/json; charset=utf-8");
             conn.setRequestProperty("Accept", "text/event-stream");
 
@@ -103,7 +114,7 @@ public class ZhipuLlmClient implements LlmClient {
         } catch (LlmException e) {
             throw e;
         } catch (IOException e) {
-            logger.error("Failed to call LLM endpoint {}", apiUrl, e);
+            logger.error("Failed to call LLM endpoint {}", baseUrl, e);
             throw new LlmException("调用 AI 服务失败: " + e.getMessage(), e);
         } finally {
             if (conn != null) {

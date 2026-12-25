@@ -9,6 +9,7 @@ import java.util.Map;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import com.alibaba.fastjson.JSON;
@@ -16,6 +17,7 @@ import com.alibaba.fastjson.JSONObject;
 
 import cn.gson.oasys.ai.dao.AiToolAuditRepository;
 import cn.gson.oasys.ai.entity.AiToolAudit;
+import cn.gson.oasys.ai.service.ToolPermissionService;
 
 @Component
 public class AiToolRegistry {
@@ -24,6 +26,9 @@ public class AiToolRegistry {
 
     private final Map<String, AiTool> tools;
     private final AiToolAuditRepository auditRepository;
+
+    @Autowired(required = false)
+    private ToolPermissionService permissionService;
 
     public AiToolRegistry(List<AiTool> toolList, AiToolAuditRepository auditRepository) {
         Map<String, AiTool> map = new LinkedHashMap<>();
@@ -45,8 +50,16 @@ public class AiToolRegistry {
 
     /** OpenAI-compatible tool definitions. */
     public List<Map<String, Object>> definitions() {
+        return definitions(null);
+    }
+
+    /** OpenAI-compatible tool definitions filtered by the role's tool permissions. */
+    public List<Map<String, Object>> definitions(Long roleId) {
         List<Map<String, Object>> defs = new ArrayList<>();
         for (AiTool tool : tools.values()) {
+            if (permissionService != null && !permissionService.isAllowed(roleId, tool.name())) {
+                continue;
+            }
             Map<String, Object> fn = new LinkedHashMap<>();
             fn.put("name", tool.name());
             fn.put("description", tool.description());
@@ -61,7 +74,12 @@ public class AiToolRegistry {
 
     public ToolResult execute(String name, ToolContext context, JSONObject arguments) {
         long start = System.currentTimeMillis();
-        ToolResult result = invoke(name, context, arguments);
+        ToolResult result;
+        if (permissionService != null && context != null && !permissionService.isAllowed(context.getRoleId(), name)) {
+            result = ToolResult.error("当前角色无权使用该工具: " + name);
+        } else {
+            result = invoke(name, context, arguments);
+        }
         audit(context, name, arguments, result, System.currentTimeMillis() - start);
         return result;
     }

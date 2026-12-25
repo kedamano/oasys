@@ -1,0 +1,42 @@
+package cn.gson.oasys.ai.config;
+
+import javax.annotation.PostConstruct;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Component;
+
+/**
+ * Applies additive schema changes that CREATE TABLE IF NOT EXISTS cannot cover
+ * for databases created by earlier versions.
+ */
+@Component
+public class SchemaMigration {
+
+    private static final Logger logger = LoggerFactory.getLogger(SchemaMigration.class);
+
+    @Autowired
+    private JdbcTemplate jdbc;
+
+    @PostConstruct
+    public void migrate() {
+        addColumnIfMissing("ai_llm_usage", "provider", "VARCHAR(60) DEFAULT NULL");
+        addColumnIfMissing("ai_llm_usage", "cost", "DECIMAL(12,6) DEFAULT 0");
+    }
+
+    private void addColumnIfMissing(String table, String column, String definition) {
+        try {
+            Integer count = jdbc.queryForObject(
+                    "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = ? AND column_name = ?",
+                    Integer.class, table, column);
+            if (count == null || count == 0) {
+                jdbc.execute("ALTER TABLE " + table + " ADD COLUMN " + column + " " + definition);
+                logger.info("Schema migration: added column {}.{}", table, column);
+            }
+        } catch (Exception e) {
+            logger.warn("Schema migration failed for {}.{}: {}", table, column, e.getMessage());
+        }
+    }
+}

@@ -57,12 +57,14 @@ OASYS 是一个面向 AI 时代的开源 OA 办公自动化系统。它不只是
 | ![工作台](docs/screenshots/dashboard.png) | ![AI 助理](docs/screenshots/assistant.png) |
 | **审批 · AI 预审与一键处理** | **数据洞察 · 自然语言问数** |
 | ![审批](docs/screenshots/approvals.png) | ![数据洞察](docs/screenshots/insights.png) |
-| **智能填单 · 一段话自动填表** | **AI 审计 · 工具调用与模型用量** |
-| ![智能填单](docs/screenshots/smart-form.png) | ![AI 审计](docs/screenshots/audit.png) |
+| **智能填单 · 一段话自动填表** | **工具权限 · 角色 → 工具矩阵** |
+| ![智能填单](docs/screenshots/smart-form.png) | ![工具权限](docs/screenshots/tool-permissions.png) |
+| **系统管理 · 用户/部门/职位/角色** | **AI 审计 · 模型网关与主动推送** |
+| ![系统管理](docs/screenshots/admin.png) | ![AI 审计](docs/screenshots/audit.png) |
 | **邮件 · 收件箱/已发送/草稿/星标** | **文件 · 个人云盘上传下载** |
 | ![邮件](docs/screenshots/mail.png) | ![文件](docs/screenshots/files.png) |
-| **系统管理 · 用户/部门/职位/角色** | **全新登录页** |
-| ![系统管理](docs/screenshots/admin.png) | ![登录页](docs/screenshots/login.png) |
+| **全新登录页** | **更多页面** |
+| ![登录页](docs/screenshots/login.png) | 便签、讨论、计划、流程管理、个人中心、考勤、日程、通知、通讯录等 20+ 页面，全部统一设计系统 |
 
 ## ✨ 功能特性
 
@@ -76,6 +78,9 @@ OASYS 是一个面向 AI 时代的开源 OA 办公自动化系统。它不只是
 - **智能填单**：粘贴一段话/发票/邮件内容，自动提取报销、请假、任务、日程字段，支持 LLM 结构化提取与规则降级。
 - **模型网关**：多模型顺序路由与失败自动降级（`ai.llm.models`、`ai.llm.fallback-enabled`），记录模型、Token、耗时、成功率到 `ai_llm_usage`。
 - **主动提醒**：逾期任务、待审批、未读通知、今日日程、未签到、审批超时（>24h）提醒；支持按审批类型、任务关键词、通知关键词订阅提醒。
+- **主动推送**：定时任务每天 08:00 生成每日简报、09:00 / 14:00 / 18:00 检查待办提醒，按用户开关推送到站内信、邮件与 IM Webhook（钉钉 / 企业微信 / 飞书 / 通用 JSON），支持当日去重与推送日志。
+- **模型网关增强**：多供应商（智谱 GLM / DeepSeek / 通义千问 / 私有化 OpenAI 兼容端点）按优先级路由与失败降级，支持每供应商 RPM 限流、每日 Token 预算、成本核算与供应商状态看板。
+- **工具级权限**：角色 → 可用工具矩阵配置，AI 助理只向模型暴露并执行被允许的工具；审计看板支持按角色筛选调用记录。
 - **会话历史增强**：对话搜索、重命名、置顶；会话与消息持久化可恢复。
 - **全程审计**：`ai_tool_audit` 记录每次工具调用，AI 审计页展示调用记录与模型用量。
 
@@ -336,7 +341,62 @@ spring.sql.init.mode=always
 spring.sql.init.schema-locations=classpath:db/ai-agent-schema.sql
 ```
 
-> 首次启动会自动创建 `ai_conversation`、`ai_message`、`ai_pending_action`、`ai_tool_audit`、`ai_knowledge_doc`、`ai_conversation_pin`、`ai_subscription`、`ai_llm_usage` 等表。
+> 首次启动会自动创建 `ai_conversation`、`ai_message`、`ai_pending_action`、`ai_tool_audit`、`ai_knowledge_doc`、`ai_conversation_pin`、`ai_subscription`、`ai_llm_usage`、`ai_push_log`、`ai_push_setting`、`ai_role_tool` 等表。
+
+### 多模型网关（多供应商 / 限流 / 成本预算）
+
+```properties
+# 启用的供应商列表（按 priority 升序尝试，失败自动降级）
+ai.llm.providers=zhipu
+ai.llm.provider.zhipu.name=\u667a\u8c31 GLM
+ai.llm.provider.zhipu.base-url=https://open.bigmodel.cn/api/paas/v4/chat/completions
+ai.llm.provider.zhipu.api-key=${ZHIPU_API_KEY:}
+ai.llm.provider.zhipu.models=glm-4-flash,glm-4-plus
+ai.llm.provider.zhipu.rpm=60
+ai.llm.provider.zhipu.daily-token-budget=2000000
+ai.llm.provider.zhipu.cost-per-1k-input=0
+ai.llm.provider.zhipu.cost-per-1k-output=0
+
+# DeepSeek（OpenAI 兼容）
+# ai.llm.provider.deepseek.name=DeepSeek
+# ai.llm.provider.deepseek.base-url=https://api.deepseek.com/chat/completions
+# ai.llm.provider.deepseek.api-key=${DEEPSEEK_API_KEY:}
+# ai.llm.provider.deepseek.models=deepseek-chat
+# ai.llm.provider.deepseek.rpm=60
+# ai.llm.provider.deepseek.daily-token-budget=1000000
+# ai.llm.provider.deepseek.cost-per-1k-input=0.002
+# ai.llm.provider.deepseek.cost-per-1k-output=0.008
+
+# 通义千问（DashScope OpenAI 兼容模式）
+# ai.llm.provider.qwen.name=\u901a\u4e49\u5343\u95ee
+# ai.llm.provider.qwen.base-url=https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions
+# ai.llm.provider.qwen.api-key=${DASHSCOPE_API_KEY:}
+# ai.llm.provider.qwen.models=qwen-plus
+# ai.llm.provider.qwen.rpm=60
+# ai.llm.provider.qwen.daily-token-budget=1000000
+# ai.llm.provider.qwen.cost-per-1k-input=0.0008
+# ai.llm.provider.qwen.cost-per-1k-output=0.002
+
+# 私有化模型（任意 OpenAI 兼容端点）
+# ai.llm.provider.private.name=\u79c1\u6709\u5316\u6a21\u578b
+# ai.llm.provider.private.base-url=http://localhost:8000/v1/chat/completions
+# ai.llm.provider.private.api-key=${PRIVATE_LLM_API_KEY:}
+# ai.llm.provider.private.models=local-model
+# ai.llm.provider.private.rpm=120
+# ai.llm.provider.private.daily-token-budget=0
+# ai.llm.provider.private.priority=10
+```
+
+### 主动推送
+
+```properties
+ai.push.enabled=true
+ai.push.briefing-cron=0 0 8 * * ?
+ai.push.reminder-cron=0 0 9,14,18 * * ?
+# IM Webhook（钉钉/企业微信/飞书/通用 JSON），留空则跳过 webhook 渠道
+ai.push.webhook-url=
+ai.push.webhook-type=generic
+```
 
 ### 文件存储
 
@@ -378,11 +438,11 @@ oasys/
 
 ## ✅ 测试
 
-后端 35 个单元测试覆盖 Agent 循环、确认/取消、越权、知识检索、审批预审、数据洞察、智能填单、模型网关降级与用量：
+后端 36 个单元测试覆盖 Agent 循环、确认/取消、越权、知识检索、审批预审、数据洞察、智能填单、模型网关降级与用量、角色工具权限：
 
 ```bash
 mvn -DskipTests=false \
-  -Dtest=AiToolRegistryTest,OaToolSupportTest,AiAgentServiceTest,KnowledgeServiceTest,ApprovalCopilotServiceTest,SmartFormServiceTest,InsightsServiceTest,LlmGatewayTest \
+  -Dtest=AiToolRegistryTest,OaToolSupportTest,AiAgentServiceTest,KnowledgeServiceTest,ApprovalCopilotServiceTest,SmartFormServiceTest,InsightsServiceTest,LlmGatewayTest,ToolPermissionTest \
   test
 ```
 
@@ -406,9 +466,9 @@ npm run build
 - [x] **Phase 2 · AI 原生工作台**：SPA 工作台、设计系统、知识库 RAG-lite、审批 Copilot、主动提醒
 - [x] **Phase 2.5 / 3 首批**：数据洞察、智能填单、模型网关与用量、会话搜索/重命名/置顶、订阅提醒
 - [x] **全模块迁移**：旧版模板与旧控制器全部下线，邮件/文件/便签/讨论/计划/流程管理/个人中心/系统管理/地址簿全部迁移为新 SPA 页面，旧路由 302 兼容
-- [ ] **主动推送**：定时任务生成每日简报/到期提醒，接入站内信、邮件、IM
-- [ ] **多模型网关增强**：接入更多供应商（DeepSeek / Qwen / 私有化）、限流与成本预算
-- [ ] **工具级权限**：角色 → 可用工具配置；审计看板按角色筛选
+- [x] **主动推送**：定时任务生成每日简报/待办提醒，接入站内信、邮件与 IM Webhook（钉钉/企业微信/飞书/通用 JSON），支持去重与推送日志
+- [x] **多模型网关增强**：多供应商（智谱 / DeepSeek / 通义千问 / 私有化）路由与降级、RPM 限流、每日 Token 预算、成本核算与状态看板
+- [x] **工具级权限**：角色 → 可用工具矩阵配置；审计看板按角色筛选
 - [ ] **审批增强**：批量审批、审批流可视化
 - [ ] **移动端**：PWA / 小程序，支持审批与简报推送
 - [ ] **评测体系**：工具调用准确率、任务闭环率、AI 预审采纳率、用户满意度

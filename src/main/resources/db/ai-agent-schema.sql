@@ -67,6 +67,7 @@ CREATE TABLE IF NOT EXISTS ai_knowledge_doc (
 CREATE TABLE IF NOT EXISTS ai_llm_usage (
   id BIGINT NOT NULL AUTO_INCREMENT,
   user_id BIGINT DEFAULT NULL,
+  provider VARCHAR(60) DEFAULT NULL,
   model VARCHAR(80) DEFAULT NULL,
   prompt_tokens INT DEFAULT 0,
   completion_tokens INT DEFAULT 0,
@@ -74,6 +75,7 @@ CREATE TABLE IF NOT EXISTS ai_llm_usage (
   duration_ms INT DEFAULT NULL,
   success TINYINT(1) NOT NULL DEFAULT 0,
   error VARCHAR(500) DEFAULT NULL,
+  cost DECIMAL(12,6) DEFAULT 0,
   created_at DATETIME NOT NULL,
   PRIMARY KEY (id),
   KEY idx_ai_llm_usage_created (created_at)
@@ -95,4 +97,39 @@ CREATE TABLE IF NOT EXISTS ai_conversation_pin (
   pinned_at DATETIME NOT NULL,
   PRIMARY KEY (conversation_id),
   KEY idx_ai_conversation_pin_user (user_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS ai_push_log (
+  id BIGINT NOT NULL AUTO_INCREMENT,
+  user_id BIGINT NOT NULL,
+  type VARCHAR(20) NOT NULL,
+  channel VARCHAR(20) NOT NULL,
+  title VARCHAR(255) DEFAULT NULL,
+  content MEDIUMTEXT,
+  status VARCHAR(20) NOT NULL,
+  error VARCHAR(500) DEFAULT NULL,
+  push_date DATE NOT NULL,
+  created_at DATETIME NOT NULL,
+  PRIMARY KEY (id),
+  KEY idx_ai_push_log_user (user_id),
+  KEY idx_ai_push_log_date (push_date)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS ai_push_setting (
+  user_id BIGINT NOT NULL,
+  inbox TINYINT(1) NOT NULL DEFAULT 1,
+  mail TINYINT(1) NOT NULL DEFAULT 1,
+  webhook TINYINT(1) NOT NULL DEFAULT 0,
+  briefing TINYINT(1) NOT NULL DEFAULT 1,
+  reminder TINYINT(1) NOT NULL DEFAULT 1,
+  updated_at DATETIME DEFAULT NULL,
+  PRIMARY KEY (user_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS ai_role_tool (
+  role_id BIGINT NOT NULL,
+  tool_name VARCHAR(120) NOT NULL,
+  allowed TINYINT(1) NOT NULL DEFAULT 1,
+  updated_at DATETIME DEFAULT NULL,
+  PRIMARY KEY (role_id, tool_name)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

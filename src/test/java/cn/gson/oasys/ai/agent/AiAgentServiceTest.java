@@ -95,7 +95,7 @@ class AiAgentServiceTest {
         });
         when(messageRepository.findByConversationIdOrderByIdAsc(anyLong()))
                 .thenAnswer(invocation -> new ArrayList<>(messageStore));
-        when(registry.definitions()).thenReturn(Collections.emptyList());
+        when(registry.definitions(any())).thenReturn(Collections.emptyList());
 
         service = new AiAgentService(llm, registry, conversationRepository, messageRepository,
                 pendingActionRepository, pinRepository, briefingService, support);
