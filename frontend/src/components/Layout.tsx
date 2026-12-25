@@ -1,0 +1,295 @@
+import { useEffect, useRef, useState } from 'react';
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import {
+  BarChart3,
+  Bell,
+  CalendarDays,
+  CheckSquare,
+  ChevronRight,
+  ClipboardCheck,
+  Clock,
+  FileText,
+  FolderOpen,
+  GitBranch,
+  Grid3X3,
+  LayoutDashboard,
+  ListTodo,
+  LogOut,
+  Mail,
+  MessagesSquare,
+  Moon,
+  Search,
+  Settings,
+  ShieldCheck,
+  Sparkles,
+  StickyNote,
+  Sun,
+  UserCircle,
+  Users,
+} from 'lucide-react';
+import { api } from '../api';
+import { useWorkspace } from '../context';
+import type { Reminder } from '../types';
+import { CommandPalette } from './CommandPalette';
+
+const PAGE_META: Record<string, { title: string; subtitle: string }> = {
+  '/': { title: '工作台', subtitle: '今日概览与 AI 简报' },
+  '/assistant': { title: 'AI 助理', subtitle: '查任务、看审批、发起申请' },
+  '/tasks': { title: '任务', subtitle: '我的待办与已发布任务' },
+  '/approvals': { title: '审批', subtitle: '待我审批与我发起的申请' },
+  '/schedule': { title: '日程', subtitle: '近期日程安排' },
+  '/attendance': { title: '考勤', subtitle: '考勤记录与统计' },
+  '/notices': { title: '通知', subtitle: '通知公告与未读消息' },
+  '/contacts': { title: '通讯录', subtitle: '同事通讯录与地址簿' },
+  '/insights': { title: '数据洞察', subtitle: '自然语言问数与可视化分析' },
+  '/mail': { title: '邮件', subtitle: '收件箱、已发送、草稿与星标' },
+  '/files': { title: '文件', subtitle: '个人云盘与文件管理' },
+  '/notes': { title: '便签', subtitle: '随手记录与分类管理' },
+  '/discuss': { title: '讨论', subtitle: '团队话题与回复交流' },
+  '/plans': { title: '计划', subtitle: '周计划、月计划与进度' },
+  '/flows': { title: '流程管理', subtitle: '全部流程与审批记录' },
+  '/profile': { title: '个人中心', subtitle: '资料、密码与登录记录' },
+  '/admin': { title: '系统管理', subtitle: '用户、部门、职位与角色' },
+  '/apps': { title: '更多应用', subtitle: '全部 OA 模块入口' },
+  '/audit': { title: 'AI 审计', subtitle: 'AI 工具调用记录与模型用量' },
+};
+
+export function Layout() {
+  const { me, theme, toggleTheme } = useWorkspace();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const [commandOpen, setCommandOpen] = useState(false);
+  const [remindersOpen, setRemindersOpen] = useState(false);
+  const [reminders, setReminders] = useState<Reminder[]>([]);
+  const [userMenuOpen, setUserMenuOpen] = useState(false);
+  const actionsRef = useRef<HTMLDivElement>(null);
+
+  const meta = PAGE_META[location.pathname] || { title: 'OASYS', subtitle: '' };
+  const counts = me?.counts;
+  const user = me?.user;
+
+  useEffect(() => {
+    const handler = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        setCommandOpen((open) => !open);
+      }
+    };
+    window.addEventListener('keydown', handler);
+    return () => window.removeEventListener('keydown', handler);
+  }, []);
+
+  useEffect(() => {
+    const handler = (event: MouseEvent) => {
+      if (actionsRef.current && !actionsRef.current.contains(event.target as Node)) {
+        setRemindersOpen(false);
+        setUserMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handler);
+    return () => document.removeEventListener('mousedown', handler);
+  }, []);
+
+  const openReminders = async () => {
+    const next = !remindersOpen;
+    setRemindersOpen(next);
+    setUserMenuOpen(false);
+    if (next) {
+      try {
+        const response = await api.reminders();
+        setReminders(response.reminders || []);
+      } catch {
+        setReminders([]);
+      }
+    }
+  };
+
+  const initials = (user?.name || 'O').slice(0, 1);
+
+  return (
+    <div className="app-shell">
+      <aside className="sidebar">
+        <div className="sidebar-brand">
+          <div className="brand-mark">O</div>
+          <div className="brand-text">
+            <span className="brand-name">OASYS</span>
+            <span className="brand-sub">AI Workspace</span>
+          </div>
+        </div>
+        <nav className="sidebar-nav">
+          <div className="nav-section-label">工作</div>
+          <NavLink to="/" end className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}>
+            <LayoutDashboard size={17} />
+            <span className="label">工作台</span>
+          </NavLink>
+          <NavLink to="/assistant" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}>
+            <Sparkles size={17} />
+            <span className="label">AI 助理</span>
+          </NavLink>
+          <NavLink to="/tasks" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}>
+            <CheckSquare size={17} />
+            <span className="label">任务</span>
+            {!!counts?.pendingTasks && <span className="nav-count">{counts.pendingTasks}</span>}
+          </NavLink>
+          <NavLink to="/approvals" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}>
+            <ClipboardCheck size={17} />
+            <span className="label">审批</span>
+            {!!counts?.pendingApprovals && <span className="nav-count">{counts.pendingApprovals}</span>}
+          </NavLink>
+          <NavLink to="/schedule" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}>
+            <CalendarDays size={17} />
+            <span className="label">日程</span>
+          </NavLink>
+          <NavLink to="/attendance" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}>
+            <Clock size={17} />
+            <span className="label">考勤</span>
+          </NavLink>
+          <NavLink to="/notices" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}>
+            <Bell size={17} />
+            <span className="label">通知</span>
+            {!!counts?.unreadNotices && <span className="nav-count">{counts.unreadNotices}</span>}
+          </NavLink>
+          <NavLink to="/contacts" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}>
+            <Users size={17} />
+            <span className="label">通讯录</span>
+          </NavLink>
+
+          <div className="nav-section-label">应用</div>
+          <NavLink to="/mail" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}>
+            <Mail size={17} />
+            <span className="label">邮件</span>
+          </NavLink>
+          <NavLink to="/files" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}>
+            <FolderOpen size={17} />
+            <span className="label">文件</span>
+          </NavLink>
+          <NavLink to="/notes" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}>
+            <StickyNote size={17} />
+            <span className="label">便签</span>
+          </NavLink>
+          <NavLink to="/discuss" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}>
+            <MessagesSquare size={17} />
+            <span className="label">讨论</span>
+          </NavLink>
+          <NavLink to="/plans" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}>
+            <ListTodo size={17} />
+            <span className="label">计划</span>
+          </NavLink>
+          <NavLink to="/flows" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}>
+            <GitBranch size={17} />
+            <span className="label">流程管理</span>
+          </NavLink>
+
+          <div className="nav-section-label">更多</div>
+          <NavLink to="/insights" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}>
+            <BarChart3 size={17} />
+            <span className="label">数据洞察</span>
+          </NavLink>
+          <NavLink to="/profile" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}>
+            <UserCircle size={17} />
+            <span className="label">个人中心</span>
+          </NavLink>
+          <NavLink to="/admin" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}>
+            <Settings size={17} />
+            <span className="label">系统管理</span>
+          </NavLink>
+          <NavLink to="/apps" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}>
+            <Grid3X3 size={17} />
+            <span className="label">更多应用</span>
+          </NavLink>
+          <NavLink to="/audit" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}>
+            <ShieldCheck size={17} />
+            <span className="label">AI 审计</span>
+          </NavLink>
+        </nav>
+        <div className="sidebar-footer">
+          <div className="user-card">
+            <div className="avatar">{initials}</div>
+            <div className="user-info">
+              <div className="user-name">{user?.name || '加载中...'}</div>
+              <div className="user-role">
+                {user ? `${user.dept}${user.position ? ' · ' + user.position : ''}` : ''}
+              </div>
+            </div>
+          </div>
+        </div>
+      </aside>
+
+      <div className="main">
+        <header className="topbar">
+          <div>
+            <div className="topbar-title">{meta.title}</div>
+            <div className="topbar-subtitle">{meta.subtitle}</div>
+          </div>
+          <div className="topbar-spacer" />
+          <button className="search-trigger" onClick={() => setCommandOpen(true)}>
+            <Search size={14} />
+            <span>搜索或问 AI...</span>
+            <kbd>⌘K</kbd>
+          </button>
+          <div className="topbar-actions" ref={actionsRef}>
+            <button className="icon-btn" onClick={openReminders} aria-label="提醒">
+              <Bell size={17} />
+              {!!reminders.length && <span className="dot" />}
+            </button>
+            <button className="icon-btn" onClick={toggleTheme} aria-label="切换主题">
+              {theme === 'dark' ? <Sun size={17} /> : <Moon size={17} />}
+            </button>
+            <button className="icon-btn" onClick={() => { setUserMenuOpen((open) => !open); setRemindersOpen(false); }} aria-label="用户菜单">
+              <div className="avatar avatar-sm">{initials}</div>
+            </button>
+
+            {remindersOpen && (
+              <div className="popover">
+                <div className="popover-title">提醒</div>
+                {reminders.length === 0 ? (
+                  <div className="popover-empty">暂无需要关注的事项</div>
+                ) : (
+                  reminders.map((reminder, index) => (
+                    <button
+                      key={index}
+                      className={`reminder-item reminder-${reminder.level}`}
+                      onClick={() => {
+                        setRemindersOpen(false);
+                        navigate(reminder.route);
+                      }}
+                    >
+                      <div>
+                        <div className="reminder-title">{reminder.title}</div>
+                        <div className="reminder-desc">{reminder.description}</div>
+                      </div>
+                      <ChevronRight size={14} className="muted" style={{ marginLeft: 'auto', flexShrink: 0 }} />
+                    </button>
+                  ))
+                )}
+              </div>
+            )}
+
+            {userMenuOpen && (
+              <div className="popover" style={{ width: 220 }}>
+                <div className="popover-user">
+                  <div className="avatar">{initials}</div>
+                  <div>
+                    <div className="user-name">{user?.name}</div>
+                    <div className="user-role">{user?.role} · {user?.dept}</div>
+                  </div>
+                </div>
+                <a className="popover-item" href="/workspace/profile">
+                  <UserCircle size={14} /> 个人中心
+                </a>
+                <a className="popover-item" href="/loginout">
+                  <LogOut size={14} /> 退出登录
+                </a>
+              </div>
+            )}
+          </div>
+        </header>
+        <main className="content">
+          <Outlet />
+        </main>
+      </div>
+
+      <CommandPalette open={commandOpen} onClose={() => setCommandOpen(false)} />
+    </div>
+  );
+}

@@ -1,0 +1,516 @@
+export interface UserProfile {
+  id: number;
+  name: string;
+  username: string;
+  dept: string;
+  position: string;
+  role: string;
+  leader: string;
+  email: string;
+  phone: string;
+  holidayBalance: number | null;
+}
+
+export interface Counts {
+  pendingTasks: number;
+  overdueTasks: number;
+  pendingApprovals: number;
+  unreadNotices: number;
+  todaySchedules: number;
+}
+
+export interface MeResponse {
+  success: boolean;
+  user: UserProfile;
+  counts: Counts;
+  aiConfigured: boolean;
+}
+
+export interface ToolResponse<T = any> {
+  success: boolean;
+  summary?: string;
+  data?: T;
+  error?: string;
+}
+
+export interface Reminder {
+  type: string;
+  level: 'danger' | 'warning' | 'info';
+  title: string;
+  description: string;
+  route: string;
+}
+
+export interface Task {
+  taskId: number;
+  title: string;
+  status: string;
+  type: string;
+  publisher: string;
+  assignees: string;
+  startTime: string;
+  endTime: string;
+  overdue: boolean;
+  description: string;
+}
+
+export interface TaskData {
+  total: number;
+  counts: Record<string, number>;
+  tasks: Task[];
+}
+
+export interface Schedule {
+  scheduleId: number;
+  title: string;
+  startTime: string;
+  endTime: string;
+  description: string;
+  type: string;
+  status: string;
+  remind: boolean;
+  owner: string;
+}
+
+export interface ScheduleData {
+  range: string;
+  count: number;
+  schedules: Schedule[];
+}
+
+export interface Approval {
+  processId: number;
+  type: string;
+  title: string;
+  applicant: string;
+  applyTime: string;
+  urgency?: string;
+  reason?: string;
+  startTime?: string;
+  endTime?: string;
+  days?: number;
+  status?: string;
+  approver?: string;
+}
+
+export interface Notice {
+  noticeId: number;
+  title: string;
+  content: string;
+  time: string;
+  read: boolean;
+  top: boolean;
+}
+
+export interface NoticeData {
+  total: number;
+  unread: number;
+  notices: Notice[];
+}
+
+export interface Contact {
+  name: string;
+  username: string;
+  dept: string;
+  position: string;
+  phone: string;
+  email: string;
+}
+
+export interface AttendanceRecord {
+  date: string;
+  time: string;
+  type: string;
+  status: string;
+  remark: string;
+}
+
+export interface AttendanceData {
+  range: string;
+  summary: Record<string, number>;
+  records: AttendanceRecord[];
+}
+
+export interface CopilotAnalysis {
+  summary: string;
+  riskLevel: string;
+  risks: string[];
+  policyBasis: string[];
+  recommendation: string;
+  adviceDraft: string;
+}
+
+export interface CopilotResult {
+  success: boolean;
+  processId: number;
+  analysis?: CopilotAnalysis;
+  signals?: string[];
+  policies?: { title: string; category: string; snippet: string }[];
+  generatedBy?: string;
+  message?: string;
+}
+
+export interface Conversation {
+  id: number;
+  title: string;
+  pinned?: boolean;
+  updatedAt: string;
+}
+
+export interface ChartItem {
+  label: string;
+  value: number;
+}
+
+export interface ChartData {
+  title: string;
+  unit: string;
+  items: ChartItem[];
+}
+
+export interface InsightsOverview {
+  success: boolean;
+  kpis: Record<string, number>;
+  charts: Record<string, ChartData>;
+  recentProcesses: { processId: number; title: string; type: string; status: string; applicant: string; applyTime: string }[];
+}
+
+export interface InsightAnswer {
+  success: boolean;
+  question: string;
+  intent: string;
+  title: string;
+  summary: string;
+  generatedBy: string;
+  chart: ChartData;
+  kpis: Record<string, number>;
+}
+
+export interface SmartFormResult {
+  success: boolean;
+  type: 'expense' | 'leave' | 'task' | 'schedule';
+  fields: Record<string, any>;
+  missing: string[];
+  generatedBy: string;
+  rawText: string;
+}
+
+export interface AiUsage {
+  success: boolean;
+  configured: boolean;
+  candidates: string[];
+  calls: number;
+  successCalls: number;
+  successRate: number;
+  totalTokens: number;
+  avgDurationMs: number;
+  models: { model: string; calls: number; success: number; tokens: number }[];
+  recent: { id: number; model: string; tokens: number; durationMs: number; success: boolean; error?: string; createdAt: string }[];
+}
+
+export interface Subscription {
+  id: number;
+  type: string;
+  keyword: string;
+  createdAt: string;
+}
+
+export interface MailItem {
+  id: number;
+  title: string;
+  preview: string;
+  sender: string;
+  receiver: string;
+  time: string;
+  read: boolean;
+  star: boolean;
+  folder: string;
+}
+
+export interface MailDetail {
+  id: number;
+  title: string;
+  content: string;
+  sender: string;
+  receiver: string;
+  time: string;
+  mine: boolean;
+}
+
+export interface MailCounts {
+  inbox: number;
+  unread: number;
+  sent: number;
+  draft: number;
+  trash: number;
+  star: number;
+}
+
+export interface FileFolder {
+  id: number;
+  name: string;
+}
+
+export interface FileItem {
+  id: number;
+  name: string;
+  size: number;
+  type: string;
+  suffix: string;
+  time: string;
+  share: boolean;
+}
+
+export interface FilesResponse {
+  success: boolean;
+  current: { id: number; name: string; parentId: number | null };
+  breadcrumb: { id: number; name: string }[];
+  folders: FileFolder[];
+  files: FileItem[];
+}
+
+export interface Catalog {
+  id: number;
+  name: string;
+}
+
+export interface NoteItem {
+  id: number;
+  title: string;
+  preview: string;
+  catalogId: number | null;
+  catalogName: string | null;
+  statusId: number | null;
+  statusName: string | null;
+  time: string;
+  collected: boolean;
+}
+
+export interface NoteDetail {
+  id: number;
+  title: string;
+  content: string;
+  catalogId: number | null;
+  catalogName: string | null;
+  statusId: number | null;
+  statusName: string | null;
+  time: string;
+  collected: boolean;
+}
+
+export interface Discussion {
+  id: number;
+  title: string;
+  preview: string;
+  author: string;
+  authorId: number | null;
+  time: string;
+  visits: number;
+  replies: number;
+  mine: boolean;
+}
+
+export interface ReplyItem {
+  id: number;
+  content: string;
+  author: string;
+  time: string;
+  mine: boolean;
+}
+
+export interface DiscussionDetail {
+  id: number;
+  title: string;
+  content: string;
+  author: string;
+  authorId: number | null;
+  time: string;
+  visits: number;
+  mine: boolean;
+}
+
+export interface PlanItem {
+  id: number;
+  title: string;
+  content: string;
+  summary: string;
+  label: string;
+  startTime: string;
+  endTime: string;
+  createTime: string;
+  statusId: number | null;
+  statusName: string | null;
+  owner: string;
+}
+
+export interface FlowItem {
+  id: number;
+  title: string;
+  type: string;
+  statusId: number | null;
+  statusName: string | null;
+  applicant: string;
+  applyTime: string;
+  reason: string;
+  days: number | null;
+  startTime: string;
+  endTime: string;
+}
+
+export interface FlowDetail extends FlowItem {
+  approver: string;
+  amount?: number;
+  invoices?: number;
+}
+
+export interface ReviewItem {
+  id: number;
+  advice: string;
+  time: string;
+  statusId: number | null;
+  statusName: string | null;
+  reviewer: string;
+}
+
+export interface ProfileData {
+  id: number;
+  username: string;
+  name: string;
+  email: string;
+  phone: string;
+  address: string;
+  sex: string;
+  education: string;
+  school: string;
+  sign: string;
+  hireTime: string;
+  holiday: number | null;
+  dept: string;
+  position: string;
+  role: string;
+  roleId: number | null;
+  leader: string;
+}
+
+export interface LoginRecord {
+  id: number;
+  browser: string;
+  ip: string;
+  time: string;
+}
+
+export interface AdminUser {
+  id: number;
+  username: string;
+  name: string;
+  email: string;
+  phone: string;
+  locked: boolean;
+  deptId: number | null;
+  dept: string;
+  positionId: number | null;
+  position: string;
+  roleId: number | null;
+  role: string;
+  leaderId: number | null;
+  leader: string;
+}
+
+export interface AdminDept {
+  id: number;
+  name: string;
+  tel: string;
+  fax: string;
+  addr: string;
+  email: string;
+  manager: string;
+  members: number;
+}
+
+export interface AdminPosition {
+  id: number;
+  name: string;
+  level: number | null;
+  description: string;
+  deptId: number | null;
+  dept: string;
+  members: number;
+}
+
+export interface AdminRole {
+  id: number;
+  name: string;
+  value: string;
+  members: number;
+}
+
+export interface AdminMenu {
+  id: number;
+  name: string;
+  url: string;
+  icon: string;
+  parentId: number | null;
+  grade: number | null;
+  visible: boolean;
+  sort: number | null;
+}
+
+export interface AdminStatus {
+  id: number;
+  name: string;
+  model: string;
+  color: string;
+  sort: number | null;
+}
+
+export interface AdminType {
+  id: number;
+  name: string;
+  model: string;
+  color: string;
+  sort: number | null;
+}
+
+export interface AdminLogs {
+  logins: { id: number; name: string; username: string; browser: string; ip: string; time: string }[];
+  logs: { id: number; name: string; title: string; url: string; ip: string; time: string }[];
+}
+
+export interface AddressContact {
+  id: number;
+  name: string;
+  phone: string;
+  email: string;
+  company: string;
+  companyNumber: string;
+  address: string;
+  sex: string;
+  remark: string;
+  catalog: string;
+  handle: boolean;
+  shared: boolean;
+}
+
+export interface ChatMessage {
+  id: number;
+  role: 'user' | 'assistant';
+  content: string;
+  createdAt: string;
+}
+
+export interface BriefingData {
+  date: string;
+  user: { name: string; dept: string; position: string };
+  schedules: { title: string; startTime: string; endTime: string; description: string }[];
+  tasks: { openCount: number; overdueCount: number; items: { taskId: number; title: string; status: string; endTime: string; overdue: boolean }[] };
+  pendingApprovals: { count: number; items: { processId: number; type: string; title: string; applicant: string; applyTime: string; reason?: string }[] };
+  notices: { total: number; unread: number; latest: { title: string; time: string; read: boolean }[] };
+  attendance: { todayRecords: { time: string; status: string; remark: string }[] };
+  myPendingProcesses: { count: number; items: any[] };
+}
+
+export interface BriefingResponse {
+  summary: string;
+  data: BriefingData;
+  generatedBy: string;
+}

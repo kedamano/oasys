@@ -1,0 +1,98 @@
+-- AI Agent Core schema (idempotent, executed on startup via spring.sql.init)
+CREATE TABLE IF NOT EXISTS ai_conversation (
+  id BIGINT NOT NULL AUTO_INCREMENT,
+  user_id BIGINT NOT NULL,
+  title VARCHAR(200) DEFAULT NULL,
+  created_at DATETIME NOT NULL,
+  updated_at DATETIME NOT NULL,
+  PRIMARY KEY (id),
+  KEY idx_ai_conversation_user (user_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS ai_message (
+  id BIGINT NOT NULL AUTO_INCREMENT,
+  conversation_id BIGINT NOT NULL,
+  role VARCHAR(20) NOT NULL,
+  content MEDIUMTEXT,
+  tool_calls_json MEDIUMTEXT,
+  tool_call_id VARCHAR(120) DEFAULT NULL,
+  tool_name VARCHAR(120) DEFAULT NULL,
+  created_at DATETIME NOT NULL,
+  PRIMARY KEY (id),
+  KEY idx_ai_message_conversation (conversation_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS ai_pending_action (
+  id BIGINT NOT NULL AUTO_INCREMENT,
+  conversation_id BIGINT NOT NULL,
+  user_id BIGINT NOT NULL,
+  tool_name VARCHAR(120) NOT NULL,
+  tool_call_id VARCHAR(120) DEFAULT NULL,
+  arguments_json MEDIUMTEXT,
+  summary VARCHAR(1000) DEFAULT NULL,
+  status VARCHAR(20) NOT NULL,
+  result_json MEDIUMTEXT,
+  created_at DATETIME NOT NULL,
+  resolved_at DATETIME DEFAULT NULL,
+  PRIMARY KEY (id),
+  KEY idx_ai_pending_user (user_id),
+  KEY idx_ai_pending_conversation (conversation_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS ai_tool_audit (
+  id BIGINT NOT NULL AUTO_INCREMENT,
+  user_id BIGINT NOT NULL,
+  conversation_id BIGINT DEFAULT NULL,
+  tool_name VARCHAR(120) NOT NULL,
+  arguments_json MEDIUMTEXT,
+  result_summary MEDIUMTEXT,
+  success TINYINT(1) NOT NULL DEFAULT 0,
+  duration_ms INT DEFAULT NULL,
+  created_at DATETIME NOT NULL,
+  PRIMARY KEY (id),
+  KEY idx_ai_tool_audit_user (user_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS ai_knowledge_doc (
+  id BIGINT NOT NULL AUTO_INCREMENT,
+  title VARCHAR(200) NOT NULL,
+  category VARCHAR(80) DEFAULT NULL,
+  content MEDIUMTEXT NOT NULL,
+  source VARCHAR(200) DEFAULT NULL,
+  updated_at DATETIME NOT NULL,
+  PRIMARY KEY (id),
+  KEY idx_ai_knowledge_category (category)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS ai_llm_usage (
+  id BIGINT NOT NULL AUTO_INCREMENT,
+  user_id BIGINT DEFAULT NULL,
+  model VARCHAR(80) DEFAULT NULL,
+  prompt_tokens INT DEFAULT 0,
+  completion_tokens INT DEFAULT 0,
+  total_tokens INT DEFAULT 0,
+  duration_ms INT DEFAULT NULL,
+  success TINYINT(1) NOT NULL DEFAULT 0,
+  error VARCHAR(500) DEFAULT NULL,
+  created_at DATETIME NOT NULL,
+  PRIMARY KEY (id),
+  KEY idx_ai_llm_usage_created (created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS ai_subscription (
+  id BIGINT NOT NULL AUTO_INCREMENT,
+  user_id BIGINT NOT NULL,
+  type VARCHAR(40) NOT NULL,
+  keyword VARCHAR(120) NOT NULL,
+  created_at DATETIME NOT NULL,
+  PRIMARY KEY (id),
+  KEY idx_ai_subscription_user (user_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS ai_conversation_pin (
+  conversation_id BIGINT NOT NULL,
+  user_id BIGINT NOT NULL,
+  pinned_at DATETIME NOT NULL,
+  PRIMARY KEY (conversation_id),
+  KEY idx_ai_conversation_pin_user (user_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

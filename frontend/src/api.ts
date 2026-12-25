@@ -1,0 +1,339 @@
+import type {
+  AddressContact,
+  AdminDept,
+  AdminLogs,
+  AdminMenu,
+  AdminPosition,
+  AdminRole,
+  AdminStatus,
+  AdminType,
+  AdminUser,
+  AiUsage,
+  AttendanceData,
+  BriefingResponse,
+  Catalog,
+  ChatMessage,
+  Contact,
+  Conversation,
+  CopilotResult,
+  Discussion,
+  DiscussionDetail,
+  FileItem,
+  FilesResponse,
+  FlowDetail,
+  FlowItem,
+  InsightAnswer,
+  InsightsOverview,
+  LoginRecord,
+  MailCounts,
+  MailDetail,
+  MailItem,
+  MeResponse,
+  NoteDetail,
+  NoteItem,
+  NoticeData,
+  PlanItem,
+  ProfileData,
+  Reminder,
+  ReplyItem,
+  ReviewItem,
+  ScheduleData,
+  SmartFormResult,
+  Subscription,
+  TaskData,
+  ToolResponse,
+} from './types';
+
+async function request<T>(url: string, options?: RequestInit): Promise<T> {
+  const response = await fetch(url, {
+    credentials: 'same-origin',
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      ...(options?.headers || {}),
+    },
+  });
+  if (response.status === 401) {
+    window.location.href = '/logins';
+    throw new Error('请先登录');
+  }
+  const text = await response.text();
+  let data: any;
+  try {
+    data = text ? JSON.parse(text) : {};
+  } catch {
+    throw new Error('响应格式错误');
+  }
+  if (!response.ok) {
+    throw new Error(data.message || `请求失败 (${response.status})`);
+  }
+  return data as T;
+}
+
+export const api = {
+  me: () => request<MeResponse>('/api/workspace/me'),
+  overview: () => request<{ success: boolean; data: any; reminders: Reminder[] }>('/api/workspace/overview'),
+  reminders: () => request<{ success: boolean; count: number; reminders: Reminder[] }>('/api/workspace/reminders'),
+  tasks: (status?: string) =>
+    request<ToolResponse<TaskData>>(`/api/workspace/tasks${status ? `?status=${encodeURIComponent(status)}` : ''}`),
+  createTask: (body: any) => request<ToolResponse>('/api/workspace/tasks', { method: 'POST', body: JSON.stringify(body) }),
+  approvals: (scope = 'pending', status?: string) =>
+    request<ToolResponse<any>>(
+      `/api/workspace/approvals?scope=${scope}${status ? `&status=${encodeURIComponent(status)}` : ''}`,
+    ),
+  copilot: (processId: number) => request<CopilotResult>(`/api/workspace/approvals/${processId}/copilot`),
+  decide: (processId: number, decision: string, advice: string) =>
+    request<ToolResponse>(`/api/workspace/approvals/${processId}/decision`, {
+      method: 'POST',
+      body: JSON.stringify({ decision, advice }),
+    }),
+  schedule: (start?: string, end?: string) =>
+    request<ToolResponse<ScheduleData>>(
+      `/api/workspace/schedule${start ? `?start_date=${encodeURIComponent(start)}&end_date=${encodeURIComponent(end || start)}` : ''}`,
+    ),
+  createSchedule: (body: any) =>
+    request<ToolResponse>('/api/workspace/schedule', { method: 'POST', body: JSON.stringify(body) }),
+  attendance: (start?: string, end?: string) =>
+    request<ToolResponse<AttendanceData>>(
+      `/api/workspace/attendance${start ? `?start_date=${encodeURIComponent(start)}&end_date=${encodeURIComponent(end || start)}` : ''}`,
+    ),
+  notices: (keyword?: string) =>
+    request<ToolResponse<NoticeData>>(`/api/workspace/notices${keyword ? `?keyword=${encodeURIComponent(keyword)}` : ''}`),
+  contacts: (keyword?: string) =>
+    request<ToolResponse<Contact[]>>(`/api/workspace/contacts?keyword=${encodeURIComponent(keyword || '')}`),
+  leave: (body: any) => request<ToolResponse>('/api/workspace/leave', { method: 'POST', body: JSON.stringify(body) }),
+  expense: (body: any) => request<ToolResponse>('/api/workspace/expense', { method: 'POST', body: JSON.stringify(body) }),
+  knowledge: (q: string) =>
+    request<{ success: boolean; matches: any[] }>(`/api/workspace/knowledge?q=${encodeURIComponent(q)}`),
+  audit: () => request<{ success: boolean; audits: any[] }>('/api/workspace/audit'),
+  insightsOverview: () => request<InsightsOverview>('/api/workspace/insights/overview'),
+  insightsAsk: (question: string) =>
+    request<InsightAnswer>('/api/workspace/insights/ask', { method: 'POST', body: JSON.stringify({ question }) }),
+  smartForm: (text: string, type: string) =>
+    request<SmartFormResult>('/api/workspace/smart-form', { method: 'POST', body: JSON.stringify({ text, type }) }),
+  aiUsage: () => request<AiUsage>('/api/workspace/ai-usage'),
+  subscriptions: () => request<{ success: boolean; subscriptions: Subscription[] }>('/api/workspace/subscriptions'),
+  createSubscription: (type: string, keyword: string) =>
+    request<{ success: boolean; message?: string; subscription?: Subscription }>('/api/workspace/subscriptions', {
+      method: 'POST',
+      body: JSON.stringify({ type, keyword }),
+    }),
+  deleteSubscription: (id: number) =>
+    request<{ success: boolean }>(`/api/workspace/subscriptions/${id}`, { method: 'DELETE' }),
+  mail: (folder: string, q?: string) =>
+    request<{ success: boolean; folder: string; mails: MailItem[]; counts: MailCounts }>(
+      `/api/workspace/mail?folder=${encodeURIComponent(folder)}${q ? `&q=${encodeURIComponent(q)}` : ''}`,
+    ),
+  mailDetail: (id: number) => request<{ success: boolean; mail?: MailDetail; message?: string }>(`/api/workspace/mail/${id}`),
+  sendMail: (body: { title: string; content: string; receiver: string; draft?: boolean }) =>
+    request<{ success: boolean; id?: number; message?: string }>('/api/workspace/mail/send', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  starMail: (id: number, star: boolean) =>
+    request<{ success: boolean }>(`/api/workspace/mail/${id}/star`, { method: 'POST', body: JSON.stringify({ star }) }),
+  deleteMail: (id: number, folder: string) =>
+    request<{ success: boolean }>(`/api/workspace/mail/${id}?folder=${encodeURIComponent(folder)}`, { method: 'DELETE' }),
+  mailUsers: () => request<{ success: boolean; users: { id: number; username: string; name: string }[] }>('/api/workspace/mail/users'),
+  files: (pathId?: number) =>
+    request<FilesResponse>(`/api/workspace/files${pathId ? `?pathId=${pathId}` : ''}`),
+  createFolder: (parentId: number, name: string) =>
+    request<{ success: boolean; id?: number; message?: string }>('/api/workspace/files/folder', {
+      method: 'POST',
+      body: JSON.stringify({ parentId, name }),
+    }),
+  uploadFile: async (pathId: number, file: File) => {
+    const form = new FormData();
+    form.append('file', file);
+    form.append('pathId', String(pathId));
+    const response = await fetch('/api/workspace/files/upload', { method: 'POST', credentials: 'same-origin', body: form });
+    if (response.status === 401) {
+      window.location.href = '/logins';
+      throw new Error('请先登录');
+    }
+    return (await response.json()) as { success: boolean; id?: number; message?: string };
+  },
+  deleteFile: (id: number) => request<{ success: boolean }>(`/api/workspace/files/${id}`, { method: 'DELETE' }),
+  notes: (catalogId?: number, q?: string) =>
+    request<{ success: boolean; catalogs: Catalog[]; notes: NoteItem[] }>(
+      `/api/workspace/notes?${catalogId ? `catalogId=${catalogId}&` : ''}${q ? `q=${encodeURIComponent(q)}` : ''}`,
+    ),
+  noteDetail: (id: number) => request<{ success: boolean; note?: NoteDetail; message?: string }>(`/api/workspace/notes/${id}`),
+  createNote: (body: { title: string; content: string; catalogId?: number | null; statusId?: number | null }) =>
+    request<{ success: boolean; id?: number; message?: string }>('/api/workspace/notes', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  updateNote: (id: number, body: { title: string; content: string; catalogId?: number | null; statusId?: number | null }) =>
+    request<{ success: boolean; message?: string }>(`/api/workspace/notes/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
+  deleteNote: (id: number) => request<{ success: boolean }>(`/api/workspace/notes/${id}`, { method: 'DELETE' }),
+  createCatalog: (name: string) =>
+    request<{ success: boolean; id?: number; message?: string }>('/api/workspace/notes/catalog', {
+      method: 'POST',
+      body: JSON.stringify({ name }),
+    }),
+  discuss: (q?: string) =>
+    request<{ success: boolean; discussions: Discussion[] }>(`/api/workspace/discuss${q ? `?q=${encodeURIComponent(q)}` : ''}`),
+  discussDetail: (id: number) =>
+    request<{ success: boolean; discussion?: DiscussionDetail; replies?: ReplyItem[]; message?: string }>(`/api/workspace/discuss/${id}`),
+  createDiscuss: (body: { title: string; content: string }) =>
+    request<{ success: boolean; id?: number; message?: string }>('/api/workspace/discuss', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  replyDiscuss: (id: number, content: string) =>
+    request<{ success: boolean; id?: number; message?: string }>(`/api/workspace/discuss/${id}/reply`, {
+      method: 'POST',
+      body: JSON.stringify({ content }),
+    }),
+  deleteDiscuss: (id: number) => request<{ success: boolean }>(`/api/workspace/discuss/${id}`, { method: 'DELETE' }),
+  plans: (statusId?: number) =>
+    request<{ success: boolean; plans: PlanItem[] }>(`/api/workspace/plans${statusId ? `?statusId=${statusId}` : ''}`),
+  createPlan: (body: { title: string; content: string; startTime: string; endTime: string; label?: string }) =>
+    request<{ success: boolean; id?: number; message?: string }>('/api/workspace/plans', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  updatePlan: (id: number, body: { title: string; content: string; summary?: string; label?: string; startTime?: string; endTime?: string }) =>
+    request<{ success: boolean; message?: string }>(`/api/workspace/plans/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
+  planStatus: (id: number, statusId: number) =>
+    request<{ success: boolean }>(`/api/workspace/plans/${id}/status`, { method: 'POST', body: JSON.stringify({ statusId }) }),
+  deletePlan: (id: number) => request<{ success: boolean }>(`/api/workspace/plans/${id}`, { method: 'DELETE' }),
+  flows: (params?: { type?: string; statusId?: number; scope?: string }) => {
+    const query = new URLSearchParams();
+    if (params?.type) query.set('type', params.type);
+    if (params?.statusId) query.set('statusId', String(params.statusId));
+    if (params?.scope) query.set('scope', params.scope);
+    const suffix = query.toString();
+    return request<{ success: boolean; flows: FlowItem[]; counts: Record<string, number>; types: { name: string }[] }>(
+      `/api/workspace/flows${suffix ? `?${suffix}` : ''}`,
+    );
+  },
+  flowDetail: (id: number) =>
+    request<{ success: boolean; flow?: FlowDetail; reviews?: ReviewItem[]; message?: string }>(`/api/workspace/flows/${id}`),
+  profile: () => request<{ success: boolean; user: ProfileData; logins: LoginRecord[] }>('/api/workspace/profile'),
+  updateProfile: (body: { name: string; email: string; phone: string; address: string; sex: string; sign: string }) =>
+    request<{ success: boolean; message?: string }>('/api/workspace/profile', { method: 'PUT', body: JSON.stringify(body) }),
+  changePassword: (oldPassword: string, newPassword: string) =>
+    request<{ success: boolean; message?: string }>('/api/workspace/profile/password', {
+      method: 'POST',
+      body: JSON.stringify({ oldPassword, newPassword }),
+    }),
+  adminUsers: (q?: string) =>
+    request<{
+      success: boolean;
+      message?: string;
+      users: AdminUser[];
+      depts: { id: number; name: string }[];
+      positions: { id: number; name: string }[];
+      roles: { id: number; name: string }[];
+    }>(`/api/workspace/admin/users${q ? `?q=${encodeURIComponent(q)}` : ''}`),
+  createUser: (body: any) => request<{ success: boolean; message?: string }>('/api/workspace/admin/users', { method: 'POST', body: JSON.stringify(body) }),
+  updateUser: (id: number, body: any) => request<{ success: boolean; message?: string }>(`/api/workspace/admin/users/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
+  lockUser: (id: number, locked: boolean) =>
+    request<{ success: boolean; message?: string }>(`/api/workspace/admin/users/${id}/lock`, { method: 'POST', body: JSON.stringify({ locked }) }),
+  deleteUser: (id: number) => request<{ success: boolean; message?: string }>(`/api/workspace/admin/users/${id}`, { method: 'DELETE' }),
+  adminDepts: () => request<{ success: boolean; message?: string; depts: AdminDept[] }>('/api/workspace/admin/depts'),
+  createDept: (body: any) => request<{ success: boolean; message?: string }>('/api/workspace/admin/depts', { method: 'POST', body: JSON.stringify(body) }),
+  updateDept: (id: number, body: any) => request<{ success: boolean; message?: string }>(`/api/workspace/admin/depts/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
+  deleteDept: (id: number) => request<{ success: boolean; message?: string }>(`/api/workspace/admin/depts/${id}`, { method: 'DELETE' }),
+  adminPositions: () =>
+    request<{ success: boolean; message?: string; positions: AdminPosition[]; depts: { id: number; name: string }[] }>('/api/workspace/admin/positions'),
+  createPosition: (body: any) => request<{ success: boolean; message?: string }>('/api/workspace/admin/positions', { method: 'POST', body: JSON.stringify(body) }),
+  updatePosition: (id: number, body: any) => request<{ success: boolean; message?: string }>(`/api/workspace/admin/positions/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
+  deletePosition: (id: number) => request<{ success: boolean; message?: string }>(`/api/workspace/admin/positions/${id}`, { method: 'DELETE' }),
+  adminRoles: () => request<{ success: boolean; message?: string; roles: AdminRole[] }>('/api/workspace/admin/roles'),
+  createRole: (body: any) => request<{ success: boolean; message?: string }>('/api/workspace/admin/roles', { method: 'POST', body: JSON.stringify(body) }),
+  updateRole: (id: number, body: any) => request<{ success: boolean; message?: string }>(`/api/workspace/admin/roles/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
+  deleteRole: (id: number) => request<{ success: boolean; message?: string }>(`/api/workspace/admin/roles/${id}`, { method: 'DELETE' }),
+  adminMenus: () => request<{ success: boolean; message?: string; menus: AdminMenu[] }>('/api/workspace/admin/menus'),
+  adminStatuses: () => request<{ success: boolean; message?: string; statuses: AdminStatus[] }>('/api/workspace/admin/statuses'),
+  adminTypes: () => request<{ success: boolean; message?: string; types: AdminType[] }>('/api/workspace/admin/types'),
+  adminLogs: () => request<{ success: boolean; message?: string } & AdminLogs>('/api/workspace/admin/logs'),
+  address: (q?: string) =>
+    request<{ success: boolean; contacts: AddressContact[] }>(`/api/workspace/address${q ? `?q=${encodeURIComponent(q)}` : ''}`),
+  createAddress: (body: any) => request<{ success: boolean; message?: string }>('/api/workspace/address', { method: 'POST', body: JSON.stringify(body) }),
+  deleteAddress: (id: number) => request<{ success: boolean }>(`/api/workspace/address/${id}`, { method: 'DELETE' }),
+  briefing: () => request<BriefingResponse>('/ai/briefing'),
+  conversations: (q?: string) =>
+    request<{ success: boolean; conversations: Conversation[] }>(
+      `/ai/conversations${q ? `?q=${encodeURIComponent(q)}` : ''}`,
+    ),
+  conversationMessages: (id: number) =>
+    request<{ success: boolean; messages: ChatMessage[] }>(`/ai/conversations/${id}/messages`),
+  deleteConversation: (id: number) =>
+    request<{ success: boolean }>(`/ai/conversations/${id}`, { method: 'DELETE' }),
+  updateConversation: (id: number, body: { title?: string; pinned?: boolean }) =>
+    request<{ success: boolean; message?: string }>(`/ai/conversations/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
+  confirm: (actionId: number, confirmed: boolean) =>
+    request<any>('/ai/confirm', { method: 'POST', body: JSON.stringify({ actionId, confirmed }) }),
+};
+
+export interface StreamHandlers {
+  onEvent: (event: string, payload: any) => void;
+  signal?: AbortSignal;
+}
+
+export async function streamChat(
+  message: string,
+  conversationId: number | null,
+  handlers: StreamHandlers,
+): Promise<void> {
+  const response = await fetch('/ai/chat/stream', {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ message, conversationId: conversationId ? String(conversationId) : null }),
+    signal: handlers.signal,
+  });
+  if (response.status === 401) {
+    window.location.href = '/logins';
+    throw new Error('请先登录');
+  }
+  if (!response.ok || !response.body) {
+    throw new Error(`请求失败 (${response.status})`);
+  }
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder('utf-8');
+  let buffer = '';
+
+  const processBuffer = () => {
+    let index: number;
+    while ((index = buffer.indexOf('\n\n')) !== -1) {
+      const raw = buffer.slice(0, index);
+      buffer = buffer.slice(index + 2);
+      let event = 'message';
+      const dataLines: string[] = [];
+      raw.split('\n').forEach((line) => {
+        if (line.startsWith('event:')) {
+          event = line.slice(6).trim();
+        } else if (line.startsWith('data:')) {
+          dataLines.push(line.slice(5).trim());
+        }
+      });
+      if (dataLines.length) {
+        let payload: any;
+        try {
+          payload = JSON.parse(dataLines.join('\n'));
+        } catch {
+          payload = { raw: dataLines.join('\n') };
+        }
+        handlers.onEvent(event, payload);
+      }
+    }
+  };
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) {
+      processBuffer();
+      break;
+    }
+    buffer += decoder.decode(value, { stream: true });
+    buffer = buffer.replace(/\r\n/g, '\n');
+    processBuffer();
+  }
+}

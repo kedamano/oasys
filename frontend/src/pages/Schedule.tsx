@@ -1,0 +1,268 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { CalendarDays, Clock, Plus, Sparkles } from 'lucide-react';
+import { api } from '../api';
+import { useToast } from '../components/Toast';
+import { Modal } from '../components/Modal';
+import type { Schedule as ScheduleItem } from '../types';
+
+function defaultStart() {
+  const date = new Date();
+  date.setHours(date.getHours() + 1, 0, 0, 0);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+function defaultEnd() {
+  const date = new Date();
+  date.setHours(date.getHours() + 2, 0, 0, 0);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+export function Schedule() {
+  const { toast } = useToast();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [schedules, setSchedules] = useState<ScheduleItem[]>([]);
+  const [range, setRange] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [modalOpen, setModalOpen] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [form, setForm] = useState({
+    title: '',
+    start_time: defaultStart(),
+    end_time: defaultEnd(),
+    description: '',
+    priority: '一般',
+    remind: false,
+  });
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const response = await api.schedule();
+      setSchedules(response.data?.schedules || []);
+      setRange(response.data?.range || '');
+    } catch (error: any) {
+      toast(error?.message || '加载日程失败', 'error');
+    } finally {
+      setLoading(false);
+    }
+  }, [toast]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  useEffect(() => {
+    if (searchParams.get('new') === '1') {
+      setModalOpen(true);
+      setSearchParams({}, { replace: true });
+    }
+  }, [searchParams, setSearchParams]);
+
+  const grouped = useMemo(() => {
+    const map = new Map<string, ScheduleItem[]>();
+    for (const schedule of schedules) {
+      const date = schedule.startTime?.slice(0, 10) || '未定日期';
+      if (!map.has(date)) {
+        map.set(date, []);
+      }
+      map.get(date)!.push(schedule);
+    }
+    return Array.from(map.entries());
+  }, [schedules]);
+
+  const submit = async () => {
+    if (!form.title.trim()) {
+      toast('请填写日程标题', 'error');
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const response = await api.createSchedule({
+        title: form.title.trim(),
+        start_time: form.start_time.replace('T', ' '),
+        end_time: form.end_time.replace('T', ' '),
+        description: form.description.trim(),
+        priority: form.priority,
+        remind: form.remind,
+      });
+      if (!response.success) {
+        toast(response.error || '创建失败', 'error');
+        return;
+      }
+      toast(response.summary || '日程已创建', 'success');
+      setModalOpen(false);
+      setForm({ title: '', start_time: defaultStart(), end_time: defaultEnd(), description: '', priority: '一般', remind: false });
+      await load();
+    } catch (error: any) {
+      toast(error?.message || '创建失败', 'error');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div>
+      <div className="page-header">
+        <div>
+          <h1 className="page-title">日程</h1>
+          <div className="page-desc">{range ? `当前范围：${range}` : '未来 7 天的日程安排'}</div>
+        </div>
+        <button className="btn btn-primary" onClick={() => setModalOpen(true)}>
+          <Plus size={14} /> 新建日程
+        </button>
+      </div>
+
+      {loading ? (
+        <div className="card">
+          <div className="card-body stack">
+            <div className="skeleton" style={{ height: 56 }} />
+            <div className="skeleton" style={{ height: 56 }} />
+          </div>
+        </div>
+      ) : grouped.length === 0 ? (
+        <div className="card">
+          <div className="empty">
+            <div className="empty-icon">
+              <CalendarDays size={20} />
+            </div>
+            <div className="empty-title">近期没有日程</div>
+            <div className="empty-desc">点击右上角新建日程，或让 AI 助理帮你安排</div>
+          </div>
+        </div>
+      ) : (
+        <div className="stack">
+          {grouped.map(([date, items]) => (
+            <div className="card" key={date}>
+              <div className="card-header">
+                <div className="card-title">
+                  <CalendarDays size={15} /> {date}
+                </div>
+                <span className="badge badge-gray">{items.length} 项</span>
+              </div>
+              <div className="card-body">
+                <div className="timeline">
+                  {items.map((schedule) => (
+                    <div className="timeline-item" key={schedule.scheduleId}>
+                      <div className="timeline-time">{schedule.startTime?.slice(11, 16) || '全天'}</div>
+                      <div className="timeline-dot" />
+                      <div style={{ flex: 1 }}>
+                        <div className="timeline-title">
+                          {schedule.title}
+                          <span className="badge badge-gray" style={{ marginLeft: 8 }}>
+                            {schedule.status}
+                          </span>
+                          {schedule.remind && (
+                            <span className="badge badge-yellow" style={{ marginLeft: 6 }}>
+                              提醒
+                            </span>
+                          )}
+                        </div>
+                        <div className="timeline-desc">
+                          <Clock size={12} style={{ verticalAlign: -1, marginRight: 4 }} />
+                          {schedule.startTime} ~ {schedule.endTime}
+                          {schedule.description ? ` · ${schedule.description}` : ''}
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <div className="card mt-16">
+        <div className="card-body row-between">
+          <div className="row">
+            <Sparkles size={15} className="muted" />
+            <span className="secondary">想用一句话安排日程？</span>
+          </div>
+          <a className="btn btn-sm" href={`/workspace/assistant?q=${encodeURIComponent('帮我创建一个明天下午 3 点的项目同步会日程')}`}>
+            让 AI 帮我创建
+          </a>
+        </div>
+      </div>
+
+      {modalOpen && (
+        <Modal
+          title="新建日程"
+          onClose={() => setModalOpen(false)}
+          footer={
+            <>
+              <button className="btn" onClick={() => setModalOpen(false)} disabled={submitting}>
+                取消
+              </button>
+              <button className="btn btn-primary" onClick={submit} disabled={submitting}>
+                {submitting ? '创建中...' : '创建日程'}
+              </button>
+            </>
+          }
+        >
+          <div className="field">
+            <label className="field-label">日程标题 *</label>
+            <input
+              className="input"
+              placeholder="例如：项目周会"
+              value={form.title}
+              onChange={(event) => setForm({ ...form, title: event.target.value })}
+            />
+          </div>
+          <div className="field-row">
+            <div className="field">
+              <label className="field-label">开始时间 *</label>
+              <input
+                className="input"
+                type="datetime-local"
+                value={form.start_time}
+                onChange={(event) => setForm({ ...form, start_time: event.target.value })}
+              />
+            </div>
+            <div className="field">
+              <label className="field-label">结束时间 *</label>
+              <input
+                className="input"
+                type="datetime-local"
+                value={form.end_time}
+                onChange={(event) => setForm({ ...form, end_time: event.target.value })}
+              />
+            </div>
+          </div>
+          <div className="field">
+            <label className="field-label">描述</label>
+            <textarea
+              className="textarea"
+              placeholder="会议议程、地点或注意事项"
+              value={form.description}
+              onChange={(event) => setForm({ ...form, description: event.target.value })}
+            />
+          </div>
+          <div className="field-row">
+            <div className="field">
+              <label className="field-label">优先级</label>
+              <select className="select" value={form.priority} onChange={(event) => setForm({ ...form, priority: event.target.value })}>
+                <option value="一般">一般</option>
+                <option value="重要">重要</option>
+                <option value="紧急">紧急</option>
+              </select>
+            </div>
+            <div className="field">
+              <label className="field-label">提醒</label>
+              <label className="row" style={{ height: 34 }}>
+                <input
+                  type="checkbox"
+                  checked={form.remind}
+                  onChange={(event) => setForm({ ...form, remind: event.target.checked })}
+                />
+                <span className="secondary">开启日程提醒</span>
+              </label>
+            </div>
+          </div>
+        </Modal>
+      )}
+    </div>
+  );
+}

@@ -32,6 +32,7 @@ public class Interceptorconfig implements WebMvcConfigurer{
                     "/easyui/**",
                     "/plugins/**",
                     "/image/**",
+                    "/app/**",
                     "/error",
                     "/favicon.ico",
                     "/",

@@ -1,0 +1,352 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>登录 · OASYS AI 工作台</title>
+    <style>
+      :root {
+        --bg: #f6f8fa;
+        --panel: #ffffff;
+        --border: #d0d7de;
+        --text: #1f2328;
+        --text-secondary: #59636e;
+        --text-muted: #818b98;
+        --accent: #0969da;
+        --accent-hover: #0550ae;
+        --accent-subtle: #ddf4ff;
+        --danger: #cf222e;
+        --danger-subtle: #ffebe9;
+        --shadow: 0 8px 30px rgba(31, 35, 40, 0.12);
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #0d1117;
+          --panel: #161b22;
+          --border: #30363d;
+          --text: #e6edf3;
+          --text-secondary: #9198a1;
+          --text-muted: #6e7681;
+          --accent: #2f81f7;
+          --accent-hover: #4493f8;
+          --accent-subtle: #1f6feb33;
+          --danger: #f85149;
+          --danger-subtle: #f8514926;
+          --shadow: 0 8px 30px rgba(0, 0, 0, 0.45);
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        min-height: 100%;
+        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+        background: var(--bg);
+        color: var(--text);
+      }
+      .login-shell {
+        min-height: 100vh;
+        display: grid;
+        grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+      }
+      .brand-panel {
+        position: relative;
+        overflow: hidden;
+        padding: 56px;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        background: radial-gradient(circle at 20% 20%, #1f6feb 0%, #0d1117 55%, #0d1117 100%);
+        color: #fff;
+      }
+      .brand-panel::after {
+        content: '';
+        position: absolute;
+        inset: 0;
+        background-image: radial-gradient(rgba(255, 255, 255, 0.08) 1px, transparent 1px);
+        background-size: 22px 22px;
+        pointer-events: none;
+      }
+      .brand-top {
+        position: relative;
+        z-index: 1;
+        display: flex;
+        align-items: center;
+        gap: 12px;
+      }
+      .brand-mark {
+        width: 40px;
+        height: 40px;
+        border-radius: 10px;
+        background: linear-gradient(135deg, #2f81f7, #8250df);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-weight: 700;
+        font-size: 20px;
+      }
+      .brand-name {
+        font-size: 18px;
+        font-weight: 700;
+        letter-spacing: 0.5px;
+      }
+      .brand-sub {
+        font-size: 12px;
+        color: rgba(255, 255, 255, 0.65);
+      }
+      .brand-hero {
+        position: relative;
+        z-index: 1;
+        max-width: 460px;
+      }
+      .brand-hero h1 {
+        font-size: 34px;
+        line-height: 1.25;
+        margin: 0 0 16px;
+        font-weight: 700;
+      }
+      .brand-hero p {
+        font-size: 15px;
+        line-height: 1.7;
+        color: rgba(255, 255, 255, 0.78);
+        margin: 0 0 28px;
+      }
+      .feature-list {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+      }
+      .feature-item {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        font-size: 14px;
+        color: rgba(255, 255, 255, 0.9);
+      }
+      .feature-dot {
+        width: 26px;
+        height: 26px;
+        border-radius: 8px;
+        background: rgba(255, 255, 255, 0.12);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 13px;
+      }
+      .brand-foot {
+        position: relative;
+        z-index: 1;
+        font-size: 12px;
+        color: rgba(255, 255, 255, 0.5);
+      }
+      .form-panel {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 40px 24px;
+      }
+      .login-card {
+        width: 100%;
+        max-width: 380px;
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-radius: 14px;
+        box-shadow: var(--shadow);
+        padding: 32px;
+      }
+      .login-card h2 {
+        margin: 0 0 6px;
+        font-size: 22px;
+        font-weight: 700;
+      }
+      .login-card .subtitle {
+        margin: 0 0 24px;
+        font-size: 13px;
+        color: var(--text-secondary);
+      }
+      .alert {
+        display: none;
+        align-items: center;
+        gap: 8px;
+        padding: 10px 12px;
+        border-radius: 8px;
+        background: var(--danger-subtle);
+        color: var(--danger);
+        font-size: 13px;
+        margin-bottom: 16px;
+      }
+      .alert.show {
+        display: flex;
+      }
+      .field {
+        margin-bottom: 16px;
+      }
+      .field label {
+        display: block;
+        font-size: 13px;
+        font-weight: 600;
+        margin-bottom: 6px;
+        color: var(--text);
+      }
+      .input {
+        width: 100%;
+        height: 40px;
+        padding: 0 12px;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        background: var(--bg);
+        color: var(--text);
+        font-size: 14px;
+        outline: none;
+        transition: border-color 0.15s, box-shadow 0.15s;
+      }
+      .input:focus {
+        border-color: var(--accent);
+        box-shadow: 0 0 0 3px var(--accent-subtle);
+      }
+      .captcha-row {
+        display: flex;
+        gap: 10px;
+        align-items: center;
+      }
+      .captcha-row .input {
+        flex: 1;
+      }
+      .captcha-row img {
+        width: 110px;
+        height: 40px;
+        border-radius: 8px;
+        border: 1px solid var(--border);
+        cursor: pointer;
+        object-fit: cover;
+        flex-shrink: 0;
+      }
+      .submit-btn {
+        width: 100%;
+        height: 42px;
+        border: none;
+        border-radius: 8px;
+        background: var(--accent);
+        color: #fff;
+        font-size: 15px;
+        font-weight: 600;
+        cursor: pointer;
+        margin-top: 8px;
+        transition: background 0.15s;
+      }
+      .submit-btn:hover {
+        background: var(--accent-hover);
+      }
+      .submit-btn:disabled {
+        opacity: 0.6;
+        cursor: not-allowed;
+      }
+      .hint {
+        margin-top: 18px;
+        font-size: 12px;
+        color: var(--text-muted);
+        text-align: center;
+        line-height: 1.6;
+      }
+      @media (max-width: 900px) {
+        .login-shell {
+          grid-template-columns: 1fr;
+        }
+        .brand-panel {
+          display: none;
+        }
+        .form-panel {
+          min-height: 100vh;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="login-shell">
+      <section class="brand-panel">
+        <div class="brand-top">
+          <div class="brand-mark">O</div>
+          <div>
+            <div class="brand-name">OASYS</div>
+            <div class="brand-sub">AI Workspace</div>
+          </div>
+        </div>
+        <div class="brand-hero">
+          <h1>AI 时代的<br />智能办公工作台</h1>
+          <p>用一句话查数据、办审批、写申请。AI 助理连接任务、审批、日程、考勤、邮件与知识库，让日常办公更高效。</p>
+          <div class="feature-list">
+            <div class="feature-item"><span class="feature-dot">✦</span> AI 助理：自然语言查待办、发起请假报销</div>
+            <div class="feature-item"><span class="feature-dot">◈</span> 审批 Copilot：风险预审与制度依据</div>
+            <div class="feature-item"><span class="feature-dot">▤</span> 数据洞察：自然语言问数与可视化</div>
+            <div class="feature-item"><span class="feature-dot">✉</span> 邮件、文件、便签、讨论、计划一站式</div>
+          </div>
+        </div>
+        <div class="brand-foot">© OASYS · AI Native OA</div>
+      </section>
+
+      <section class="form-panel">
+        <form class="login-card" action="/logins" method="post" onsubmit="return checkForm()">
+          <h2>欢迎回来</h2>
+          <p class="subtitle">登录你的 OASYS 工作台</p>
+          <div class="alert" id="alert">
+            <span>⚠</span>
+            <span id="alert-text"></span>
+          </div>
+          <div class="field">
+            <label for="userName">账号 / 手机号</label>
+            <input class="input" id="userName" name="userName" type="text" placeholder="请输入账号或手机号" autocomplete="username" autofocus />
+          </div>
+          <div class="field">
+            <label for="password">密码</label>
+            <input class="input" id="password" name="password" type="password" placeholder="请输入密码" autocomplete="current-password" />
+          </div>
+          <div class="field">
+            <label for="code">验证码</label>
+            <div class="captcha-row">
+              <input class="input" id="code" name="code" type="text" placeholder="请输入右侧验证码" maxlength="4" autocomplete="off" />
+              <img id="captcha" src="/captcha" alt="验证码" title="点击刷新验证码" onclick="this.src='/captcha?r=' + Date.now()" />
+            </div>
+          </div>
+          <button class="submit-btn" id="submit" type="submit">登 录</button>
+          <div class="hint">演示账号：soli / 123456<br />登录后进入 AI 原生工作台</div>
+        </form>
+      </section>
+    </div>
+    <script>
+      (function () {
+        var params = new URLSearchParams(window.location.search);
+        var error = params.get('error');
+        if (error) {
+          var alert = document.getElementById('alert');
+          document.getElementById('alert-text').textContent = error;
+          alert.classList.add('show');
+        }
+        var userName = params.get('userName');
+        if (userName) {
+          document.getElementById('userName').value = userName;
+        }
+      })();
+      function checkForm() {
+        var userName = document.getElementById('userName').value.trim();
+        var password = document.getElementById('password').value.trim();
+        var code = document.getElementById('code').value.trim();
+        var alert = document.getElementById('alert');
+        var alertText = document.getElementById('alert-text');
+        function fail(message) {
+          alertText.textContent = message;
+          alert.classList.add('show');
+          return false;
+        }
+        if (!userName) return fail('请输入账号');
+        if (!password) return fail('请输入密码');
+        if (!code) return fail('请输入验证码');
+        document.getElementById('submit').disabled = true;
+        document.getElementById('submit').textContent = '登录中...';
+        return true;
+      }
+    </script>
+  </body>
+</html>

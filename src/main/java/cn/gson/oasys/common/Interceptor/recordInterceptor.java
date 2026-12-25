@@ -69,7 +69,13 @@ public class recordInterceptor extends HandlerInterceptorAdapter{
 			return true;
 			
 		}else{
-			// 未登录，重定向到登录页面
+			// 未登录：API 请求返回 401 JSON，页面请求重定向到登录页
+			if (uri.startsWith("/api/") || uri.startsWith("/ai/")) {
+				response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+				response.setContentType("application/json;charset=UTF-8");
+				response.getWriter().write("{\"success\":false,\"message\":\"请先登录\"}");
+				return false;
+			}
 			response.sendRedirect(request.getContextPath() + "/logins");
 			return false;
 		}

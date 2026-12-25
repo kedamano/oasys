@@ -1,0 +1,338 @@
+# OASYS AI 时代重构蓝图
+
+> 目标：把「带一个聊天框的传统 OA」升级为「Agent 驱动、数据可执行、主动服务」的 AI 原生 OA。
+> 本文包含：现状审计、对标分析、目标架构、本次已落地的 Phase 1、后续路线图与治理方案。
+
+---
+
+## 1. 现状审计
+
+### 1.1 技术栈与规模
+
+| 维度 | 现状 |
+|------|------|
+| 后端 | Spring Boot 2.7.18 / Java 17 / JPA + MyBatis 混用 |
+| 前端 | FreeMarker 服务端模板 + Bootstrap + jQuery，153 个 `.ftl` 模板 |
+| 数据库 | MySQL 8，56 张表（`aoa_*` 业务表 + 新增 `ai_*` 表） |
+| 代码规模 | 273 个 Java 文件、44 个 Controller 文件、57 个 Repository、32 个 JS、27 个 CSS |
+| 业务数据 | 29 个用户、22 条流程、27 个任务、23 条通知、9 条日程、33 条考勤 |
+| AI | 智谱 GLM-4-Flash，仅有一个悬浮聊天框 |
+
+### 1.2 业务模块
+
+用户/部门/角色/菜单/日志、考勤、流程审批（请假、费用报销、出差、加班、转正、离职）、任务、日程、邮件、通知公告、通讯录、文件、讨论/投票、便签、计划。
+
+### 1.3 核心问题（按优先级）
+
+1. **AI 只是「会说话的帮助文档」**：原 `ZhipuAIService` 只把用户消息发给模型，没有工具调用、不能读写 OA 数据、不能发起流程；会话存在 `ConcurrentHashMap` 内存里，重启即丢；无流式输出、无审计、无确认机制。
+2. **密钥硬编码并进入 Git 历史**：`application.properties` 中直接写了智谱 API Key 默认值。本次已从工作区移除，但 **Git 历史里仍然存在，必须立即到智谱开放平台轮换该 Key**。
+3. **Controller 过重、领域层缺失**：`ProcedureController` 963 行、`MailController` 878 行、`NoteController` 725 行，业务规则、权限判断、DAO 调用、视图拼装混在一起，无法被 AI 安全复用。
+4. **数据访问不统一**：JPA 与 MyBatis 混用；`NoticeMapper.xml` 使用 `${baseKey}` 字符串拼接，存在 SQL 注入风险。
+5. **权限模型粗粒度**：只有菜单级权限，没有数据级权限、字段级脱敏、操作审计。
+6. **安全基线薄弱**：密码明文存储与比对、无 CSRF 防护、文件路径硬编码为 Windows 绝对路径。
+7. **工程化缺失**：原有测试是 JUnit 4 且无法编译；无 CI、无 API 文档、无监控、无 AI 评测集。
+8. **交互范式落后**：所有操作都要「找菜单 → 填表单 → 提交」，没有自然语言入口、没有主动提醒、没有跨模块上下文。
+
+---
+
+## 2. 对标：AI 时代 OA 的能力模型
+
+对标钉钉 AI 助理、飞书智能伙伴、企业微信智能机器人、Microsoft 365 Copilot、Notion AI：
+
+| 能力维度 | 传统 OA | AI 时代 OA | OASYS 目标 |
+|----------|---------|------------|------------|
+| 交互入口 | 菜单 + 表单 | 自然语言 + 嵌入式 Copilot + 主动推送 | 悬浮助理 + 页面内 Copilot + 每日简报 |
+| 执行方式 | 人工点击 | Agent 调用工具，写操作人工确认 | 工具注册表 + 两阶段确认 + 审计 |
+| 数据访问 | 页面查询 | 权限范围内的结构化查询 | 15 个领域工具，全部以当前用户身份执行 |
+| 知识获取 | 翻公告/文档 | RAG 企业知识库 + 引用溯源 | Phase 2 落地 |
+| 流程审批 | 固定审批流 | AI 预审、智能填单、风险提示、智能路由 | Phase 2 审批 Copilot |
+| 主动智能 | 无 | 每日简报、异常检测、到期提醒 | 已落地简报，Phase 2 扩展订阅与提醒 |
+| 集成开放 | 单系统 | 开放 API / IM / 日历 / 邮件 | Phase 3 |
+| 治理 | 账号权限 | 工具级权限 + 审计 + 可解释 + 人工兜底 | 已落地确认 + 审计表，Phase 2 完善 |
+
+**结论**：AI 时代 OA 的分水岭不是「有没有聊天框」，而是 **AI 能否在权限边界内安全地读写业务数据、能否把多步操作串成闭环、能否主动发现问题**。本次重构围绕这三点展开。
+
+---
+
+## 3. 目标架构
+
+```mermaid
+flowchart TB
+    subgraph Experience[体验层]
+        A1[Web 工作台]
+        A2[悬浮 AI 助理 / 页面内 Copilot]
+        A3[IM 机器人 / 移动端]
+        A4[每日简报 / 主动提醒]
+    end
+
+    subgraph Agent[Agent 运行时]
+        B1[会话与记忆]
+        B2[规划循环 Planner]
+        B3[工具注册表 Tool Registry]
+        B4[确认与审批 Guardrail]
+        B5[审计与评测]
+    end
+
+    subgraph Domain[领域能力层]
+        C1[任务]
+        C2[日程]
+        C3[考勤]
+        C4[流程审批]
+        C5[通知公告]
+        C6[通讯录]
+        C7[文件与知识]
+    end
+
+    subgraph Context[上下文与知识层]
+        D1[用户画像 / 组织图谱]
+        D2[权限模型]
+        D3[RAG 知识库]
+        D4[历史审批与行为]
+    end
+
+    subgraph Platform[平台底座]
+        E1[模型网关 多模型/降级/限流/成本]
+        E2[MySQL / 缓存 / 对象存储]
+        E3[可观测性 日志/指标/链路]
+        E4[安全合规 密钥/脱敏/审计]
+    end
+
+    Experience --> Agent
+    Agent --> Domain
+    Agent --> Context
+    Domain --> Platform
+    Context --> Platform
+```
+
+### 3.1 分层职责
+
+- **体验层**：聊天只是入口之一，最终形态是「工作台 + 嵌入式 Copilot + 主动推送 + IM 机器人」。
+- **Agent 运行时**：负责理解意图、规划步骤、调用工具、处理确认、维护记忆、记录审计。模型可替换，工具与业务解耦。
+- **领域能力层**：把原本散落在 Controller 里的业务规则沉淀为可复用的领域服务 / Tool API，供页面、API、Agent 共同调用。
+- **上下文与知识层**：用户画像、组织关系、权限、RAG 知识库，决定 Agent「知道什么、能做什么」。
+- **平台底座**：模型网关、存储、可观测、安全合规。
+
+### 3.2 关键设计原则
+
+1. **工具即契约**：每个工具声明名称、描述、JSON Schema、是否需要确认；Agent 只能通过工具访问业务数据。
+2. **最小权限**：工具始终以当前登录用户身份执行，不提供跨用户查询；审批只能处理分配给自己的待办。
+3. **写操作两阶段**：模型提出动作 → 系统生成待确认记录 → 用户确认 → 真正执行 → 结果回填对话。
+4. **可审计**：每次工具调用记录用户、会话、参数、结果摘要、耗时、成功与否。
+5. **可降级**：模型不可用时，简报等能力退回规则版；对话给出明确错误提示。
+6. **模型无关**：使用 OpenAI 兼容协议，后续可切换 GLM / DeepSeek / Qwen / 私有化模型。
+
+---
+
+## 4. 本次已落地：Phase 1 — AI Agent Core
+
+### 4.1 新增代码结构
+
+```
+src/main/java/cn/gson/oasys/ai/
+├── agent/AiAgentService.java          # 规划循环、SSE 事件、确认、简报、会话
+├── agent/AgentEventSink.java          # 事件输出抽象
+├── llm/LlmClient.java                 # 模型客户端接口
+├── llm/ZhipuLlmClient.java            # OpenAI 兼容流式客户端（GLM）
+├── llm/LlmResponse.java / LlmToolCall.java / LlmException.java
+├── tool/AiTool.java                   # 工具契约
+├── tool/AiToolRegistry.java           # 注册、OpenAI 工具定义、执行与审计
+├── tool/OaToolSupport.java            # 日期/状态/类型/Schema 公共能力
+├── tool/*Tool.java                    # 15 个领域工具
+├── service/BriefingService.java       # 今日工作上下文聚合
+├── entity/AiConversation.java / AiMessage.java / AiPendingAction.java / AiToolAudit.java
+├── dao/*Repository.java
+└── dto/AiChatRequest.java / AiConfirmRequest.java
+
+src/main/java/cn/gson/oasys/controller/ai/AIAssistantController.java  # 重写
+src/main/resources/db/ai-agent-schema.sql                             # 4 张新表
+src/main/resources/static/js/ai-assistant.js                          # 重写
+src/main/resources/static/css/ai-assistant.css                        # 增强
+```
+
+### 4.2 工具清单（15 个）
+
+| 工具 | 类型 | 说明 | 需确认 |
+|------|------|------|--------|
+| `get_my_profile` | 读 | 个人档案、部门、职位、直属上级、假期余额 | 否 |
+| `get_my_tasks` | 读 | 我负责/我发布的任务，支持状态筛选、逾期判断 | 否 |
+| `get_my_schedule` | 读 | 指定日期范围内的日程（含共享日程） | 否 |
+| `get_my_attendance` | 读 | 考勤记录与统计（正常/迟到/早退/请假/出差） | 否 |
+| `get_my_processes` | 读 | 我发起的流程申请及状态 | 否 |
+| `get_pending_approvals` | 读 | 待我审批的申请 | 否 |
+| `search_contacts` | 读 | 按姓名/部门/职位/电话搜索通讯录 | 否 |
+| `search_notices` | 读 | 查询发给我的通知公告，支持关键词 | 否 |
+| `get_today_briefing` | 读 | 汇总今日任务/审批/日程/通知/考勤 | 否 |
+| `search_knowledge` | 读 | 检索制度知识库与通知公告，回答带来源 | 否 |
+| `create_leave_request` | 写 | 发起请假申请（7 种假期，自动校验天数上限） | 是 |
+| `create_expense_request` | 写 | 发起费用报销 | 是 |
+| `create_task` | 写 | 创建并派发任务 | 是 |
+| `create_schedule` | 写 | 创建日程 | 是 |
+| `approve_process` | 写 | 批准/驳回待我审批的申请 | 是 |
+
+### 4.3 Agent 运行时
+
+- **流式对话**：`POST /ai/chat/stream` 返回 SSE，事件包括 `meta`、`status`、`tool_call`、`tool_result`、`confirmation`、`delta`、`message`、`error`、`done`。
+- **真实 token 流式**：`ZhipuLlmClient` 使用 `stream: true` 解析 SSE，模型输出的每个 token 实时推送到前端。
+- **多步工具循环**：最多 6 步；模型返回 `tool_calls` 时执行工具并把结果作为 `tool` 消息回填，再让模型继续推理。
+- **写操作确认**：需要确认的工具不会立即执行，而是写入 `ai_pending_action`，前端展示确认卡片；用户确认后 `POST /ai/confirm` 执行工具、回填结果、继续对话生成最终回复；取消则标记 `CANCELLED` 并让模型礼貌收尾。
+- **会话持久化**：`ai_conversation` / `ai_message` 保存完整上下文（含 `tool_calls` 与 `tool` 消息），支持刷新恢复、历史查询、删除。
+- **审计**：`ai_tool_audit` 记录每次工具调用的用户、会话、参数、结果摘要、耗时、成功与否。
+- **今日简报**：`GET /ai/briefing` 聚合任务、审批、日程、通知、考勤，调用模型生成可执行简报；模型不可用时自动降级为规则版。
+- **配置安全**：`zhipu.api.key=${ZHIPU_API_KEY:}`，不再在仓库中保存密钥；启动时通过 `spring.sql.init` 幂等创建 4 张 AI 表。
+
+### 4.4 接口清单
+
+| 方法 | 路径 | 说明 |
+|------|------|------|
+| POST | `/ai/chat` | 同步对话（兼容旧接口） |
+| POST | `/ai/chat/stream` | SSE 流式对话（前端使用） |
+| POST | `/ai/confirm` | 确认/取消待执行写操作 |
+| GET | `/ai/briefing` | 今日工作简报 |
+| GET | `/ai/conversations` | 我的会话列表 |
+| GET | `/ai/conversations/{id}/messages` | 会话消息 |
+| DELETE | `/ai/conversations/{id}` | 删除会话 |
+| POST | `/ai/clear` | 兼容旧清除接口 |
+| GET | `/ai/status` | AI 服务配置状态 |
+| GET | `/ai/tools` | 工具清单（透明化） |
+
+### 4.5 前端体验
+
+- 悬浮按钮打开「AI 办公助理」，欢迎页提供「今日简报 / 我的待办 / 待我审批 / 请假申请 / 本月考勤」快捷入口。
+- 对话中实时展示：思考状态、工具调用时间线（执行中 → 等待确认 → 成功/失败/已取消）、流式 Markdown 回复。
+- 写操作展示黄色确认卡片，包含人类可读的操作摘要与「确认执行 / 取消」按钮；执行后卡片变为结果状态。
+- 会话 ID 存入 `sessionStorage`，刷新页面自动恢复最近对话；支持「新对话」一键清空。
+- AI 未配置时顶部展示提示条，不阻塞规则版简报。
+
+### 4.6 验证结果
+
+- **单元测试**：新增 14 个测试（`AiToolRegistryTest`、`OaToolSupportTest`、`AiAgentServiceTest`），全部通过。
+  - 覆盖：工具注册与 OpenAI 定义、执行与审计、异常处理、日期解析、读工具循环、写工具暂停确认、确认执行、取消、越权拒绝、简报降级。
+- **真实环境端到端**（本机 MySQL + 智谱 GLM-4-Flash）：
+  1. 登录 `soli` 后打开 AI 助理，提问「我有哪些待办任务？」→ 模型调用 `get_my_tasks` → 返回 4 条任务并生成中文总结。
+  2. 点击「今日简报」→ 模型聚合任务/审批/日程/通知/考勤 → 生成带优先建议的简报。
+  3. 输入「帮我请明天上午的假，事由是个人事务」→ 模型调用 `create_leave_request` → 弹出确认卡片 → 点击「确认执行」→ 数据库新增流程 #26、请假记录、待办审批，状态为「未处理」，AI 回复审批人与状态。
+  4. 确认 `ai_pending_action` 状态变为 `EXECUTED`，`ai_tool_audit` 记录调用。
+- **说明**：验证过程中创建的测试流程 #26 及测试会话已在验证后清理，不污染业务数据。
+
+### 4.7 已知边界
+
+- 审批工具对请假、费用报销、出差会同步更新子表意见；加班、转正、离职目前只更新主流程状态与审批记录。
+- 尚未接入 RAG 知识库、IM 机器人、多模型网关、评测集。
+- 会话历史 UI 仅恢复最近一次会话，尚无侧边栏历史列表（接口已提供）。
+
+### 4.8 Phase 2 已落地（本次追加）
+
+- **AI 原生工作台 SPA**：React 19 + TypeScript + Vite 8，构建产物输出到 `src/main/resources/static/app/`；登录后默认进入 `/workspace`（旧版页面已在后续迭代全部下线，见 4.10）。
+- **设计系统**：参考 GitHub Primer / Linear / Vercel / Ant Design / Notion AI，落地 Light/Dark 双主题、CSS Tokens、组件库、响应式布局。
+- **页面**：工作台（AI 简报 + 统计 + 提醒 + 日程 + 快捷操作）、AI 助理（历史会话 + 流式 + 工具时间线 + 确认卡片）、任务、审批（AI 预审抽屉）、日程、考勤、通知、通讯录、更多应用、AI 审计。
+- **知识库 RAG-lite**：新增 `ai_knowledge_doc` 表 + 6 篇制度种子数据；`KnowledgeService` 对制度文档与用户通知做关键词/二元组检索；新增 `search_knowledge` 工具（第 15 个工具）；回答要求引用来源标题。
+- **审批 Copilot**：`ApprovalCopilotService` 汇总申请信息、申请人历史、风险信号与制度依据，调用模型输出结构化预审结果（摘要/风险等级/风险点/制度依据/建议/意见草稿）；模型不可用时规则降级。
+- **主动提醒**：`ReminderService` 基于工作上下文生成逾期任务、待审批、未读通知、今日日程、未签到提醒；顶栏铃铛与工作台「需要关注」展示。
+- **工作台 API**：`/api/workspace/*` 复用 15 个领域工具，保证 UI 与 AI 数据一致；新增 `WorkspacePageController` 做 SPA fallback；未登录 API 返回 401 JSON。
+- **验证**：后端 21 个单元测试全部通过；真实环境验证工作台、AI 助理（含制度问答与请假确认/取消）、审批 AI 预审、任务、日程、考勤、通知、通讯录、更多应用、AI 审计、命令面板、暗色模式、移动端布局。
+- **产品/UX 方案**：见 [docs/ai-oa-ux-refactor.md](ai-oa-ux-refactor.md)。
+
+### 4.9 Phase 2.5 / Phase 3 首批已落地（本次追加）
+
+- **AI 数据洞察**：新增 `InsightsService` 与「数据洞察」页面（`/workspace/insights`），对流程、报销、任务、考勤、部门人数做确定性 SQL 聚合，支持自然语言问数（如「本月各部门报销金额排行」）并生成图表与 AI 结论；新增第 16 个工具 `query_insights`，AI 助理回答统计/排行/趋势类问题时会调用真实数据。
+- **智能填单**：新增 `SmartFormService` 与审批页「智能填单」弹窗，粘贴一段话/发票/邮件内容即可自动提取报销、请假、任务、日程字段；支持 LLM 结构化提取与规则降级，确认后提交。
+- **模型网关与用量统计**：新增 `LlmGateway`（`@Primary`），支持多模型顺序路由与失败自动降级（`ai.llm.models`、`ai.llm.fallback-enabled`），记录每次调用的模型、Token、耗时、成功状态到 `ai_llm_usage`；「AI 审计」页新增调用次数、成功率、Token 总量、平均耗时与按模型用量。
+- **会话历史增强**：对话搜索、重命名、置顶（`ai_conversation_pin` 表），置顶会话优先展示。
+- **主动提醒增强**：审批等待超过 24 小时提醒；新增订阅提醒（`ai_subscription` 表），支持按审批类型、任务关键词、通知关键词订阅，命中时出现在工作台「需要关注」与顶栏提醒。
+- **验证**：后端 35 个单元测试全部通过（新增 `InsightsServiceTest` 4、`SmartFormServiceTest` 6、`LlmGatewayTest` 4）；真实环境验证数据洞察问数、智能填单、AI 用量、会话搜索/重命名/置顶、订阅提醒。
+
+### 4.10 全模块迁移与旧版页面下线（本次追加）
+
+- **旧版页面全部删除**：删除 `src/main/resources/templates/` 下全部 153 个 FreeMarker 模板，删除 27 个旧页面控制器（`IndexController`、`TaskController`、`MailController`、`FileController`、`NoteController`、`ChatManageController`、`PlanController`、`ProcedureController`、`UserController`、`DeptController`、`RoleController`、`MenuSysController`、`StatusSysController`、`TypeSysController`、`AddrController`、`AttendceController`、`InformController`、`InformManageController`、`ReplyController`、`DaymanageController`、`FileAjaxController`、`PossionController`、`UserLogController`、`UserpanelController`、`ValidatorController`、`LoginController` 等），`spring.freemarker.enabled=false`。
+- **新登录页**：`static/app/login.html` 全新设计（品牌渐变面板 + 登录卡片 + 验证码 + 错误提示 + 演示账号），`LoginsController` 重写：`GET /logins` → 登录页（已登录 → `/workspace`），`POST /logins` 成功 → `/workspace`、失败 → 登录页带错误提示，`/loginout` 失效会话后回登录页，保留 `/captcha`。
+- **全模块新 SPA 页面**：新增 `Mail`、`Files`、`Notes`、`Discuss`、`Plans`、`Flows`、`Profile`、`Admin` 页面；`Contacts` 增加「地址簿」tab；`Apps` 全部指向新 SPA 路由；`Layout` 新增「应用」分组（邮件/文件/便签/讨论/计划/流程管理）与「更多」分组（数据洞察/个人中心/系统管理/更多应用/AI 审计）。
+- **全模块 JSON API**：新增 `ModulesController`（`/api/workspace/mail*`、`/files*`、`/notes*`、`/discuss*`、`/plans*`、`/flows*`，含文件上传/下载）与 `AdminController`（`/api/workspace/profile*`、`/admin/*`、`/address*`；管理后台权限 `role_id <= 4`）。
+- **旧路由兼容重定向**：新增 `LegacyRedirectController`，`/`、`/index`、`/task`、`/mail`、`/filemanage`、`/noteview`、`/chatmanage`、`/planview`、`/flowmanage`、`/usermanage`、`/addrmanage`、`/userpanel` 等旧路由 302 到对应新 SPA 路由。
+- **验证**：后端 35 个单元测试全部通过；浏览器验证新登录页登录、`/workspace/mail`（收件箱 3 封/2 未读）、`/files`（上传/下载/新建文件夹/删除）、`/notes`、`/discuss`（23 话题）、`/plans`（9 条）、`/flows`（22 条 + KPI）、`/profile`、`/admin`（29 用户）、`/contacts` 地址簿均加载真实数据；API 创建/更新/删除与文件上传下载均验证通过，测试数据已清理。
+
+---
+
+## 5. 后续路线图
+
+### Phase 2：从「能查能办」到「懂业务」（建议 2–4 周）
+
+1. **企业知识库 RAG** ✅ 已落地
+   - 索引通知公告、制度文档、流程说明、历史审批意见。
+   - 按用户权限过滤检索结果，回答带引用来源。
+   - 工具：`search_knowledge`。
+2. **审批 Copilot** ✅ 已落地
+   - 审批前自动汇总申请人历史、同类申请金额分布、制度合规检查、风险提示。
+   - 支持「一键批准/驳回 + 意见草稿」，仍走确认流程。
+3. **主动智能** ✅ 部分落地
+   - 每日定时简报推送（站内信 / 邮件 / IM）— 待接入外部通道。
+   - 任务到期提醒、审批超时提醒、考勤异常提醒 ✅。
+   - 基于订阅的「关注事项」：如「有新的报销申请时提醒我」✅。
+4. **模型网关** ✅ 基础版已落地
+   - 多模型路由（GLM / DeepSeek / Qwen / 私有化）、失败降级、限流、token 成本统计 ✅（多模型路由 + 降级 + token 统计）。
+   - 提示词版本管理与 A/B 评测 — 待做。
+5. **权限与审计增强** ⏳ 部分落地
+   - 工具级权限表（角色 → 可用工具）— 待做。
+   - 审计看板：谁在什么时候让 AI 做了什么 ✅（AI 审计页 + 用量统计）。
+   - 敏感字段脱敏（身份证、银行卡、薪资）— 待做。
+6. **会话历史 UI** ✅ 已落地
+   - 侧边栏历史会话、重命名、搜索、置顶。
+
+### Phase 3：从「单点助手」到「工作流自动化」（建议 4–8 周）
+
+1. **自然语言工作流**：用一句话生成审批流/自动化规则（如「报销超过 5000 元自动加财务经理审批」），低代码编排。
+2. **智能填单** ✅ 已落地：粘贴文本/发票/邮件内容，自动提取字段填充报销、请假、任务、日程表单。
+3. **邮件与会议助手**：邮件摘要、待办提取、会议纪要生成与任务派发。
+4. **IM 集成**：钉钉 / 飞书 / 企业微信机器人，把 Agent 带到员工日常沟通场景。
+5. **数据洞察** ✅ 已落地：自然语言问数（「本月各部门报销排行」），自动生成图表与结论。
+6. **移动端 / 小程序**：随时随地的审批与简报。
+
+### Phase 4：平台化与现代化（建议 8–12 周）
+
+1. **API-first**：把领域能力沉淀为 REST/OpenAPI，前端、Agent、第三方系统共用。
+2. **模块化拆分**：按领域拆分模块（身份、流程、任务、日程、通知、知识），为微服务化做准备。
+3. **前端现代化**：SPA（Vue/React）或渐进式增强，组件化、实时通知（WebSocket/SSE）。
+4. **安全合规**：密码哈希（BCrypt）、CSRF、SQL 注入修复、密钥管理（KMS/Vault）、操作审计、数据脱敏。
+5. **可观测性**：结构化日志、指标、链路追踪、AI 调用监控与告警。
+6. **AI 评测体系**：工具调用准确率、任务完成率、幻觉率、用户满意度、成本/延迟基线。
+
+---
+
+## 6. 治理与风险
+
+| 风险 | 应对 |
+|------|------|
+| 模型越权操作 | 工具以当前用户身份执行；审批校验待办归属；写操作强制确认 |
+| 提示词注入 | 工具参数白名单校验；不执行任意 SQL；RAG 结果标注来源；输出转义 |
+| 数据隐私 | 最小化发送给模型的数据；敏感字段脱敏；支持私有化模型 |
+| 模型不可用/超时 | 规则版简报降级；明确错误提示；后续接入多模型网关 |
+| 成本失控 | 限制历史长度与工具返回大小；模型路由；token 预算与监控 |
+| 密钥泄露 | **立即轮换已进入 Git 历史的智谱 Key**；使用环境变量/密钥管理；禁止硬编码 |
+| 误操作 | 确认卡片展示人类可读摘要；审计可追溯；关键操作可撤销（后续） |
+
+---
+
+## 7. 验收标准
+
+- **功能**：15 个工具在真实数据上可用；读工具准确率 ≥ 95%；写工具 100% 经过确认；审批越权 0 例。
+- **体验**：首 token 延迟 < 2s；工具调用过程可见；确认卡片信息完整；刷新可恢复会话。
+- **安全**：仓库无密钥；工具审计 100% 覆盖；敏感字段不进入模型上下文。
+- **工程**：核心 Agent 逻辑单测覆盖；CI 可运行；新增工具无需改 Controller。
+- **业务价值**：员工通过自然语言完成「查待办 → 发起申请 → 跟进审批」闭环；管理者每日收到可执行简报。
+
+---
+
+## 8. 快速开始
+
+```bash
+# 1. 设置智谱 API Key（不要写入仓库）
+export ZHIPU_API_KEY=your_new_key
+
+# 2. 启动（首次启动会自动创建 ai_* 表）
+mvn spring-boot:run
+
+# 3. 访问
+# http://localhost:8088/logins
+# 登录后点击右下角悬浮按钮使用 AI 办公助理
+```
+
+> 原有 `application.properties` 中的智谱 Key 已移除；请到智谱开放平台轮换旧 Key 后再配置新的环境变量。

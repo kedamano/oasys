@@ -1,212 +1,309 @@
-# OASYS - 智能OA办公自动化系统
+<div align="center">
 
-<p align="center">
-  <img src="https://img.shields.io/badge/Spring%20Boot-1.5.6-brightgreen" alt="Spring Boot">
-  <img src="https://img.shields.io/badge/Java-1.8-orange" alt="Java">
-  <img src="https://img.shields.io/badge/MySQL-8.0-blue" alt="MySQL">
-  <img src="https://img.shields.io/badge/AI-智谱AI-purple" alt="智谱AI">
-</p>
+# OASYS
 
-<p align="center">
-  <b>集成智谱AI的智能办公自动化系统，让办公更高效、更智能</b>
-</p>
+**AI 原生 OA 办公自动化系统 · AI-Native Workspace**
 
----
+用一句话查数据、办审批、写申请。AI 助理连接任务、审批、日程、考勤、邮件与知识库，让日常办公更高效。
 
-## 🌟 项目亮点
+[![Java](https://img.shields.io/badge/Java-17-orange?logo=openjdk&logoColor=white)](https://openjdk.org/)
+[![Spring Boot](https://img.shields.io/badge/Spring%20Boot-2.7.18-6DB33F?logo=springboot&logoColor=white)](https://spring.io/projects/spring-boot)
+[![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)](https://react.dev/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+[![Vite](https://img.shields.io/badge/Vite-8-646CFF?logo=vite&logoColor=white)](https://vite.dev/)
+[![MySQL](https://img.shields.io/badge/MySQL-8.0-4479A1?logo=mysql&logoColor=white)](https://www.mysql.com/)
+[![AI](https://img.shields.io/badge/AI-智谱%20GLM-7C3AED)](https://open.bigmodel.cn/)
+[![License](https://img.shields.io/badge/License-MIT-green)](LICENSE)
 
-- **🤖 AI智能助手** - 集成智谱AI大模型，提供智能问答、办公辅助功能
-- **📊 全面办公管理** - 覆盖考勤、流程、任务、邮件等核心办公场景
-- **🔧 灵活流程引擎** - 支持费用报销、出差、请假、加班等多种审批流程
-- **📱 响应式设计** - 基于Bootstrap的现代化UI界面
-- **🔒 安全可靠** - 完善的权限管理和用户认证体系
+[快速开始](#-快速开始) · [功能特性](#-功能特性) · [AI 能力](#-ai-能力) · [系统架构](#-系统架构) · [文档](#-文档) · [路线图](#-路线图)
 
----
+</div>
+
+![OASYS 工作台](docs/screenshots/dashboard.png)
+
+## 📖 目录
+
+- [项目简介](#-项目简介)
+- [界面预览](#-界面预览)
+- [功能特性](#-功能特性)
+- [AI 能力](#-ai-能力)
+- [系统架构](#-系统架构)
+- [技术栈](#-技术栈)
+- [快速开始](#-快速开始)
+- [配置说明](#-配置说明)
+- [项目结构](#-项目结构)
+- [测试](#-测试)
+- [文档](#-文档)
+- [路线图](#-路线图)
+- [参与贡献](#-参与贡献)
+- [开源协议](#-开源协议)
+
+## 🌟 项目简介
+
+OASYS 是一个面向 AI 时代的开源 OA 办公自动化系统。它不只是把传统 OA 搬到浏览器里，而是把 **AI Agent** 作为系统的一等公民：
+
+- **AI 能查**：用自然语言查询任务、日程、考勤、流程、审批、通讯录、通知与制度知识库，数据全部来自真实 OA 数据库，不编造。
+- **AI 能办**：发起请假、费用报销、创建任务与日程、审批流程；所有写操作先展示确认卡片，用户确认后才真正执行。
+- **AI 能懂业务**：审批 Copilot 自动做风险预审与制度依据匹配；数据洞察支持自然语言问数并生成图表；智能填单从一段话/发票/邮件中自动提取表单字段。
+- **全模块新 UI**：工作台、AI 助理、任务、审批、日程、考勤、通知、通讯录、邮件、文件、便签、讨论、计划、流程管理、个人中心、系统管理全部重构为统一的 AI 原生 SPA；旧版 FreeMarker 页面与旧控制器已全部下线，旧路由 302 重定向到新页面。
+- **全程可审计**：每次工具调用记录用户、参数、结果、耗时；模型网关记录每次调用的模型、Token 用量、耗时与成功率。
+
+> 产品与 UI 重构方案见 [docs/ai-oa-ux-refactor.md](docs/ai-oa-ux-refactor.md)，架构与路线图见 [docs/ai-oa-refactor-blueprint.md](docs/ai-oa-refactor-blueprint.md)。
+
+## 🖼️ 界面预览
+
+| 工作台 · AI 今日简报 | AI 助理 · 流式对话与工具时间线 |
+| --- | --- |
+| ![工作台](docs/screenshots/dashboard.png) | ![AI 助理](docs/screenshots/assistant.png) |
+| **审批 · AI 预审与一键处理** | **数据洞察 · 自然语言问数** |
+| ![审批](docs/screenshots/approvals.png) | ![数据洞察](docs/screenshots/insights.png) |
+| **智能填单 · 一段话自动填表** | **AI 审计 · 工具调用与模型用量** |
+| ![智能填单](docs/screenshots/smart-form.png) | ![AI 审计](docs/screenshots/audit.png) |
+| **邮件 · 收件箱/已发送/草稿/星标** | **文件 · 个人云盘上传下载** |
+| ![邮件](docs/screenshots/mail.png) | ![文件](docs/screenshots/files.png) |
+| **系统管理 · 用户/部门/职位/角色** | **全新登录页** |
+| ![系统管理](docs/screenshots/admin.png) | ![登录页](docs/screenshots/login.png) |
+
+## ✨ 功能特性
+
+### 🤖 AI Agent Core
+
+- **16 个领域工具**：11 个只读工具 + 5 个写工具（写操作需确认），覆盖个人档案、任务、日程、考勤、流程、待审批、通讯录、通知、简报、知识库、数据洞察。
+- **Agent 运行时**：规划循环 + 工具调用 + SSE 流式回复 + 工具时间线 + 写操作确认卡片（提议 → 确认 → 执行 → 回填）。
+- **制度知识库 RAG-lite**：`ai_knowledge_doc` 表 + 6 篇制度种子数据，支持关键词/二元组检索与来源引用。
+- **审批 Copilot**：汇总申请信息、申请人历史、风险信号与制度依据，输出结构化预审结果（摘要/风险等级/风险点/制度依据/建议/意见草稿），模型不可用时规则降级。
+- **数据洞察**：对流程、报销、任务、考勤、部门人数做确定性 SQL 聚合，支持自然语言问数并生成图表与 AI 结论。
+- **智能填单**：粘贴一段话/发票/邮件内容，自动提取报销、请假、任务、日程字段，支持 LLM 结构化提取与规则降级。
+- **模型网关**：多模型顺序路由与失败自动降级（`ai.llm.models`、`ai.llm.fallback-enabled`），记录模型、Token、耗时、成功率到 `ai_llm_usage`。
+- **主动提醒**：逾期任务、待审批、未读通知、今日日程、未签到、审批超时（>24h）提醒；支持按审批类型、任务关键词、通知关键词订阅提醒。
+- **会话历史增强**：对话搜索、重命名、置顶；会话与消息持久化可恢复。
+- **全程审计**：`ai_tool_audit` 记录每次工具调用，AI 审计页展示调用记录与模型用量。
+
+### 🖥️ AI 原生工作台
+
+- **统一设计系统**：参考 GitHub Primer / Linear / Vercel / Ant Design，Light / Dark 双主题、CSS Tokens、响应式布局。
+- **全局 ⌘K 命令面板**：搜索页面或直接输入问题问 AI。
+- **工作台**：AI 今日简报、待办/审批/通知/日程统计、需要关注提醒、今日日程、快捷操作。
+- **全模块页面**：任务、审批（AI 预审 + 智能填单）、日程、考勤、通知、通讯录（同事通讯录 + 地址簿）、邮件、文件、便签、讨论、计划、流程管理、数据洞察、个人中心、系统管理、AI 审计。
+- **全新登录页**：`/app/login.html`，品牌渐变面板 + 登录卡片 + 验证码 + 错误提示。
+
+### 🏢 企业级 OA 能力
+
+| 模块 | 能力 |
+| --- | --- |
+| **任务** | 我的待办 / 我发布的，状态与进度管理 |
+| **审批 / 流程** | 待我审批 / 我发起的，费用报销、出差、请假、加班、离职等流程，AI 预审与智能填单 |
+| **日程 / 考勤** | 日程安排与日历视图；月度考勤统计与明细 |
+| **通知 / 通讯录** | 通知公告、未读提醒；同事通讯录与个人地址簿 |
+| **邮件** | 收件箱、已发送、草稿箱、星标、回收站，写邮件、星标、删除 |
+| **文件** | 个人云盘：文件夹、上传、下载、删除 |
+| **便签 / 讨论 / 计划** | 分类便签与重要标记；话题与回复；周/月计划与状态 |
+| **个人中心 / 系统管理** | 资料、密码、登录记录；用户、部门、职位、角色、菜单、状态、类型、登录日志 |
+
+## 🧠 AI 能力
+
+### 工具清单（16 个）
+
+| 只读工具 | 写工具（需确认） |
+| --- | --- |
+| `get_my_profile` 个人档案 | `create_leave_request` 发起请假 |
+| `get_my_tasks` 我的任务 | `create_expense_request` 发起报销 |
+| `get_my_schedule` 我的日程 | `create_task` 创建任务 |
+| `get_my_attendance` 我的考勤 | `create_schedule` 创建日程 |
+| `get_my_processes` 我的申请 | `approve_process` 审批流程 |
+| `get_pending_approvals` 待我审批 | |
+| `search_contacts` 通讯录 | |
+| `search_notices` 通知公告 | |
+| `get_today_briefing` 今日简报 | |
+| `search_knowledge` 制度知识库 | |
+| `query_insights` 数据洞察分析 | |
+
+### 使用示例
+
+登录后进入 `/workspace`，点击「AI 助理」或右下角悬浮按钮，直接输入自然语言：
+
+- 「我有哪些待办任务？」
+- 「待我审批的有哪些？」
+- 「帮我请明天上午的假，事由是个人事务」
+- 「查一下我本月的考勤情况」
+- 「报销超过 5000 元需要谁审批？」
+- 「本月各部门报销金额排行」
+- 「生成今日工作简报」
+
+涉及写操作时，在确认卡片上点击「确认执行」或「取消」。
+
+## 🏗️ 系统架构
+
+```mermaid
+flowchart TB
+    subgraph Client["前端 · React 19 + TypeScript + Vite"]
+        SPA["AI 原生工作台 SPA<br/>/workspace/*"]
+        LOGIN["全新登录页<br/>/app/login.html"]
+    end
+
+    subgraph API["后端 · Spring Boot 2.7"]
+        WC["WorkspaceController<br/>工作台 / AI / 任务 / 审批 / 日程 / 考勤 / 通知 / 通讯录"]
+        MC["ModulesController<br/>邮件 / 文件 / 便签 / 讨论 / 计划 / 流程"]
+        AC["AdminController<br/>个人中心 / 系统管理 / 地址簿"]
+        LC["LoginsController<br/>登录 / 验证码 / 登出"]
+        LR["LegacyRedirectController<br/>旧路由 302 到新 SPA"]
+    end
+
+    subgraph AI["AI Agent Core"]
+        AGENT["Agent 运行时<br/>规划循环 · SSE 流式 · 写操作确认"]
+        TOOLS["AiToolRegistry<br/>16 个领域工具"]
+        GW["LlmGateway<br/>多模型路由 · 降级 · 用量统计"]
+        RAG["KnowledgeService<br/>制度知识库检索"]
+        COPILOT["ApprovalCopilotService<br/>审批预审"]
+        INSIGHT["InsightsService<br/>数据洞察"]
+        FORM["SmartFormService<br/>智能填单"]
+        REMIND["ReminderService<br/>主动提醒 / 订阅"]
+    end
+
+    subgraph Data["数据层"]
+        MYSQL[("MySQL 8.0<br/>OA 业务表 + ai_* 表")]
+        FILES[("本地文件存储<br/>./uploads")]
+        LLM["智谱 GLM / OpenAI 兼容模型"]
+    end
+
+    SPA --> WC & MC & AC
+    LOGIN --> LC
+    WC --> AGENT & TOOLS & RAG & COPILOT & INSIGHT & FORM & REMIND
+    AGENT --> GW --> LLM
+    AGENT --> TOOLS --> MYSQL
+    RAG --> MYSQL
+    COPILOT --> GW
+    INSIGHT --> MYSQL
+    FORM --> GW
+    MC --> MYSQL & FILES
+    AC --> MYSQL
+```
+
+**分层职责**
+
+- **前端**：单一 SPA 入口 `static/app/`，`BrowserRouter basename="/workspace"`，Spring Boot 对 `/workspace/**` 做 SPA fallback。
+- **接口层**：`/api/workspace/*` 复用领域工具与 JdbcTemplate 查询，保证 UI 与 AI 数据一致；未登录 API 返回 401 JSON。
+- **AI 层**：Agent 运行时、工具注册表、模型网关、知识库、审批 Copilot、数据洞察、智能填单、主动提醒。
+- **数据层**：MySQL 8.0 存业务数据与 `ai_*` 表（启动时自动建表，幂等）；文件存本地 `./uploads`。
+
+## 🛠️ 技术栈
+
+### 后端
+
+| 技术 | 版本 | 说明 |
+| --- | --- | --- |
+| Spring Boot | 2.7.18 | 核心框架 |
+| Java | 17 | 运行时 |
+| Spring Data JPA | 2.7.18 | 数据持久层 |
+| MyBatis | 2.3.2 | SQL 映射框架 |
+| MySQL | 8.0 | 数据库 |
+| Maven | 3.x | 项目构建 |
+| 智谱 GLM（OpenAI 兼容流式接口） | glm-4-flash | AI Agent 模型 |
+
+### 前端
+
+| 技术 | 版本 | 说明 |
+| --- | --- | --- |
+| React | 19 | 工作台 SPA |
+| TypeScript | 5 | 类型安全 |
+| Vite | 8 | 构建工具 |
+| lucide-react | - | 图标库 |
+| marked + DOMPurify | - | Markdown 渲染与净化 |
+
+> 旧版 FreeMarker 模板（153 个 `.ftl`）、旧页面控制器与旧前端页面已全部删除，`spring.freemarker.enabled=false`；`static/app/` 为唯一前端入口（`index.html` 工作台 SPA + `login.html` 登录页）。
 
 ## 🚀 快速开始
 
 ### 环境要求
 
 | 组件 | 版本要求 |
-|------|---------|
-| JDK | 1.8+ |
+| --- | --- |
+| JDK | 17+ |
 | MySQL | 8.0+ |
 | Maven | 3.5+ |
+| Node.js | 20+（仅重新构建前端时需要） |
 
-### 安装部署
+### 1. 克隆项目
 
-1. **克隆项目**
-   ```bash
-   git clone https://github.com/your-repo/oasys.git
-   cd oasys
-   ```
-
-2. **导入数据库**
-   ```bash
-   mysql -u root -p < oasys.sql
-   ```
-
-3. **配置数据库**
-   
-   编辑 `src/main/resources/application.properties`：
-   ```properties
-   spring.datasource.url=jdbc:mysql://localhost:3306/oasys?autoReconnect=true&useSSL=false&characterEncoding=utf-8
-   spring.datasource.username=root
-   spring.datasource.password=your_password
-   ```
-
-4. **配置AI助手（可选）**
-   
-   在 `application.properties` 中添加智谱AI密钥：
-   ```properties
-   zhipu.api.key=your_zhipu_api_key
-   ```
-   
-   > 💡 **获取API密钥**：访问 [智谱AI开放平台](https://open.bigmodel.cn/) 注册并获取API Key
-
-5. **配置文件路径**
-   
-   修改文件存储路径（根据实际环境调整）：
-   ```properties
-   # Windows
-   file.root.path=D:/oasys/resources/static/file
-   img.rootpath=D:/oasys/resources/static/images
-   attachment.roopath=D:/oasys/resources/static/attachment
-   ```
-
-6. **运行项目**
-   ```bash
-   mvn spring-boot:run
-   ```
-   或运行 `OasysApplication.java` 中的 `main` 方法
-
-7. **访问系统**
-   
-   浏览器访问：`http://localhost:8088/logins`
-   
-   默认账号：
-   - 账号：`soli` / 密码：`123456`
-   - 账号：`test` / 密码：`test`
-
----
-
-## 🤖 AI助手功能
-
-### 功能介绍
-
-OASYS集成了**智谱AI**大模型，提供智能办公助手功能：
-
-- **💬 智能问答** - 解答OA系统使用问题，快速上手
-- **📋 流程指导** - 协助发起请假、报销、出差等申请流程
-- **📅 日程建议** - 提供日程管理和任务安排建议
-- **🔍 功能导航** - 快速找到所需的系统功能
-- **✍️ 办公辅助** - 协助撰写邮件、公告等内容
-
-### 使用方法
-
-1. 登录系统后，在右下角可以看到**悬浮AI助手按钮**
-2. 点击按钮打开聊天窗口
-3. 输入您的问题，例如：
-   - "如何发起请假申请？"
-   - "怎么查看我的考勤记录？"
-   - "系统有哪些功能模块？"
-4. AI助手会立即为您提供详细解答
-
-### 快捷功能
-
-AI助手提供常用功能的快捷入口：
-- 📝 请假申请
-- 📊 考勤查询
-- 📧 发送邮件
-- 📚 功能介绍
-
----
-
-## 📋 系统功能模块
-
-### 核心模块
-
-| 模块 | 功能描述 |
-|------|---------|
-| **👤 用户管理** | 个人信息管理、密码修改、登录日志查看 |
-| **📅 考勤管理** | 签到签退、考勤统计、请假申请、加班申请 |
-| **📋 流程管理** | 费用报销、出差申请、转正申请、离职申请 |
-| **📊 任务管理** | 任务分配、任务跟踪、任务统计、进度监控 |
-| **📧 邮件管理** | 邮件收发、邮件模板、邮件分类管理 |
-| **🗓️ 日程管理** | 日程安排、日程提醒、日历视图 |
-| **📞 通讯录** | 内部通讯录、外部通讯录、联系人分组 |
-| **📁 文件管理** | 文件上传下载、文件共享、版本管理 |
-| **💬 讨论区** | 内部交流、话题讨论、投票功能 |
-| **📢 公告通知** | 系统公告、个人通知、消息提醒 |
-
-### 系统管理
-
-- **角色权限管理** - 灵活的角色配置和权限分配
-- **菜单管理** - 动态菜单配置
-- **系统监控** - 用户日志、操作记录
-
----
-
-## 🛠️ 技术架构
-
-### 后端技术栈
-
-| 技术 | 版本 | 说明 |
-|------|------|------|
-| Spring Boot | 1.5.6.RELEASE | 核心框架 |
-| Spring Data JPA | 1.5.6.RELEASE | 数据持久层 |
-| MyBatis | 1.3.0 | SQL映射框架 |
-| MySQL | 8.0.26 | 数据库 |
-| Maven | 3.x | 项目构建 |
-| 智谱AI SDK | 2.0.2 | AI能力集成 |
-
-### 前端技术栈
-
-| 技术 | 版本 | 说明 |
-|------|------|------|
-| FreeMarker | - | 模板引擎 |
-| Bootstrap | 3.3.7 | UI框架 |
-| jQuery | 1.11.3 | JavaScript库 |
-| KindEditor | 4.1.10 | 富文本编辑器 |
-| My97 DatePicker | 4.8 | 日期选择器 |
-
----
-
-## 📁 项目结构
-
-```
-oasys/
-├── src/main/java/cn/gson/oasys/
-│   ├── controller/          # 控制器层
-│   │   ├── ai/             # AI助手控制器
-│   │   ├── user/           # 用户管理
-│   │   ├── attendce/       # 考勤管理
-│   │   ├── process/        # 流程管理
-│   │   ├── task/           # 任务管理
-│   │   ├── mail/           # 邮件管理
-│   │   └── ...
-│   ├── model/              # 数据模型
-│   │   ├── entity/         # 实体类
-│   │   └── dao/            # 数据访问层
-│   ├── services/           # 业务逻辑层
-│   │   └── ai/             # AI服务
-│   └── common/             # 公共组件
-├── src/main/resources/
-│   ├── templates/          # 页面模板
-│   ├── static/             # 静态资源
-│   │   ├── css/            # 样式文件
-│   │   ├── js/             # 脚本文件
-│   │   └── images/         # 图片资源
-│   └── application.properties  # 配置文件
-├── oasys.sql               # 数据库脚本
-└── pom.xml                 # Maven配置
+```bash
+git clone https://github.com/kedamano/oasys.git
+cd oasys
 ```
 
----
+### 2. 导入数据库
 
-## 🔧 配置说明
+```bash
+mysql -u root -p < oasys.sql
+```
 
-### 数据库配置
+### 3. 配置数据库
+
+编辑 `src/main/resources/application.properties`：
+
+```properties
+spring.datasource.url=jdbc:mysql://localhost:3306/oasys?autoReconnect=true&useSSL=false&characterEncoding=utf-8
+spring.datasource.username=root
+spring.datasource.password=your_password
+```
+
+### 4. 配置 AI（可选）
+
+API Key 通过环境变量提供，**不要写入仓库**：
+
+```bash
+# Windows PowerShell
+$env:ZHIPU_API_KEY="your_api_key_here"
+
+# macOS / Linux
+export ZHIPU_API_KEY="your_api_key_here"
+```
+
+```properties
+zhipu.api.key=${ZHIPU_API_KEY:}
+zhipu.api.url=https://open.bigmodel.cn/api/paas/v4/chat/completions
+zhipu.model=glm-4-flash
+```
+
+> 未配置 `ZHIPU_API_KEY` 时，AI 对话会提示未配置，今日简报自动降级为规则版；其余功能不受影响。
+
+### 5. 构建前端（可选）
+
+仓库已包含构建产物 `src/main/resources/static/app/`，仅在修改前端源码后需要重新构建：
+
+```bash
+cd frontend
+npm install
+npm run typecheck
+npm run build   # 输出到 src/main/resources/static/app
+```
+
+### 6. 启动项目
+
+```bash
+mvn spring-boot:run
+```
+
+或运行 `OasysApplication.java` 中的 `main` 方法，或打包后运行：
+
+```bash
+mvn -Dmaven.test.skip=true package
+java -jar target/oasys.jar
+```
+
+### 7. 访问系统
+
+浏览器访问：`http://localhost:8088/logins`，进入全新登录页 `/app/login.html`，登录后自动进入 AI 原生工作台 `/workspace`。
+
+默认账号：
+
+- 账号：`soli` / 密码：`123456`
+- 账号：`test` / 密码：`test`
+
+> 旧版路由（`/index`、`/task`、`/mail`、`/filemanage`、`/noteview`、`/chatmanage`、`/planview`、`/flowmanage`、`/usermanage`、`/addrmanage`、`/userpanel` 等）统一 302 重定向到对应的新 SPA 页面。
+
+## ⚙️ 配置说明
+
+### 数据库
 
 ```properties
 spring.datasource.driver-class-name=com.mysql.cj.jdbc.Driver
@@ -215,11 +312,11 @@ spring.datasource.username=root
 spring.datasource.password=your_password
 ```
 
-### AI助手配置
+### AI 助理与模型网关
 
 ```properties
-# 智谱AI API密钥（必填）
-zhipu.api.key=your_api_key_here
+# 智谱AI API密钥（从环境变量读取）
+zhipu.api.key=${ZHIPU_API_KEY:}
 
 # 智谱AI API地址（可选，默认即可）
 zhipu.api.url=https://open.bigmodel.cn/api/paas/v4/chat/completions
@@ -229,54 +326,102 @@ zhipu.api.url=https://open.bigmodel.cn/api/paas/v4/chat/completions
 # glm-4: 标准模型
 # glm-4-plus: 增强模型
 zhipu.model=glm-4-flash
+
+# 模型网关：多模型顺序路由与失败自动降级
+ai.llm.models=glm-4-flash,glm-4-plus
+ai.llm.fallback-enabled=true
+
+# AI Agent 表结构自动初始化（幂等）
+spring.sql.init.mode=always
+spring.sql.init.schema-locations=classpath:db/ai-agent-schema.sql
 ```
 
-### 文件存储配置
+> 首次启动会自动创建 `ai_conversation`、`ai_message`、`ai_pending_action`、`ai_tool_audit`、`ai_knowledge_doc`、`ai_conversation_pin`、`ai_subscription`、`ai_llm_usage` 等表。
+
+### 文件存储
 
 ```properties
-# Windows环境
-file.root.path=D:/oasys/resources/static/file
-img.rootpath=D:/oasys/resources/static/images
-attachment.roopath=D:/oasys/resources/static/attachment
-
-# Linux/Mac环境
-# file.root.path=/opt/oasys/file
-# img.rootpath=/opt/oasys/images
-# attachment.roopath=/opt/oasys/attachment
+# 上传文件根目录（相对路径会解析为绝对路径）
+app.file.root=./uploads
 ```
 
----
+## 📁 项目结构
 
-## 📝 使用指南
+```text
+oasys/
+├── src/main/java/cn/gson/oasys/
+│   ├── ai/                 # AI Agent 核心
+│   │   ├── agent/          # 规划循环、SSE、确认、简报
+│   │   ├── llm/            # OpenAI 兼容流式模型客户端、LlmGateway
+│   │   ├── tool/           # 工具契约、注册表、16 个领域工具
+│   │   ├── service/        # 知识库、审批 Copilot、数据洞察、智能填单、提醒
+│   │   ├── entity/ dao/    # 会话、消息、待确认操作、审计、订阅、用量
+│   │   └── dto/            # 请求模型
+│   ├── controller/         # 控制器层
+│   │   ├── ai/             # AI 助理 + 工作台/全模块 JSON API（Workspace/Modules/Admin/LegacyRedirect）
+│   │   └── login/          # 登录、验证码、登出
+│   ├── model/              # 数据模型
+│   │   ├── entity/         # 实体类
+│   │   └── dao/            # 数据访问层
+│   ├── services/           # 业务逻辑层
+│   └── common/             # 公共组件
+├── src/main/resources/
+│   ├── static/app/         # 新前端构建产物（工作台 SPA + 登录页）
+│   ├── static/             # 其余静态资源
+│   ├── db/                 # AI Agent 表结构与知识库种子数据
+│   └── application.properties
+├── frontend/               # AI 原生工作台（React + TypeScript + Vite）
+├── docs/                   # 重构蓝图、产品/UI 方案、截图
+├── oasys.sql               # 数据库脚本
+└── pom.xml                 # Maven 配置
+```
 
-### 员工日常使用
+## ✅ 测试
 
-1. **每日考勤** - 登录后在首页进行签到/签退
-2. **发起申请** - 通过流程管理模块发起请假、报销等申请
-3. **查看任务** - 在任务管理查看分配的任务并更新进度
-4. **收发邮件** - 使用邮件模块进行内部沟通
-5. **管理日程** - 在日程管理安排个人工作计划
+后端 35 个单元测试覆盖 Agent 循环、确认/取消、越权、知识检索、审批预审、数据洞察、智能填单、模型网关降级与用量：
 
-### 管理员操作
+```bash
+mvn -DskipTests=false \
+  -Dtest=AiToolRegistryTest,OaToolSupportTest,AiAgentServiceTest,KnowledgeServiceTest,ApprovalCopilotServiceTest,SmartFormServiceTest,InsightsServiceTest,LlmGatewayTest \
+  test
+```
 
-1. **用户管理** - 添加/编辑员工账号，分配角色权限
-2. **流程配置** - 配置审批流程和审批人
-3. **系统监控** - 查看系统日志和用户操作记录
-4. **公告发布** - 发布系统公告和通知
+前端类型检查与构建：
 
----
+```bash
+cd frontend
+npm run typecheck
+npm run build
+```
+
+## 📚 文档
+
+- [AI 时代重构蓝图](docs/ai-oa-refactor-blueprint.md) — 现状审计、目标架构、Phase 1/2/2.5/3 落地记录与路线图
+- [AI 原生工作台 · 产品与 UI 重构方案](docs/ai-oa-ux-refactor.md) — 产品定位、信息架构、设计系统、页面设计与验证
+- [界面截图](docs/screenshots/) — 工作台、AI 助理、审批、数据洞察、智能填单、邮件、文件、系统管理、登录页
+
+## 🗺️ 路线图
+
+- [x] **Phase 1 · AI Agent Core**：16 个领域工具、Agent 运行时、SSE 流式、写操作确认、今日简报、工具审计
+- [x] **Phase 2 · AI 原生工作台**：SPA 工作台、设计系统、知识库 RAG-lite、审批 Copilot、主动提醒
+- [x] **Phase 2.5 / 3 首批**：数据洞察、智能填单、模型网关与用量、会话搜索/重命名/置顶、订阅提醒
+- [x] **全模块迁移**：旧版模板与旧控制器全部下线，邮件/文件/便签/讨论/计划/流程管理/个人中心/系统管理/地址簿全部迁移为新 SPA 页面，旧路由 302 兼容
+- [ ] **主动推送**：定时任务生成每日简报/到期提醒，接入站内信、邮件、IM
+- [ ] **多模型网关增强**：接入更多供应商（DeepSeek / Qwen / 私有化）、限流与成本预算
+- [ ] **工具级权限**：角色 → 可用工具配置；审计看板按角色筛选
+- [ ] **审批增强**：批量审批、审批流可视化
+- [ ] **移动端**：PWA / 小程序，支持审批与简报推送
+- [ ] **评测体系**：工具调用准确率、任务闭环率、AI 预审采纳率、用户满意度
 
 ## 🤝 参与贡献
 
-欢迎提交Issue和Pull Request！
+欢迎提交 Issue 和 Pull Request！
 
 1. Fork 本仓库
-2. 创建特性分支 (`git checkout -b feature/AmazingFeature`)
-3. 提交更改 (`git commit -m 'Add some AmazingFeature'`)
-4. 推送分支 (`git push origin feature/AmazingFeature`)
+2. 创建特性分支（`git checkout -b feature/AmazingFeature`）
+3. 提交更改（`git commit -m 'feat: add some amazing feature'`）
+4. 推送分支（`git push origin feature/AmazingFeature`）
 5. 创建 Pull Request
-
----
 
 ## 📄 开源协议
 
@@ -284,15 +429,10 @@ attachment.roopath=D:/oasys/resources/static/attachment
 
 ---
 
-## 💖 支持项目
+<div align="center">
 
-如果这个项目对您有帮助，欢迎：
-- ⭐ 给项目点个 Star
-- 🍴 Fork 并贡献代码
-- 📢 分享给更多需要的朋友
+**Made with ❤️ by OASYS Team**
 
----
+如果这个项目对您有帮助，欢迎 ⭐ Star 支持一下！
 
-<p align="center">
-  <b>Made with ❤️ by OASYS Team</b>
-</p>
+</div>

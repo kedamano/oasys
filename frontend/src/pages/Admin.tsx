@@ -1,0 +1,753 @@
+import { useCallback, useEffect, useState } from 'react';
+import {
+  Building2,
+  Clock,
+  ListTree,
+  Loader2,
+  Lock,
+  Pencil,
+  Plus,
+  RefreshCw,
+  Search,
+  ShieldCheck,
+  Tags,
+  Trash2,
+  Unlock,
+  UserCog,
+  Users,
+} from 'lucide-react';
+import { api } from '../api';
+import { useToast } from '../components/Toast';
+import { Modal } from '../components/Modal';
+import type {
+  AdminDept,
+  AdminLogs,
+  AdminMenu,
+  AdminPosition,
+  AdminRole,
+  AdminStatus,
+  AdminType,
+  AdminUser,
+} from '../types';
+
+type TabKey = 'users' | 'depts' | 'positions' | 'roles' | 'menus' | 'statuses' | 'types' | 'logs';
+
+const TABS: { key: TabKey; label: string; icon: any }[] = [
+  { key: 'users', label: '用户管理', icon: Users },
+  { key: 'depts', label: '部门管理', icon: Building2 },
+  { key: 'positions', label: '职位管理', icon: UserCog },
+  { key: 'roles', label: '角色管理', icon: ShieldCheck },
+  { key: 'menus', label: '菜单管理', icon: ListTree },
+  { key: 'statuses', label: '状态管理', icon: Tags },
+  { key: 'types', label: '类型管理', icon: Tags },
+  { key: 'logs', label: '登录日志', icon: Clock },
+];
+
+export function Admin() {
+  const { toast } = useToast();
+  const [tab, setTab] = useState<TabKey>('users');
+  const [loading, setLoading] = useState(true);
+  const [denied, setDenied] = useState('');
+  const [query, setQuery] = useState('');
+
+  const [users, setUsers] = useState<AdminUser[]>([]);
+  const [depts, setDepts] = useState<AdminDept[]>([]);
+  const [positions, setPositions] = useState<AdminPosition[]>([]);
+  const [roles, setRoles] = useState<AdminRole[]>([]);
+  const [menus, setMenus] = useState<AdminMenu[]>([]);
+  const [statuses, setStatuses] = useState<AdminStatus[]>([]);
+  const [types, setTypes] = useState<AdminType[]>([]);
+  const [logs, setLogs] = useState<AdminLogs>({ logins: [], logs: [] });
+  const [options, setOptions] = useState<{
+    depts: { id: number; name: string }[];
+    positions: { id: number; name: string }[];
+    roles: { id: number; name: string }[];
+  }>({ depts: [], positions: [], roles: [] });
+
+  const [modalOpen, setModalOpen] = useState(false);
+  const [modalKind, setModalKind] = useState<'user' | 'dept' | 'position' | 'role'>('user');
+  const [editingId, setEditingId] = useState<number | null>(null);
+  const [form, setForm] = useState<Record<string, any>>({});
+  const [saving, setSaving] = useState(false);
+
+  const load = useCallback(
+    async (nextTab = tab, q = query) => {
+      setLoading(true);
+      setDenied('');
+      try {
+        switch (nextTab) {
+          case 'users': {
+            const response = await api.adminUsers(q.trim() || undefined);
+            if (!response.success) {
+              setDenied(response.message || '无权限访问管理后台');
+              setUsers([]);
+              break;
+            }
+            setUsers(response.users || []);
+            setOptions({ depts: response.depts || [], positions: response.positions || [], roles: response.roles || [] });
+            break;
+          }
+          case 'depts': {
+            const response = await api.adminDepts();
+            if (!response.success) {
+              setDenied(response.message || '无权限访问管理后台');
+              setDepts([]);
+              break;
+            }
+            setDepts(response.depts || []);
+            break;
+          }
+          case 'positions': {
+            const response = await api.adminPositions();
+            if (!response.success) {
+              setDenied(response.message || '无权限访问管理后台');
+              setPositions([]);
+              break;
+            }
+            setPositions(response.positions || []);
+            setOptions((prev) => ({ ...prev, depts: response.depts || [] }));
+            break;
+          }
+          case 'roles': {
+            const response = await api.adminRoles();
+            if (!response.success) {
+              setDenied(response.message || '无权限访问管理后台');
+              setRoles([]);
+              break;
+            }
+            setRoles(response.roles || []);
+            break;
+          }
+          case 'menus': {
+            const response = await api.adminMenus();
+            if (!response.success) {
+              setDenied(response.message || '无权限访问管理后台');
+              setMenus([]);
+              break;
+            }
+            setMenus(response.menus || []);
+            break;
+          }
+          case 'statuses': {
+            const response = await api.adminStatuses();
+            if (!response.success) {
+              setDenied(response.message || '无权限访问管理后台');
+              setStatuses([]);
+              break;
+            }
+            setStatuses(response.statuses || []);
+            break;
+          }
+          case 'types': {
+            const response = await api.adminTypes();
+            if (!response.success) {
+              setDenied(response.message || '无权限访问管理后台');
+              setTypes([]);
+              break;
+            }
+            setTypes(response.types || []);
+            break;
+          }
+          case 'logs': {
+            const response = await api.adminLogs();
+            if (!response.success) {
+              setDenied(response.message || '无权限访问管理后台');
+              setLogs({ logins: [], logs: [] });
+              break;
+            }
+            setLogs({ logins: response.logins || [], logs: response.logs || [] });
+            break;
+          }
+          default:
+            break;
+        }
+      } catch (error: any) {
+        toast(error?.message || '加载管理数据失败', 'error');
+      } finally {
+        setLoading(false);
+      }
+    },
+    [tab, query, toast],
+  );
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const openModal = (kind: 'user' | 'dept' | 'position' | 'role', item?: any) => {
+    setModalKind(kind);
+    setEditingId(item?.id ?? null);
+    if (kind === 'user') {
+      setForm(
+        item
+          ? {
+              username: item.username,
+              name: item.name,
+              email: item.email || '',
+              phone: item.phone || '',
+              deptId: item.deptId || '',
+              positionId: item.positionId || '',
+              roleId: item.roleId || '',
+              leaderId: item.leaderId || '',
+              sex: '男',
+            }
+          : { username: '', name: '', password: '', email: '', phone: '', deptId: '', positionId: '', roleId: '', leaderId: '', sex: '男' },
+      );
+    } else if (kind === 'dept') {
+      setForm(item ? { name: item.name, tel: item.tel || '', fax: item.fax || '', addr: item.addr || '', email: item.email || '' } : { name: '', tel: '', fax: '', addr: '', email: '' });
+    } else if (kind === 'position') {
+      setForm(item ? { name: item.name, level: item.level ?? 1, description: item.description || '', deptId: item.deptId || '' } : { name: '', level: 1, description: '', deptId: '' });
+    } else {
+      setForm(item ? { name: item.name, value: item.value || '' } : { name: '', value: '' });
+    }
+    setModalOpen(true);
+  };
+
+  const updateForm = (key: string, value: any) => setForm((prev) => ({ ...prev, [key]: value }));
+
+  const saveModal = async () => {
+    if (saving) return;
+    setSaving(true);
+    try {
+      let response: { success: boolean; message?: string };
+      if (modalKind === 'user') {
+        const body = {
+          ...form,
+          deptId: form.deptId === '' ? null : Number(form.deptId),
+          positionId: form.positionId === '' ? null : Number(form.positionId),
+          roleId: form.roleId === '' ? null : Number(form.roleId),
+          leaderId: form.leaderId === '' ? null : Number(form.leaderId),
+        };
+        response = editingId ? await api.updateUser(editingId, body) : await api.createUser(body);
+      } else if (modalKind === 'dept') {
+        response = editingId ? await api.updateDept(editingId, form) : await api.createDept(form);
+      } else if (modalKind === 'position') {
+        const body = { ...form, level: Number(form.level || 1), deptId: form.deptId === '' ? null : Number(form.deptId) };
+        response = editingId ? await api.updatePosition(editingId, body) : await api.createPosition(body);
+      } else {
+        response = editingId ? await api.updateRole(editingId, form) : await api.createRole(form);
+      }
+      if (!response.success) {
+        toast(response.message || '保存失败', 'error');
+        return;
+      }
+      toast('已保存', 'success');
+      setModalOpen(false);
+      load();
+    } catch (error: any) {
+      toast(error?.message || '保存失败', 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const removeItem = async (kind: 'user' | 'dept' | 'position' | 'role', id: number) => {
+    try {
+      const response =
+        kind === 'user'
+          ? await api.deleteUser(id)
+          : kind === 'dept'
+            ? await api.deleteDept(id)
+            : kind === 'position'
+              ? await api.deletePosition(id)
+              : await api.deleteRole(id);
+      if (!response.success) {
+        toast(response.message || '删除失败', 'error');
+        return;
+      }
+      toast('已删除', 'success');
+      load();
+    } catch (error: any) {
+      toast(error?.message || '删除失败', 'error');
+    }
+  };
+
+  const toggleLock = async (user: AdminUser) => {
+    try {
+      const response = await api.lockUser(user.id, !user.locked);
+      if (!response.success) {
+        toast(response.message || '操作失败', 'error');
+        return;
+      }
+      toast(response.message || '已更新', 'success');
+      load();
+    } catch (error: any) {
+      toast(error?.message || '操作失败', 'error');
+    }
+  };
+
+  const renderContent = () => {
+    if (loading) {
+      return (
+        <div className="card-body stack">
+          <div className="skeleton" style={{ height: 56 }} />
+          <div className="skeleton" style={{ height: 56 }} />
+          <div className="skeleton" style={{ height: 56 }} />
+        </div>
+      );
+    }
+    if (denied) {
+      return (
+        <div className="empty">
+          <div className="empty-icon">
+            <Lock size={20} />
+          </div>
+          <div className="empty-title">{denied}</div>
+          <div className="empty-desc">管理后台仅对部门经理及以上角色开放</div>
+        </div>
+      );
+    }
+    switch (tab) {
+      case 'users':
+        return (
+          <div className="list">
+            {users.map((user) => (
+              <div className="list-item" key={user.id}>
+                <div className="list-main">
+                  <div className="list-title">
+                    {user.name}
+                    <span className="muted mono" style={{ fontSize: 11 }}>
+                      {user.username}
+                    </span>
+                    {user.locked && <span className="badge badge-red">已冻结</span>}
+                    {user.role && <span className="badge badge-blue">{user.role}</span>}
+                  </div>
+                  <div className="list-meta">
+                    <span>部门：{user.dept || '—'}</span>
+                    <span>职位：{user.position || '—'}</span>
+                    <span>上级：{user.leader || '—'}</span>
+                    {user.phone && <span>电话：{user.phone}</span>}
+                  </div>
+                </div>
+                <div className="list-actions">
+                  <button className="btn btn-sm" onClick={() => openModal('user', user)}>
+                    <Pencil size={13} /> 编辑
+                  </button>
+                  <button className="btn btn-sm" onClick={() => toggleLock(user)}>
+                    {user.locked ? <Unlock size={13} /> : <Lock size={13} />}
+                    {user.locked ? '解冻' : '冻结'}
+                  </button>
+                  <button className="icon-btn" onClick={() => removeItem('user', user.id)} aria-label="删除用户">
+                    <Trash2 size={15} />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        );
+      case 'depts':
+        return (
+          <div className="list">
+            {depts.map((dept) => (
+              <div className="list-item" key={dept.id}>
+                <div className="list-main">
+                  <div className="list-title">
+                    {dept.name}
+                    <span className="badge badge-gray">{dept.members} 人</span>
+                  </div>
+                  <div className="list-meta">
+                    <span>负责人：{dept.manager || '—'}</span>
+                    {dept.tel && <span>电话：{dept.tel}</span>}
+                    {dept.addr && <span>地址：{dept.addr}</span>}
+                  </div>
+                </div>
+                <div className="list-actions">
+                  <button className="btn btn-sm" onClick={() => openModal('dept', dept)}>
+                    <Pencil size={13} /> 编辑
+                  </button>
+                  <button className="icon-btn" onClick={() => removeItem('dept', dept.id)} aria-label="删除部门">
+                    <Trash2 size={15} />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        );
+      case 'positions':
+        return (
+          <div className="list">
+            {positions.map((position) => (
+              <div className="list-item" key={position.id}>
+                <div className="list-main">
+                  <div className="list-title">
+                    {position.name}
+                    <span className="badge badge-gray">{position.members} 人</span>
+                  </div>
+                  <div className="list-meta">
+                    <span>部门：{position.dept || '—'}</span>
+                    <span>级别：{position.level ?? '—'}</span>
+                    {position.description && <span>{position.description}</span>}
+                  </div>
+                </div>
+                <div className="list-actions">
+                  <button className="btn btn-sm" onClick={() => openModal('position', position)}>
+                    <Pencil size={13} /> 编辑
+                  </button>
+                  <button className="icon-btn" onClick={() => removeItem('position', position.id)} aria-label="删除职位">
+                    <Trash2 size={15} />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        );
+      case 'roles':
+        return (
+          <div className="list">
+            {roles.map((role) => (
+              <div className="list-item" key={role.id}>
+                <div className="list-main">
+                  <div className="list-title">
+                    {role.name}
+                    <span className="badge badge-gray">{role.members} 人</span>
+                  </div>
+                  <div className="list-meta">{role.value || '—'}</div>
+                </div>
+                <div className="list-actions">
+                  <button className="btn btn-sm" onClick={() => openModal('role', role)}>
+                    <Pencil size={13} /> 编辑
+                  </button>
+                  <button className="icon-btn" onClick={() => removeItem('role', role.id)} aria-label="删除角色">
+                    <Trash2 size={15} />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        );
+      case 'menus':
+        return (
+          <div className="list">
+            {menus.map((menu) => (
+              <div className="list-item" key={menu.id}>
+                <div className="list-main">
+                  <div className="list-title">
+                    {menu.name}
+                    <span className="badge badge-gray">L{menu.grade ?? 1}</span>
+                    {!menu.visible && <span className="badge badge-red">隐藏</span>}
+                  </div>
+                  <div className="list-meta">
+                    <span className="mono">{menu.url || '—'}</span>
+                    <span>排序：{menu.sort ?? '—'}</span>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        );
+      case 'statuses':
+        return (
+          <div className="list">
+            {statuses.map((status) => (
+              <div className="list-item" key={status.id}>
+                <div className="list-main">
+                  <div className="list-title">
+                    {status.name}
+                    <span className="badge badge-gray">{status.model}</span>
+                  </div>
+                  <div className="list-meta">
+                    <span>ID：{status.id}</span>
+                    <span>颜色：{status.color || '—'}</span>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        );
+      case 'types':
+        return (
+          <div className="list">
+            {types.map((type) => (
+              <div className="list-item" key={type.id}>
+                <div className="list-main">
+                  <div className="list-title">
+                    {type.name}
+                    <span className="badge badge-gray">{type.model}</span>
+                  </div>
+                  <div className="list-meta">
+                    <span>ID：{type.id}</span>
+                    <span>颜色：{type.color || '—'}</span>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        );
+      case 'logs':
+        return (
+          <div className="stack">
+            <div className="card">
+              <div className="card-header">
+                <div className="card-title">登录记录</div>
+                <span className="badge badge-gray">{logs.logins.length} 条</span>
+              </div>
+              <div className="card-body stack" style={{ gap: 8 }}>
+                {logs.logins.map((login) => (
+                  <div key={login.id} className="insight-process-row">
+                    <div className="list-meta">
+                      <span style={{ fontWeight: 600 }}>{login.name || login.username || '—'}</span>
+                      <span>{login.time}</span>
+                      <span>IP：{login.ip || '—'}</span>
+                    </div>
+                    <div className="muted" style={{ fontSize: 12 }}>
+                      {login.browser || '未知设备'}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+            <div className="card">
+              <div className="card-header">
+                <div className="card-title">操作日志</div>
+                <span className="badge badge-gray">{logs.logs.length} 条</span>
+              </div>
+              <div className="card-body stack" style={{ gap: 8 }}>
+                {logs.logs.map((log) => (
+                  <div key={log.id} className="insight-process-row">
+                    <div className="list-meta">
+                      <span style={{ fontWeight: 600 }}>{log.name || '—'}</span>
+                      <span>{log.title || '—'}</span>
+                      <span>{log.time}</span>
+                    </div>
+                    <div className="muted mono" style={{ fontSize: 11 }}>
+                      {log.url}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        );
+      default:
+        return null;
+    }
+  };
+
+  const canCreate = tab === 'users' || tab === 'depts' || tab === 'positions' || tab === 'roles';
+
+  return (
+    <div>
+      <div className="page-header">
+        <div>
+          <h1 className="page-title">系统管理</h1>
+          <div className="page-desc">用户、部门、职位、角色与系统配置</div>
+        </div>
+        <div className="row">
+          <button className="btn" onClick={() => load()} disabled={loading}>
+            <RefreshCw size={14} className={loading ? 'spin' : ''} /> 刷新
+          </button>
+          {canCreate && !denied && (
+            <button className="btn btn-primary" onClick={() => openModal(tab === 'users' ? 'user' : tab === 'depts' ? 'dept' : tab === 'positions' ? 'position' : 'role')}>
+              <Plus size={14} /> 新建
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div className="tabs" style={{ flexWrap: 'wrap' }}>
+        {TABS.map((item) => (
+          <button
+            key={item.key}
+            className={`tab ${tab === item.key ? 'active' : ''}`}
+            onClick={() => {
+              setTab(item.key);
+              setQuery('');
+              load(item.key, '');
+            }}
+          >
+            <item.icon size={13} style={{ marginRight: 4 }} />
+            {item.label}
+          </button>
+        ))}
+      </div>
+
+      <div className="card">
+        {tab === 'users' && (
+          <div className="card-header">
+            <div className="card-title">
+              <Users size={15} /> 用户列表
+              <span className="badge badge-gray">{users.length} 人</span>
+            </div>
+            <div className="conversation-search" style={{ border: '1px solid var(--border)', borderRadius: 6, padding: '4px 8px' }}>
+              <Search size={13} />
+              <input
+                placeholder="搜索账号或姓名..."
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') load('users', query);
+                }}
+                style={{ width: 160 }}
+              />
+            </div>
+          </div>
+        )}
+        {renderContent()}
+      </div>
+
+      {modalOpen && (
+        <Modal
+          title={
+            (editingId ? '编辑' : '新建') +
+            (modalKind === 'user' ? '用户' : modalKind === 'dept' ? '部门' : modalKind === 'position' ? '职位' : '角色')
+          }
+          onClose={() => setModalOpen(false)}
+          footer={
+            <>
+              <button className="btn" onClick={() => setModalOpen(false)} disabled={saving}>
+                取消
+              </button>
+              <button className="btn btn-primary" onClick={saveModal} disabled={saving}>
+                {saving ? <Loader2 size={14} className="spin" /> : null} 保存
+              </button>
+            </>
+          }
+        >
+          <div className="stack">
+            {modalKind === 'user' && (
+              <>
+                <div className="row" style={{ gap: 12 }}>
+                  <div className="field" style={{ flex: 1 }}>
+                    <label className="field-label">账号</label>
+                    <input className="input" value={form.username || ''} disabled={!!editingId} onChange={(event) => updateForm('username', event.target.value)} />
+                  </div>
+                  <div className="field" style={{ flex: 1 }}>
+                    <label className="field-label">姓名</label>
+                    <input className="input" value={form.name || ''} onChange={(event) => updateForm('name', event.target.value)} />
+                  </div>
+                </div>
+                {!editingId && (
+                  <div className="field">
+                    <label className="field-label">初始密码（默认 123456）</label>
+                    <input className="input" value={form.password || ''} onChange={(event) => updateForm('password', event.target.value)} />
+                  </div>
+                )}
+                <div className="row" style={{ gap: 12 }}>
+                  <div className="field" style={{ flex: 1 }}>
+                    <label className="field-label">部门</label>
+                    <select className="select" value={form.deptId ?? ''} onChange={(event) => updateForm('deptId', event.target.value)}>
+                      <option value="">未分配</option>
+                      {options.depts.map((dept) => (
+                        <option key={dept.id} value={dept.id}>
+                          {dept.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="field" style={{ flex: 1 }}>
+                    <label className="field-label">职位</label>
+                    <select className="select" value={form.positionId ?? ''} onChange={(event) => updateForm('positionId', event.target.value)}>
+                      <option value="">未分配</option>
+                      {options.positions.map((position) => (
+                        <option key={position.id} value={position.id}>
+                          {position.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+                <div className="row" style={{ gap: 12 }}>
+                  <div className="field" style={{ flex: 1 }}>
+                    <label className="field-label">角色</label>
+                    <select className="select" value={form.roleId ?? ''} onChange={(event) => updateForm('roleId', event.target.value)}>
+                      <option value="">未分配</option>
+                      {options.roles.map((role) => (
+                        <option key={role.id} value={role.id}>
+                          {role.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="field" style={{ flex: 1 }}>
+                    <label className="field-label">性别</label>
+                    <select className="select" value={form.sex || '男'} onChange={(event) => updateForm('sex', event.target.value)}>
+                      <option value="男">男</option>
+                      <option value="女">女</option>
+                    </select>
+                  </div>
+                </div>
+                <div className="row" style={{ gap: 12 }}>
+                  <div className="field" style={{ flex: 1 }}>
+                    <label className="field-label">邮箱</label>
+                    <input className="input" value={form.email || ''} onChange={(event) => updateForm('email', event.target.value)} />
+                  </div>
+                  <div className="field" style={{ flex: 1 }}>
+                    <label className="field-label">手机号</label>
+                    <input className="input" value={form.phone || ''} onChange={(event) => updateForm('phone', event.target.value)} />
+                  </div>
+                </div>
+              </>
+            )}
+            {modalKind === 'dept' && (
+              <>
+                <div className="field">
+                  <label className="field-label">部门名称</label>
+                  <input className="input" value={form.name || ''} onChange={(event) => updateForm('name', event.target.value)} />
+                </div>
+                <div className="row" style={{ gap: 12 }}>
+                  <div className="field" style={{ flex: 1 }}>
+                    <label className="field-label">电话</label>
+                    <input className="input" value={form.tel || ''} onChange={(event) => updateForm('tel', event.target.value)} />
+                  </div>
+                  <div className="field" style={{ flex: 1 }}>
+                    <label className="field-label">传真</label>
+                    <input className="input" value={form.fax || ''} onChange={(event) => updateForm('fax', event.target.value)} />
+                  </div>
+                </div>
+                <div className="field">
+                  <label className="field-label">地址</label>
+                  <input className="input" value={form.addr || ''} onChange={(event) => updateForm('addr', event.target.value)} />
+                </div>
+                <div className="field">
+                  <label className="field-label">邮箱</label>
+                  <input className="input" value={form.email || ''} onChange={(event) => updateForm('email', event.target.value)} />
+                </div>
+              </>
+            )}
+            {modalKind === 'position' && (
+              <>
+                <div className="field">
+                  <label className="field-label">职位名称</label>
+                  <input className="input" value={form.name || ''} onChange={(event) => updateForm('name', event.target.value)} />
+                </div>
+                <div className="row" style={{ gap: 12 }}>
+                  <div className="field" style={{ flex: 1 }}>
+                    <label className="field-label">所属部门</label>
+                    <select className="select" value={form.deptId ?? ''} onChange={(event) => updateForm('deptId', event.target.value)}>
+                      <option value="">未分配</option>
+                      {options.depts.map((dept) => (
+                        <option key={dept.id} value={dept.id}>
+                          {dept.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="field" style={{ flex: 1 }}>
+                    <label className="field-label">级别</label>
+                    <input className="input" type="number" value={form.level ?? 1} onChange={(event) => updateForm('level', event.target.value)} />
+                  </div>
+                </div>
+                <div className="field">
+                  <label className="field-label">描述</label>
+                  <input className="input" value={form.description || ''} onChange={(event) => updateForm('description', event.target.value)} />
+                </div>
+              </>
+            )}
+            {modalKind === 'role' && (
+              <>
+                <div className="field">
+                  <label className="field-label">角色名称</label>
+                  <input className="input" value={form.name || ''} onChange={(event) => updateForm('name', event.target.value)} />
+                </div>
+                <div className="field">
+                  <label className="field-label">角色值</label>
+                  <input className="input" value={form.value || ''} onChange={(event) => updateForm('value', event.target.value)} />
+                </div>
+              </>
+            )}
+          </div>
+        </Modal>
+      )}
+    </div>
+  );
+}
