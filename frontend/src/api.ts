@@ -30,7 +30,9 @@ import type {
   ProcessTemplate,
   WorkflowDef,
   WorkflowFormData,
+  WorkflowImpact,
   WorkflowInstanceDetail,
+  WorkflowMiningResult,
   WorkflowMonitorResult,
   WorkflowReplayResult,
   WorkflowSimulationResult,
@@ -274,6 +276,38 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({}),
     }),
+  signalProcess: (processId: number, name: string) =>
+    request<{ success: boolean; handled?: number; message?: string; details?: string[] }>(`/api/workspace/processes/${processId}/signal`, {
+      method: 'POST',
+      body: JSON.stringify({ name }),
+    }),
+  templateImpact: (id: number, workflow: WorkflowDef) =>
+    request<{ success: boolean; impact?: WorkflowImpact; message?: string }>(`/api/workspace/process-templates/${id}/impact`, {
+      method: 'POST',
+      body: JSON.stringify({ workflow }),
+    }),
+  migrateTemplateInstances: (id: number) =>
+    request<{ success: boolean; migrated?: number; skipped?: number; message?: string }>(`/api/workspace/process-templates/${id}/migrate`, {
+      method: 'POST',
+      body: JSON.stringify({}),
+    }),
+  workflowMining: (params: { templateId?: number; days?: number } = {}) => {
+    const query = new URLSearchParams();
+    if (params.templateId) query.set('templateId', String(params.templateId));
+    if (params.days) query.set('days', String(params.days));
+    const suffix = query.toString();
+    return request<WorkflowMiningResult>(`/api/workspace/workflow/mining${suffix ? `?${suffix}` : ''}`);
+  },
+  batchTerminateWorkflow: (processIds: number[]) =>
+    request<{ success: boolean; terminated?: number; skipped?: number[]; message?: string }>('/api/workspace/workflow/instances/batch-terminate', {
+      method: 'POST',
+      body: JSON.stringify({ processIds }),
+    }),
+  batchTransferWorkflow: (processIds: number[], target: string, advice?: string) =>
+    request<{ success: boolean; transferred?: number; skipped?: number[]; target?: string; message?: string }>(
+      '/api/workspace/workflow/instances/batch-transfer',
+      { method: 'POST', body: JSON.stringify({ processIds, target, advice }) },
+    ),
   deleteProcessTemplate: (id: number) =>
     request<{ success: boolean; message?: string }>(`/api/workspace/process-templates/${id}`, { method: 'DELETE' }),
   submitProcessTemplate: (id: number, body: { title?: string; values: Record<string, any> }) =>

@@ -32,6 +32,7 @@ public class SchemaMigration {
         addColumnIfMissing("ai_workflow_instance", "parent_node_id", "VARCHAR(60) DEFAULT NULL");
         addColumnIfMissing("ai_workflow_task", "reviewed_id", "BIGINT DEFAULT NULL");
         addColumnIfMissing("ai_workflow_task", "due_at", "DATETIME DEFAULT NULL");
+        addColumnIfMissing("ai_workflow_task", "sla_level", "INT NOT NULL DEFAULT 0");
     }
 
     private void addColumnIfMissing(String table, String column, String definition) {

@@ -46,7 +46,7 @@ public class WorkflowService {
     private static final DateTimeFormatter DT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
     private static final Set<String> NODE_TYPES = new HashSet<>(Arrays.asList(
-            "start", "approve", "joint", "condition", "message", "cc", "parallel", "join", "subprocess", "end"));
+            "start", "approve", "joint", "condition", "message", "cc", "parallel", "join", "subprocess", "signal", "end"));
     private static final Set<String> OPERATORS = new HashSet<>(Arrays.asList("<=", "<", ">=", ">", "=", "!=", "contains"));
     private static final Set<String> TIMEOUT_ACTIONS = new HashSet<>(Arrays.asList("notify", "escalate", "approve", "reject"));
     private static final Set<String> FIELD_PERMISSIONS = new HashSet<>(Arrays.asList("editable", "readonly", "hidden", "required"));
@@ -154,12 +154,51 @@ public class WorkflowService {
                 } else {
                     node.put("mode", "any".equals(mode) ? "any" : "all");
                 }
-                double timeoutHours = rawNode.getDoubleValue("timeoutHours");
-                if (timeoutHours > 0) {
-                    node.put("timeoutHours", timeoutHours);
-                    String action = trim(rawNode.getString("timeoutAction"));
-                    node.put("timeoutAction", TIMEOUT_ACTIONS.contains(action) ? action : "notify");
-                    node.put("timeoutUser", trim(rawNode.getString("timeoutUser")));
+                JSONArray slaLevels = new JSONArray();
+                JSONArray rawLevels = rawNode.getJSONArray("slaLevels");
+                if (rawLevels != null) {
+                    for (int j = 0; j < rawLevels.size(); j++) {
+                        JSONObject rl = rawLevels.getJSONObject(j);
+                        if (rl == null) {
+                            continue;
+                        }
+                        double afterHours = rl.getDoubleValue("afterHours");
+                        if (afterHours <= 0) {
+                            continue;
+                        }
+                        String action = trim(rl.getString("action"));
+                        if (!TIMEOUT_ACTIONS.contains(action)) {
+                            action = "notify";
+                        }
+                        JSONObject level = new JSONObject(true);
+                        level.put("afterHours", afterHours);
+                        level.put("action", action);
+                        level.put("user", trim(rl.getString("user")));
+                        slaLevels.add(level);
+                    }
+                }
+                if (slaLevels.isEmpty()) {
+                    double timeoutHours = rawNode.getDoubleValue("timeoutHours");
+                    if (timeoutHours > 0) {
+                        JSONObject level = new JSONObject(true);
+                        level.put("afterHours", timeoutHours);
+                        String action = trim(rawNode.getString("timeoutAction"));
+                        level.put("action", TIMEOUT_ACTIONS.contains(action) ? action : "notify");
+                        level.put("user", trim(rawNode.getString("timeoutUser")));
+                        slaLevels.add(level);
+                    }
+                }
+                if (!slaLevels.isEmpty()) {
+                    node.put("slaLevels", slaLevels);
+                    JSONObject first = slaLevels.getJSONObject(0);
+                    node.put("timeoutHours", first.getDoubleValue("afterHours"));
+                    node.put("timeoutAction", first.getString("action"));
+                    node.put("timeoutUser", first.getString("user"));
+                }
+                String boundarySignal = trim(rawNode.getString("boundarySignal"));
+                if (!boundarySignal.isEmpty()) {
+                    node.put("boundarySignal", boundarySignal);
+                    node.put("boundaryTarget", trim(rawNode.getString("boundaryTarget")));
                 }
             } else if ("condition".equals(type)) {
                 JSONArray conditions = new JSONArray();
@@ -192,6 +231,18 @@ public class WorkflowService {
                 }
                 node.put("conditions", conditions);
                 node.put("defaultTarget", trim(rawNode.getString("defaultTarget")));
+                String expression = trim(rawNode.getString("expression"));
+                if (!expression.isEmpty()) {
+                    try {
+                        evaluateExpression(expression, new HashMap<>());
+                    } catch (Exception e) {
+                        result.put("success", false);
+                        result.put("message", "条件分支「" + node.getString("name") + "」表达式语法错误：" + e.getMessage());
+                        return result;
+                    }
+                    node.put("expression", expression);
+                    node.put("expressionTarget", trim(rawNode.getString("expressionTarget")));
+                }
             } else if ("message".equals(type) || "cc".equals(type)) {
                 node.put("recipients", normalizeStringArray(rawNode.get("recipients")));
                 node.put("content", trim(rawNode.getString("content")));
@@ -229,6 +280,14 @@ public class WorkflowService {
                 }
                 node.put("templateId", templateId);
                 node.put("templateName", tplRow.get("name") == null ? "" : String.valueOf(tplRow.get("name")));
+            } else if ("signal".equals(type)) {
+                String signalName = trim(rawNode.getString("signalName"));
+                if (signalName.isEmpty()) {
+                    result.put("success", false);
+                    result.put("message", "信号捕获节点「" + node.getString("name") + "」需要填写信号名称");
+                    return result;
+                }
+                node.put("signalName", signalName);
             }
             nodes.add(node);
             nodeMap.put(id, node);
@@ -306,14 +365,35 @@ public class WorkflowService {
                     result.put("message", "节点「" + node.getString("name") + "」至少需要配置一位审批人");
                     return result;
                 }
+                String boundarySignal = node.getString("boundarySignal");
+                if (boundarySignal != null && !boundarySignal.isEmpty()) {
+                    String boundaryTarget = node.getString("boundaryTarget");
+                    if (boundaryTarget == null || boundaryTarget.isEmpty() || !nodeMap.containsKey(boundaryTarget)) {
+                        result.put("success", false);
+                        result.put("message", "节点「" + node.getString("name") + "」的边界信号目标节点不存在");
+                        return result;
+                    }
+                    adjacency.get(id).add(boundaryTarget);
+                }
             }
             if ("condition".equals(type)) {
                 JSONArray conditions = node.getJSONArray("conditions");
                 String defaultTarget = node.getString("defaultTarget");
-                if ((conditions == null || conditions.isEmpty()) && (defaultTarget == null || defaultTarget.isEmpty())) {
+                String expression = node.getString("expression");
+                boolean hasExpression = expression != null && !expression.isEmpty();
+                if ((conditions == null || conditions.isEmpty()) && (defaultTarget == null || defaultTarget.isEmpty()) && !hasExpression) {
                     result.put("success", false);
-                    result.put("message", "条件分支「" + node.getString("name") + "」至少需要配置一个条件或默认分支");
+                    result.put("message", "条件分支「" + node.getString("name") + "」至少需要配置一个条件、表达式或默认分支");
                     return result;
+                }
+                if (hasExpression) {
+                    String expressionTarget = node.getString("expressionTarget");
+                    if (expressionTarget == null || expressionTarget.isEmpty() || !nodeMap.containsKey(expressionTarget)) {
+                        result.put("success", false);
+                        result.put("message", "条件分支「" + node.getString("name") + "」的表达式目标节点不存在");
+                        return result;
+                    }
+                    adjacency.get(id).add(expressionTarget);
                 }
                 if (conditions != null) {
                     for (int j = 0; j < conditions.size(); j++) {
@@ -354,6 +434,9 @@ public class WorkflowService {
                             }
                         }
                         if (id.equals(other.getString("defaultTarget"))) {
+                            incoming++;
+                        }
+                        if (id.equals(other.getString("expressionTarget"))) {
                             incoming++;
                         }
                     }
@@ -872,7 +955,7 @@ public class WorkflowService {
                 return;
             }
             if ("approve".equals(type) || "joint".equals(type)) {
-                List<User> approvers = resolveNodeApprovers(node, ec.process);
+                List<User> approvers = resolveNodeApprovers(node, ec.process, ec.ctx);
                 if (approvers.isEmpty()) {
                     log(ec.instanceId, ec.process.getProcessId(), id, name, "skip", "未找到审批人，节点自动通过", ec.operatorId);
                     followOutgoing(ec, id, depth);
@@ -888,14 +971,27 @@ public class WorkflowService {
             if ("condition".equals(type)) {
                 String target = null;
                 String matched = null;
+                String expression = node.getString("expression");
+                if (expression != null && !expression.trim().isEmpty()) {
+                    boolean exprHit = false;
+                    try {
+                        exprHit = evaluateExpression(expression, ec.ctx);
+                    } catch (Exception ignored) {
+                        exprHit = false;
+                    }
+                    if (exprHit) {
+                        target = node.getString("expressionTarget");
+                        matched = "命中表达式 " + expression;
+                    }
+                }
                 JSONArray conditions = node.getJSONArray("conditions");
-                if (conditions != null) {
+                if ((target == null || target.isEmpty()) && conditions != null) {
                     for (int i = 0; i < conditions.size(); i++) {
                         JSONObject cond = conditions.getJSONObject(i);
                         Object actual = ec.ctx.get(cond.getString("field"));
                         if (evaluateCondition(actual, cond.getString("operator"), cond.getString("value"))) {
                             target = cond.getString("target");
-                            matched = cond.getString("field") + " " + cond.getString("operator") + " " + cond.getString("value");
+                            matched = "命中条件 " + cond.getString("field") + " " + cond.getString("operator") + " " + cond.getString("value");
                             break;
                         }
                     }
@@ -903,8 +999,6 @@ public class WorkflowService {
                 if (target == null || target.isEmpty()) {
                     target = node.getString("defaultTarget");
                     matched = "未命中条件，走默认分支";
-                } else {
-                    matched = "命中条件 " + matched;
                 }
                 JSONObject targetNode = findNode(ec.wf, target);
                 log(ec.instanceId, ec.process.getProcessId(), id, name, "condition",
@@ -914,7 +1008,8 @@ public class WorkflowService {
                 }
                 String key = edgeIdBetween(ec.wf, id, target);
                 if (key == null) {
-                    key = "cond:" + id + ":" + target;
+                    key = (expression != null && !expression.trim().isEmpty() && target.equals(node.getString("expressionTarget")))
+                            ? "expr:" + id + ":" + target : "cond:" + id + ":" + target;
                 }
                 current = target;
                 edgeKey = key;
@@ -966,6 +1061,13 @@ public class WorkflowService {
                 enterSubprocess(ec, node, depth);
                 return;
             }
+            if ("signal".equals(type)) {
+                String signalName = node.getString("signalName") == null ? "" : node.getString("signalName");
+                log(ec.instanceId, ec.process.getProcessId(), id, name, "signal_wait",
+                        "节点「" + name + "」等待信号「" + signalName + "」", ec.operatorId);
+                ec.active.add(id);
+                return;
+            }
             if ("end".equals(type)) {
                 log(ec.instanceId, ec.process.getProcessId(), id, name, "branch_end", "分支到达结束节点「" + name + "」", ec.operatorId);
                 return;
@@ -989,7 +1091,13 @@ public class WorkflowService {
         String nodeId = node.getString("id");
         String nodeName = node.getString("name");
         String type = node.getString("type");
-        double timeoutHours = node.getDoubleValue("timeoutHours");
+        JSONArray slaLevels = node.getJSONArray("slaLevels");
+        double firstHours = 0;
+        if (slaLevels != null && !slaLevels.isEmpty()) {
+            firstHours = slaLevels.getJSONObject(0).getDoubleValue("afterHours");
+        } else {
+            firstHours = node.getDoubleValue("timeoutHours");
+        }
         List<String> names = new ArrayList<>();
         for (User approver : approvers) {
             Reviewed reviewed = new Reviewed();
@@ -999,14 +1107,14 @@ public class WorkflowService {
             reviewed.setDel(false);
             reviewed = reviewedDao.save(reviewed);
             Long reviewedId = reviewed.getReviewedId();
-            if (timeoutHours > 0) {
-                long minutes = Math.max(1L, Math.round(timeoutHours * 60));
-                jdbc.update("INSERT INTO ai_workflow_task (instance_id, process_id, node_id, node_name, node_type, assignee_id, reviewed_id, status, due_at, created_at) "
-                        + "VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', DATE_ADD(NOW(), INTERVAL ? MINUTE), NOW())",
+            if (firstHours > 0) {
+                long minutes = Math.max(1L, Math.round(firstHours * 60));
+                jdbc.update("INSERT INTO ai_workflow_task (instance_id, process_id, node_id, node_name, node_type, assignee_id, reviewed_id, status, due_at, sla_level, created_at) "
+                        + "VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', DATE_ADD(NOW(), INTERVAL ? MINUTE), 0, NOW())",
                         ec.instanceId, processId, nodeId, nodeName, type, approver.getUserId(), reviewedId, minutes);
             } else {
-                jdbc.update("INSERT INTO ai_workflow_task (instance_id, process_id, node_id, node_name, node_type, assignee_id, reviewed_id, status, created_at) "
-                        + "VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', NOW())",
+                jdbc.update("INSERT INTO ai_workflow_task (instance_id, process_id, node_id, node_name, node_type, assignee_id, reviewed_id, status, sla_level, created_at) "
+                        + "VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', 0, NOW())",
                         ec.instanceId, processId, nodeId, nodeName, type, approver.getUserId(), reviewedId);
             }
             names.add(approver.getRealName());
@@ -1290,14 +1398,15 @@ public class WorkflowService {
         return rows.isEmpty() ? null : rows.get(0);
     }
 
-    private List<User> resolveNodeApprovers(JSONObject node, ProcessList process) {
+    private List<User> resolveNodeApprovers(JSONObject node, ProcessList process, Map<String, Object> ctx) {
         List<User> users = new ArrayList<>();
         JSONArray names = node.getJSONArray("approvers");
         if (names != null) {
             for (int i = 0; i < names.size(); i++) {
-                User user = resolveUser(names.getString(i));
-                if (user != null && !users.contains(user)) {
-                    users.add(user);
+                for (User user : resolveApproverToken(names.getString(i), process, ctx)) {
+                    if (user != null && !users.contains(user)) {
+                        users.add(user);
+                    }
                 }
             }
         }
@@ -1305,6 +1414,121 @@ public class WorkflowService {
             userDao.findById(process.getUserId().getFatherId()).ifPresent(users::add);
         }
         return users;
+    }
+
+    private List<User> resolveApproverToken(String rawToken, ProcessList process, Map<String, Object> ctx) {
+        List<User> users = new ArrayList<>();
+        String token = trim(rawToken);
+        if (token.isEmpty()) {
+            return users;
+        }
+        if ("applicant".equals(token) || "initiator".equals(token)) {
+            if (process.getUserId() != null) {
+                users.add(process.getUserId());
+            }
+            return users;
+        }
+        if ("leader".equals(token) || token.startsWith("leader:")) {
+            int levels = 1;
+            if (token.startsWith("leader:")) {
+                try {
+                    levels = Math.max(1, Integer.parseInt(token.substring(7).trim()));
+                } catch (Exception ignored) {
+                    levels = 1;
+                }
+            }
+            Long currentId = process.getUserId() == null ? null : process.getUserId().getFatherId();
+            for (int i = 0; i < levels && currentId != null; i++) {
+                User leader = userDao.findById(currentId).orElse(null);
+                if (leader == null) {
+                    break;
+                }
+                if (i == levels - 1) {
+                    users.add(leader);
+                }
+                currentId = leader.getFatherId();
+            }
+            return users;
+        }
+        if (token.startsWith("role:")) {
+            String key = token.substring(5).trim();
+            Long roleId = resolveRoleId(key);
+            if (roleId != null) {
+                for (Long userId : jdbc.queryForList(
+                        "SELECT user_id FROM aoa_user WHERE role_id = ? AND (is_lock IS NULL OR is_lock = 0) ORDER BY user_id", Long.class, roleId)) {
+                    userDao.findById(userId).ifPresent(users::add);
+                }
+            }
+            return users;
+        }
+        if (token.startsWith("dept:")) {
+            String key = token.substring(5).trim();
+            Long deptId = resolveDeptId(key);
+            if (deptId != null) {
+                for (Long userId : jdbc.queryForList(
+                        "SELECT user_id FROM aoa_user WHERE dept_id = ? AND (is_lock IS NULL OR is_lock = 0) ORDER BY user_id", Long.class, deptId)) {
+                    userDao.findById(userId).ifPresent(users::add);
+                }
+            }
+            return users;
+        }
+        if (token.startsWith("deptleader:")) {
+            String key = token.substring(11).trim();
+            Long deptId = resolveDeptId(key);
+            if (deptId != null) {
+                List<Long> managers = jdbc.queryForList("SELECT deptmanager FROM aoa_dept WHERE dept_id = ?", Long.class, deptId);
+                if (!managers.isEmpty() && managers.get(0) != null) {
+                    userDao.findById(managers.get(0)).ifPresent(users::add);
+                }
+            }
+            return users;
+        }
+        if (token.startsWith("field:")) {
+            String fieldKey = token.substring(6).trim();
+            Object value = ctx == null ? null : ctx.get(fieldKey);
+            if (value != null && !String.valueOf(value).trim().isEmpty()) {
+                User user = resolveUser(String.valueOf(value));
+                if (user != null) {
+                    users.add(user);
+                }
+            }
+            return users;
+        }
+        User user = resolveUser(token);
+        if (user != null) {
+            users.add(user);
+        }
+        return users;
+    }
+
+    private Long resolveRoleId(String key) {
+        if (key.isEmpty()) {
+            return null;
+        }
+        try {
+            Long id = Long.parseLong(key);
+            Integer exists = jdbc.queryForObject("SELECT COUNT(*) FROM aoa_role_ WHERE role_id = ?", Integer.class, id);
+            return exists != null && exists > 0 ? id : null;
+        } catch (Exception ignored) {
+            // try by name
+        }
+        List<Long> ids = jdbc.queryForList("SELECT role_id FROM aoa_role_ WHERE role_name = ? OR role_name LIKE ? LIMIT 1", Long.class, key, "%" + key + "%");
+        return ids.isEmpty() ? null : ids.get(0);
+    }
+
+    private Long resolveDeptId(String key) {
+        if (key.isEmpty()) {
+            return null;
+        }
+        try {
+            Long id = Long.parseLong(key);
+            Integer exists = jdbc.queryForObject("SELECT COUNT(*) FROM aoa_dept WHERE dept_id = ?", Integer.class, id);
+            return exists != null && exists > 0 ? id : null;
+        } catch (Exception ignored) {
+            // try by name
+        }
+        List<Long> ids = jdbc.queryForList("SELECT dept_id FROM aoa_dept WHERE dept_name = ? OR dept_name LIKE ? LIMIT 1", Long.class, key, "%" + key + "%");
+        return ids.isEmpty() ? null : ids.get(0);
     }
 
     private List<Long> resolveRecipients(JSONObject node, ProcessList process) {
@@ -1577,6 +1801,8 @@ public class WorkflowService {
                 return "汇聚";
             case "subprocess":
                 return "子流程";
+            case "signal":
+                return "信号捕获";
             case "end":
                 return "结束";
             default:
@@ -1604,7 +1830,7 @@ public class WorkflowService {
     public Map<String, Object> processTimeouts() {
         Map<String, Object> result = new LinkedHashMap<>();
         List<Map<String, Object>> rows = jdbc.queryForList(
-                "SELECT t.id, t.instance_id, t.process_id, t.node_id, t.node_name, t.assignee_id, t.reviewed_id, i.workflow_json "
+                "SELECT t.id, t.instance_id, t.process_id, t.node_id, t.node_name, t.assignee_id, t.reviewed_id, t.sla_level, i.workflow_json "
                         + "FROM ai_workflow_task t JOIN ai_workflow_instance i ON i.id = t.instance_id "
                         + "WHERE t.status = 'pending' AND t.due_at IS NOT NULL AND t.due_at <= NOW() AND i.status = 'running' ORDER BY t.id");
         int processed = 0;
@@ -1618,13 +1844,32 @@ public class WorkflowService {
                 String nodeName = row.get("node_name") == null ? "" : String.valueOf(row.get("node_name"));
                 Long assigneeId = toLong(row.get("assignee_id"));
                 Long reviewedId = toLong(row.get("reviewed_id"));
+                int slaLevel = (int) num(row.get("sla_level"));
                 JSONObject wf = JSON.parseObject(String.valueOf(row.get("workflow_json")));
                 JSONObject node = findNode(wf, nodeId);
-                String action = node == null ? "notify" : node.getString("timeoutAction");
-                if (action == null || action.isEmpty()) {
+                JSONArray levels = node == null ? null : node.getJSONArray("slaLevels");
+                if (levels == null || levels.isEmpty()) {
+                    levels = new JSONArray();
+                    if (node != null && node.getDoubleValue("timeoutHours") > 0) {
+                        JSONObject level = new JSONObject(true);
+                        level.put("afterHours", node.getDoubleValue("timeoutHours"));
+                        String action = trim(node.getString("timeoutAction"));
+                        level.put("action", TIMEOUT_ACTIONS.contains(action) ? action : "notify");
+                        level.put("user", trim(node.getString("timeoutUser")));
+                        levels.add(level);
+                    }
+                }
+                if (levels.isEmpty()) {
+                    jdbc.update("UPDATE ai_workflow_task SET due_at = NULL WHERE id = ?", taskId);
+                    continue;
+                }
+                int levelIndex = Math.min(Math.max(0, slaLevel), levels.size() - 1);
+                JSONObject level = levels.getJSONObject(levelIndex);
+                String action = trim(level.getString("action"));
+                if (!TIMEOUT_ACTIONS.contains(action)) {
                     action = "notify";
                 }
-                String timeoutUser = node == null ? "" : trim(node.getString("timeoutUser"));
+                String timeoutUser = trim(level.getString("user"));
                 ProcessList process = processListDao.findById(processId).orElse(null);
                 if (process == null) {
                     jdbc.update("UPDATE ai_workflow_task SET due_at = NULL WHERE id = ?", taskId);
@@ -1636,10 +1881,12 @@ public class WorkflowService {
                 detail.put("processId", processId);
                 detail.put("nodeName", nodeName);
                 detail.put("action", action);
+                detail.put("level", levelIndex + 1);
+                boolean taskEnded = false;
                 if ("escalate".equals(action)) {
                     User target = resolveUser(timeoutUser);
                     if (target != null && !target.getUserId().equals(assigneeId)) {
-                        jdbc.update("UPDATE ai_workflow_task SET assignee_id = ?, due_at = NULL WHERE id = ?", target.getUserId(), taskId);
+                        jdbc.update("UPDATE ai_workflow_task SET assignee_id = ? WHERE id = ?", target.getUserId(), taskId);
                         if (reviewedId != null) {
                             jdbc.update("UPDATE aoa_reviewed SET user_id = ? WHERE reviewed_id = ? AND status_id = 23", target.getUserId(), reviewedId);
                         } else {
@@ -1649,14 +1896,13 @@ public class WorkflowService {
                         notify(applicantId, target.getUserId(), "【超时升级】" + process.getProcessName(),
                                 "节点「" + nodeName + "」超时未处理，已升级由您审批");
                         log(instanceId, processId, nodeId, nodeName, "timeout",
-                                "节点「" + nodeName + "」超时，已升级给 " + target.getRealName(), assigneeId);
+                                "节点「" + nodeName + "」超时（第 " + (levelIndex + 1) + " 级），已升级给 " + target.getRealName(), assigneeId);
                         detail.put("escalatedTo", target.getRealName());
                     } else {
-                        jdbc.update("UPDATE ai_workflow_task SET due_at = NULL WHERE id = ?", taskId);
                         notify(applicantId, assigneeId, "【超时提醒】" + process.getProcessName(),
                                 "节点「" + nodeName + "」已超时，请尽快处理");
                         log(instanceId, processId, nodeId, nodeName, "timeout",
-                                "节点「" + nodeName + "」超时，未找到升级对象，已提醒当前审批人", assigneeId);
+                                "节点「" + nodeName + "」超时（第 " + (levelIndex + 1) + " 级），未找到升级对象，已提醒当前审批人", assigneeId);
                     }
                 } else if ("approve".equals(action) || "reject".equals(action)) {
                     boolean approve = "approve".equals(action);
@@ -1667,7 +1913,7 @@ public class WorkflowService {
                     }
                     if (assignee != null && reviewed != null && reviewed.getStatusId() != null && reviewed.getStatusId() == 23L) {
                         log(instanceId, processId, nodeId, nodeName, "timeout",
-                                "节点「" + nodeName + "」超时，系统自动" + (approve ? "批准" : "驳回"), assigneeId);
+                                "节点「" + nodeName + "」超时（第 " + (levelIndex + 1) + " 级），系统自动" + (approve ? "批准" : "驳回"), assigneeId);
                         Map<String, Object> decision = handleDecision(process, assignee, reviewed, approve ? "批准" : "驳回",
                                 approve ? "超时自动批准" : "超时自动驳回", assigneeId);
                         if (decision == null) {
@@ -1676,12 +1922,15 @@ public class WorkflowService {
                     } else {
                         jdbc.update("UPDATE ai_workflow_task SET due_at = NULL WHERE id = ?", taskId);
                     }
+                    taskEnded = true;
                 } else {
-                    jdbc.update("UPDATE ai_workflow_task SET due_at = NULL WHERE id = ?", taskId);
                     notify(applicantId, assigneeId, "【超时提醒】" + process.getProcessName(),
                             "节点「" + nodeName + "」已超时，请尽快处理");
                     log(instanceId, processId, nodeId, nodeName, "timeout",
-                            "节点「" + nodeName + "」超时，已提醒审批人", assigneeId);
+                            "节点「" + nodeName + "」超时（第 " + (levelIndex + 1) + " 级），已提醒审批人", assigneeId);
+                }
+                if (!taskEnded) {
+                    scheduleNextSlaLevel(taskId, levels, levelIndex);
                 }
                 processed++;
                 details.add(detail);
@@ -1694,6 +1943,19 @@ public class WorkflowService {
         result.put("details", details);
         result.put("message", "已处理 " + processed + " 条超时任务");
         return result;
+    }
+
+    private void scheduleNextSlaLevel(Long taskId, JSONArray levels, int currentIndex) {
+        int next = currentIndex + 1;
+        if (next < levels.size()) {
+            double currentHours = levels.getJSONObject(currentIndex).getDoubleValue("afterHours");
+            double nextHours = levels.getJSONObject(next).getDoubleValue("afterHours");
+            long gapMinutes = Math.max(1L, Math.round((nextHours - currentHours) * 60));
+            jdbc.update("UPDATE ai_workflow_task SET sla_level = ?, due_at = DATE_ADD(NOW(), INTERVAL ? MINUTE) WHERE id = ?",
+                    next, gapMinutes, taskId);
+        } else {
+            jdbc.update("UPDATE ai_workflow_task SET due_at = NULL WHERE id = ?", taskId);
+        }
     }
 
     // ------------------------------------------------------------------
@@ -2181,14 +2443,27 @@ public class WorkflowService {
             if ("condition".equals(type)) {
                 String target = null;
                 String matched = null;
+                String expression = node.getString("expression");
+                if (expression != null && !expression.trim().isEmpty()) {
+                    boolean exprHit = false;
+                    try {
+                        exprHit = evaluateExpression(expression, sc.ctx);
+                    } catch (Exception ignored) {
+                        exprHit = false;
+                    }
+                    if (exprHit) {
+                        target = node.getString("expressionTarget");
+                        matched = "命中表达式 " + expression;
+                    }
+                }
                 JSONArray conditions = node.getJSONArray("conditions");
-                if (conditions != null) {
+                if ((target == null || target.isEmpty()) && conditions != null) {
                     for (int i = 0; i < conditions.size(); i++) {
                         JSONObject cond = conditions.getJSONObject(i);
                         Object actual = sc.ctx.get(cond.getString("field"));
                         if (evaluateCondition(actual, cond.getString("operator"), cond.getString("value"))) {
                             target = cond.getString("target");
-                            matched = cond.getString("field") + " " + cond.getString("operator") + " " + cond.getString("value");
+                            matched = "命中条件 " + cond.getString("field") + " " + cond.getString("operator") + " " + cond.getString("value");
                             break;
                         }
                     }
@@ -2196,8 +2471,6 @@ public class WorkflowService {
                 if (target == null || target.isEmpty()) {
                     target = node.getString("defaultTarget");
                     matched = "未命中条件，走默认分支";
-                } else {
-                    matched = "命中条件 " + matched;
                 }
                 JSONObject targetNode = findNode(sc.wf, target);
                 Map<String, Object> stepItem = new LinkedHashMap<>();
@@ -2321,6 +2594,18 @@ public class WorkflowService {
                     sc.rejected = true;
                     return;
                 }
+                simFollow(sc, id, depth);
+                return;
+            }
+            if ("signal".equals(type)) {
+                String signalName = node.getString("signalName") == null ? "" : node.getString("signalName");
+                Map<String, Object> stepItem = new LinkedHashMap<>();
+                stepItem.put("nodeId", id);
+                stepItem.put("nodeName", name);
+                stepItem.put("type", type);
+                stepItem.put("action", "signal");
+                stepItem.put("detail", "等待信号「" + signalName + "」（模拟视为已收到）");
+                sc.steps.add(stepItem);
                 simFollow(sc, id, depth);
                 return;
             }
@@ -2551,6 +2836,840 @@ public class WorkflowService {
             return new java.sql.Timestamp(((java.util.Date) value).getTime()).toLocalDateTime();
         }
         return null;
+    }
+
+    // ------------------------------------------------------------------
+    // Expression evaluation
+    // ------------------------------------------------------------------
+
+    public boolean evaluateExpression(String expression, Map<String, Object> ctx) {
+        if (expression == null || expression.trim().isEmpty()) {
+            return false;
+        }
+        ExprParser parser = new ExprParser(expression, ctx == null ? new HashMap<>() : ctx);
+        Object value = parser.parse();
+        return truthy(value);
+    }
+
+    private static boolean truthy(Object value) {
+        if (value == null) {
+            return false;
+        }
+        if (value instanceof Boolean) {
+            return (Boolean) value;
+        }
+        if (value instanceof Number) {
+            return ((Number) value).doubleValue() != 0;
+        }
+        String text = String.valueOf(value).trim();
+        return !text.isEmpty() && !"false".equalsIgnoreCase(text) && !"0".equals(text);
+    }
+
+    private static class ExprParser {
+        private final String src;
+        private final Map<String, Object> ctx;
+        private int pos;
+
+        ExprParser(String src, Map<String, Object> ctx) {
+            this.src = src;
+            this.ctx = ctx;
+        }
+
+        Object parse() {
+            Object value = parseOr();
+            skipWs();
+            if (pos < src.length()) {
+                throw new IllegalArgumentException("无法解析位置 " + pos + " 附近的字符");
+            }
+            return value;
+        }
+
+        private void skipWs() {
+            while (pos < src.length() && Character.isWhitespace(src.charAt(pos))) {
+                pos++;
+            }
+        }
+
+        private boolean match(String token) {
+            skipWs();
+            if (src.startsWith(token, pos)) {
+                pos += token.length();
+                return true;
+            }
+            return false;
+        }
+
+        private Object parseOr() {
+            Object left = parseAnd();
+            while (match("||")) {
+                Object right = parseAnd();
+                left = truthy(left) || truthy(right);
+            }
+            return left;
+        }
+
+        private Object parseAnd() {
+            Object left = parseNot();
+            while (match("&&")) {
+                Object right = parseNot();
+                left = truthy(left) && truthy(right);
+            }
+            return left;
+        }
+
+        private Object parseNot() {
+            skipWs();
+            if (pos < src.length() && src.charAt(pos) == '!' && !src.startsWith("!=", pos)) {
+                pos++;
+                return !truthy(parseNot());
+            }
+            return parseComparison();
+        }
+
+        private Object parseComparison() {
+            Object left = parsePrimary();
+            skipWs();
+            String[] ops = {">=", "<=", "==", "!=", ">", "<"};
+            for (String op : ops) {
+                if (src.startsWith(op, pos)) {
+                    pos += op.length();
+                    Object right = parsePrimary();
+                    return compare(left, op, right);
+                }
+            }
+            return left;
+        }
+
+        private Object parsePrimary() {
+            skipWs();
+            if (pos >= src.length()) {
+                throw new IllegalArgumentException("表达式不完整");
+            }
+            char c = src.charAt(pos);
+            if (c == '(') {
+                pos++;
+                Object value = parseOr();
+                skipWs();
+                if (pos >= src.length() || src.charAt(pos) != ')') {
+                    throw new IllegalArgumentException("缺少右括号");
+                }
+                pos++;
+                return value;
+            }
+            if (c == '\'' || c == '"') {
+                char quote = c;
+                pos++;
+                StringBuilder sb = new StringBuilder();
+                while (pos < src.length() && src.charAt(pos) != quote) {
+                    sb.append(src.charAt(pos++));
+                }
+                if (pos >= src.length()) {
+                    throw new IllegalArgumentException("字符串未闭合");
+                }
+                pos++;
+                return sb.toString();
+            }
+            if (Character.isDigit(c) || (c == '-' && pos + 1 < src.length() && Character.isDigit(src.charAt(pos + 1)))) {
+                int start = pos;
+                if (c == '-') {
+                    pos++;
+                }
+                while (pos < src.length() && (Character.isDigit(src.charAt(pos)) || src.charAt(pos) == '.')) {
+                    pos++;
+                }
+                return Double.parseDouble(src.substring(start, pos));
+            }
+            if (Character.isLetter(c) || c == '_') {
+                int start = pos;
+                while (pos < src.length() && (Character.isLetterOrDigit(src.charAt(pos)) || src.charAt(pos) == '_' || src.charAt(pos) == '.')) {
+                    pos++;
+                }
+                String name = src.substring(start, pos);
+                skipWs();
+                if (pos < src.length() && src.charAt(pos) == '(') {
+                    pos++;
+                    List<Object> args = new ArrayList<>();
+                    skipWs();
+                    if (pos < src.length() && src.charAt(pos) != ')') {
+                        args.add(parseOr());
+                        while (match(",")) {
+                            args.add(parseOr());
+                        }
+                    }
+                    skipWs();
+                    if (pos >= src.length() || src.charAt(pos) != ')') {
+                        throw new IllegalArgumentException("函数缺少右括号");
+                    }
+                    pos++;
+                    return callFunction(name, args);
+                }
+                if ("true".equalsIgnoreCase(name)) {
+                    return true;
+                }
+                if ("false".equalsIgnoreCase(name)) {
+                    return false;
+                }
+                if ("null".equalsIgnoreCase(name)) {
+                    return null;
+                }
+                return ctx.get(name);
+            }
+            throw new IllegalArgumentException("无法识别的字符 '" + c + "'");
+        }
+
+        private Object callFunction(String name, List<Object> args) {
+            if ("contains".equals(name) && args.size() == 2) {
+                return args.get(0) != null && args.get(1) != null && String.valueOf(args.get(0)).contains(String.valueOf(args.get(1)));
+            }
+            if ("startsWith".equals(name) && args.size() == 2) {
+                return args.get(0) != null && args.get(1) != null && String.valueOf(args.get(0)).startsWith(String.valueOf(args.get(1)));
+            }
+            if ("endsWith".equals(name) && args.size() == 2) {
+                return args.get(0) != null && args.get(1) != null && String.valueOf(args.get(0)).endsWith(String.valueOf(args.get(1)));
+            }
+            if ("len".equals(name) && args.size() == 1) {
+                return args.get(0) == null ? 0 : String.valueOf(args.get(0)).length();
+            }
+            if ("in".equals(name) && args.size() == 2) {
+                if (args.get(0) == null || args.get(1) == null) {
+                    return false;
+                }
+                for (String part : String.valueOf(args.get(1)).split(",")) {
+                    if (part.trim().equals(String.valueOf(args.get(0)).trim())) {
+                        return true;
+                    }
+                }
+                return false;
+            }
+            throw new IllegalArgumentException("不支持的函数 " + name);
+        }
+
+        private Object compare(Object left, String op, Object right) {
+            Double ln = toNumber(left);
+            Double rn = toNumber(right);
+            if (ln != null && rn != null) {
+                switch (op) {
+                    case ">":
+                        return ln > rn;
+                    case ">=":
+                        return ln >= rn;
+                    case "<":
+                        return ln < rn;
+                    case "<=":
+                        return ln <= rn;
+                    case "==":
+                        return ln.doubleValue() == rn.doubleValue();
+                    case "!=":
+                        return ln.doubleValue() != rn.doubleValue();
+                    default:
+                        return false;
+                }
+            }
+            String ls = left == null ? "" : String.valueOf(left);
+            String rs = right == null ? "" : String.valueOf(right);
+            switch (op) {
+                case "==":
+                    return ls.equals(rs);
+                case "!=":
+                    return !ls.equals(rs);
+                case ">":
+                    return ls.compareTo(rs) > 0;
+                case ">=":
+                    return ls.compareTo(rs) >= 0;
+                case "<":
+                    return ls.compareTo(rs) < 0;
+                case "<=":
+                    return ls.compareTo(rs) <= 0;
+                default:
+                    return false;
+            }
+        }
+
+        private Double toNumber(Object value) {
+            if (value == null) {
+                return null;
+            }
+            if (value instanceof Number) {
+                return ((Number) value).doubleValue();
+            }
+            try {
+                return Double.parseDouble(String.valueOf(value).trim());
+            } catch (Exception e) {
+                return null;
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Signals & boundary events
+    // ------------------------------------------------------------------
+
+    public Map<String, Object> signal(Long processId, String signalName, Long operatorId) {
+        Map<String, Object> result = new LinkedHashMap<>();
+        String name = signalName == null ? "" : signalName.trim();
+        List<Map<String, Object>> instances = jdbc.queryForList(
+                "SELECT id, workflow_json, current_node_ids FROM ai_workflow_instance WHERE process_id = ? AND status = 'running' ORDER BY id", processId);
+        if (instances.isEmpty()) {
+            result.put("success", false);
+            result.put("message", "流程当前没有运行中的实例");
+            return result;
+        }
+        ProcessList process = processListDao.findById(processId).orElse(null);
+        if (process == null) {
+            result.put("success", false);
+            result.put("message", "流程申请不存在");
+            return result;
+        }
+        int handled = 0;
+        List<String> details = new ArrayList<>();
+        for (Map<String, Object> inst : instances) {
+            Long instanceId = toLong(inst.get("id"));
+            JSONObject wf = JSON.parseObject(String.valueOf(inst.get("workflow_json")));
+            Set<String> active = parseActive(inst.get("current_node_ids"));
+            if (active.isEmpty()) {
+                continue;
+            }
+            for (String nodeId : new ArrayList<>(active)) {
+                JSONObject node = findNode(wf, nodeId);
+                if (node == null) {
+                    continue;
+                }
+                String type = node.getString("type");
+                if ("approve".equals(type) || "joint".equals(type)) {
+                    String boundarySignal = node.getString("boundarySignal");
+                    if (boundarySignal == null || boundarySignal.isEmpty() || (!name.isEmpty() && !boundarySignal.equals(name))) {
+                        continue;
+                    }
+                    String target = node.getString("boundaryTarget");
+                    if (target == null || target.isEmpty() || findNode(wf, target) == null) {
+                        continue;
+                    }
+                    List<Long> reviewedIds = jdbc.queryForList(
+                            "SELECT reviewed_id FROM ai_workflow_task WHERE instance_id = ? AND node_id = ? AND status = 'pending' AND reviewed_id IS NOT NULL",
+                            Long.class, instanceId, nodeId);
+                    jdbc.update("UPDATE ai_workflow_task SET status = 'skipped', advice = ? WHERE instance_id = ? AND node_id = ? AND status = 'pending'",
+                            "边界信号「" + boundarySignal + "」中断", instanceId, nodeId);
+                    for (Long rid : reviewedIds) {
+                        jdbc.update("UPDATE aoa_reviewed SET status_id = 32, advice = ?, reviewed_time = NOW() WHERE reviewed_id = ? AND status_id = 23",
+                                "边界信号「" + boundarySignal + "」中断", rid);
+                    }
+                    active.remove(nodeId);
+                    log(instanceId, processId, nodeId, node.getString("name"), "boundary",
+                            "收到信号「" + boundarySignal + "」，触发边界事件，节点「" + node.getString("name") + "」被中断 → " + nodeNameOf(wf, target), operatorId);
+                    ExecContext ec = new ExecContext();
+                    ec.instanceId = instanceId;
+                    ec.process = process;
+                    ec.wf = wf;
+                    ec.ctx = buildContext(process, loadFormValues(processId));
+                    ec.operatorId = operatorId;
+                    ec.active = active;
+                    advanceFrom(ec, target, "boundary:" + nodeId + ":" + target, 0);
+                    active = ec.active;
+                    handled++;
+                    details.add("边界事件：" + node.getString("name"));
+                    if (ec.completed) {
+                        continue;
+                    }
+                    if (active.isEmpty()) {
+                        completeInstance(instanceId, process, true, operatorId, "边界事件结束流程");
+                        continue;
+                    }
+                    saveActive(instanceId, active);
+                }
+            }
+            for (String nodeId : new ArrayList<>(active)) {
+                JSONObject node = findNode(wf, nodeId);
+                if (node == null || !"signal".equals(node.getString("type"))) {
+                    continue;
+                }
+                String signalNameOnNode = node.getString("signalName");
+                if (signalNameOnNode == null || signalNameOnNode.isEmpty() || (!name.isEmpty() && !signalNameOnNode.equals(name))) {
+                    continue;
+                }
+                active.remove(nodeId);
+                log(instanceId, processId, nodeId, node.getString("name"), "signal",
+                        "收到信号「" + signalNameOnNode + "」，节点「" + node.getString("name") + "」继续流转", operatorId);
+                ExecContext ec = new ExecContext();
+                ec.instanceId = instanceId;
+                ec.process = process;
+                ec.wf = wf;
+                ec.ctx = buildContext(process, loadFormValues(processId));
+                ec.operatorId = operatorId;
+                ec.active = active;
+                followOutgoing(ec, nodeId, 0);
+                active = ec.active;
+                handled++;
+                details.add("信号节点：" + node.getString("name"));
+                if (ec.completed) {
+                    continue;
+                }
+                if (active.isEmpty()) {
+                    completeInstance(instanceId, process, true, operatorId, "流程结束");
+                    continue;
+                }
+                saveActive(instanceId, active);
+            }
+        }
+        if (handled == 0) {
+            result.put("success", false);
+            result.put("message", "没有等待该信号的节点");
+            return result;
+        }
+        Integer running = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM ai_workflow_instance WHERE process_id = ? AND status = 'running'", Integer.class, processId);
+        if (running == null || running == 0) {
+            process.setStatusId(25L);
+            processListDao.save(process);
+        } else if (process.getStatusId() != null && process.getStatusId() == 23L) {
+            process.setStatusId(24L);
+            processListDao.save(process);
+        }
+        result.put("success", true);
+        result.put("handled", handled);
+        result.put("details", details);
+        result.put("message", "信号「" + (name.isEmpty() ? "*" : name) + "」已送达，处理 " + handled + " 个等待节点");
+        return result;
+    }
+
+    // ------------------------------------------------------------------
+    // Change impact analysis & instance migration
+    // ------------------------------------------------------------------
+
+    public Map<String, Object> analyzeImpact(String oldWorkflowJson, String newWorkflowJson) {
+        Map<String, Object> impact = new LinkedHashMap<>();
+        JSONObject oldWf = parseObject(oldWorkflowJson);
+        JSONObject newWf = parseObject(newWorkflowJson);
+        Map<String, JSONObject> oldNodes = new LinkedHashMap<>();
+        Map<String, JSONObject> newNodes = new LinkedHashMap<>();
+        if (oldWf != null && oldWf.getJSONArray("nodes") != null) {
+            for (int i = 0; i < oldWf.getJSONArray("nodes").size(); i++) {
+                JSONObject node = oldWf.getJSONArray("nodes").getJSONObject(i);
+                oldNodes.put(node.getString("id"), node);
+            }
+        }
+        if (newWf != null && newWf.getJSONArray("nodes") != null) {
+            for (int i = 0; i < newWf.getJSONArray("nodes").size(); i++) {
+                JSONObject node = newWf.getJSONArray("nodes").getJSONObject(i);
+                newNodes.put(node.getString("id"), node);
+            }
+        }
+        List<Map<String, Object>> added = new ArrayList<>();
+        List<Map<String, Object>> removed = new ArrayList<>();
+        List<Map<String, Object>> changed = new ArrayList<>();
+        for (JSONObject node : newNodes.values()) {
+            if (!oldNodes.containsKey(node.getString("id"))) {
+                Map<String, Object> item = new LinkedHashMap<>();
+                item.put("id", node.getString("id"));
+                item.put("name", node.getString("name"));
+                item.put("type", node.getString("type"));
+                added.add(item);
+            }
+        }
+        for (JSONObject node : oldNodes.values()) {
+            if (!newNodes.containsKey(node.getString("id"))) {
+                Map<String, Object> item = new LinkedHashMap<>();
+                item.put("id", node.getString("id"));
+                item.put("name", node.getString("name"));
+                item.put("type", node.getString("type"));
+                removed.add(item);
+            }
+        }
+        for (JSONObject oldNode : oldNodes.values()) {
+            JSONObject newNode = newNodes.get(oldNode.getString("id"));
+            if (newNode == null) {
+                continue;
+            }
+            List<String> changes = new ArrayList<>();
+            if (!trim(oldNode.getString("name")).equals(trim(newNode.getString("name")))) {
+                changes.add("名称：" + oldNode.getString("name") + " → " + newNode.getString("name"));
+            }
+            if (!trim(oldNode.getString("type")).equals(trim(newNode.getString("type")))) {
+                changes.add("类型：" + oldNode.getString("type") + " → " + newNode.getString("type"));
+            }
+            if (!String.valueOf(oldNode.get("approvers")).equals(String.valueOf(newNode.get("approvers")))) {
+                changes.add("审批人变更");
+            }
+            if (!trim(oldNode.getString("mode")).equals(trim(newNode.getString("mode")))) {
+                changes.add("审批模式变更");
+            }
+            if (!String.valueOf(oldNode.get("conditions")).equals(String.valueOf(newNode.get("conditions")))
+                    || !trim(oldNode.getString("defaultTarget")).equals(trim(newNode.getString("defaultTarget")))
+                    || !trim(oldNode.getString("expression")).equals(trim(newNode.getString("expression")))
+                    || !trim(oldNode.getString("expressionTarget")).equals(trim(newNode.getString("expressionTarget")))) {
+                changes.add("分支条件变更");
+            }
+            if (!String.valueOf(oldNode.get("slaLevels")).equals(String.valueOf(newNode.get("slaLevels")))) {
+                changes.add("SLA 策略变更");
+            }
+            if (!trim(oldNode.getString("boundarySignal")).equals(trim(newNode.getString("boundarySignal")))
+                    || !trim(oldNode.getString("boundaryTarget")).equals(trim(newNode.getString("boundaryTarget")))) {
+                changes.add("边界信号变更");
+            }
+            if (!changes.isEmpty()) {
+                Map<String, Object> item = new LinkedHashMap<>();
+                item.put("id", oldNode.getString("id"));
+                item.put("name", newNode.getString("name"));
+                item.put("changes", changes);
+                changed.add(item);
+            }
+        }
+        Set<String> oldEdges = new LinkedHashSet<>();
+        Set<String> newEdges = new LinkedHashSet<>();
+        if (oldWf != null && oldWf.getJSONArray("edges") != null) {
+            for (int i = 0; i < oldWf.getJSONArray("edges").size(); i++) {
+                JSONObject edge = oldWf.getJSONArray("edges").getJSONObject(i);
+                oldEdges.add(edge.getString("source") + "->" + edge.getString("target"));
+            }
+        }
+        if (newWf != null && newWf.getJSONArray("edges") != null) {
+            for (int i = 0; i < newWf.getJSONArray("edges").size(); i++) {
+                JSONObject edge = newWf.getJSONArray("edges").getJSONObject(i);
+                newEdges.add(edge.getString("source") + "->" + edge.getString("target"));
+            }
+        }
+        List<String> addedEdges = new ArrayList<>();
+        for (String edge : newEdges) {
+            if (!oldEdges.contains(edge)) {
+                addedEdges.add(edge);
+            }
+        }
+        List<String> removedEdges = new ArrayList<>();
+        for (String edge : oldEdges) {
+            if (!newEdges.contains(edge)) {
+                removedEdges.add(edge);
+            }
+        }
+        impact.put("addedNodes", added);
+        impact.put("removedNodes", removed);
+        impact.put("changedNodes", changed);
+        impact.put("addedEdges", addedEdges);
+        impact.put("removedEdges", removedEdges);
+        impact.put("changed", !added.isEmpty() || !removed.isEmpty() || !changed.isEmpty() || !addedEdges.isEmpty() || !removedEdges.isEmpty());
+        return impact;
+    }
+
+    public long runningInstanceCount(Long templateId) {
+        if (templateId == null) {
+            return 0;
+        }
+        Long count = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM ai_workflow_instance WHERE template_id = ? AND status = 'running' AND parent_instance_id IS NULL",
+                Long.class, templateId);
+        return count == null ? 0 : count;
+    }
+
+    public Map<String, Object> migrateInstances(Long templateId, String newWorkflowJson, Long operatorId) {
+        Map<String, Object> result = new LinkedHashMap<>();
+        JSONObject newWf = parseObject(newWorkflowJson);
+        if (newWf == null || newWf.getJSONArray("nodes") == null) {
+            result.put("success", false);
+            result.put("message", "新流程图不存在");
+            return result;
+        }
+        Map<String, JSONObject> newNodeById = new LinkedHashMap<>();
+        Map<String, JSONObject> newNodeByName = new LinkedHashMap<>();
+        for (int i = 0; i < newWf.getJSONArray("nodes").size(); i++) {
+            JSONObject node = newWf.getJSONArray("nodes").getJSONObject(i);
+            newNodeById.put(node.getString("id"), node);
+            newNodeByName.put(trim(node.getString("name")) + "|" + trim(node.getString("type")), node);
+        }
+        List<Map<String, Object>> instances = jdbc.queryForList(
+                "SELECT id, process_id, workflow_json, current_node_ids FROM ai_workflow_instance WHERE template_id = ? AND status = 'running' AND parent_instance_id IS NULL ORDER BY id",
+                templateId);
+        int migrated = 0;
+        int skipped = 0;
+        List<Map<String, Object>> details = new ArrayList<>();
+        for (Map<String, Object> inst : instances) {
+            Long instanceId = toLong(inst.get("id"));
+            Long processId = toLong(inst.get("process_id"));
+            JSONObject oldWf = parseObject(inst.get("workflow_json"));
+            Set<String> active = parseActive(inst.get("current_node_ids"));
+            Set<String> mapped = new LinkedHashSet<>();
+            boolean ok = true;
+            List<String> unmapped = new ArrayList<>();
+            for (String nodeId : active) {
+                if (newNodeById.containsKey(nodeId)) {
+                    mapped.add(nodeId);
+                    continue;
+                }
+                JSONObject oldNode = oldWf == null ? null : findNode(oldWf, nodeId);
+                JSONObject byName = oldNode == null ? null : newNodeByName.get(trim(oldNode.getString("name")) + "|" + trim(oldNode.getString("type")));
+                if (byName != null) {
+                    mapped.add(byName.getString("id"));
+                } else {
+                    ok = false;
+                    unmapped.add(nodeId);
+                }
+            }
+            Map<String, Object> detail = new LinkedHashMap<>();
+            detail.put("instanceId", instanceId);
+            detail.put("processId", processId);
+            if (ok) {
+                jdbc.update("UPDATE ai_workflow_instance SET workflow_json = ?, current_node_ids = ? WHERE id = ?",
+                        newWorkflowJson, mapped.isEmpty() ? null : String.join(",", mapped), instanceId);
+                log(instanceId, processId, null, null, "migrate", "流程实例已迁移到新版本流程图", operatorId);
+                migrated++;
+                detail.put("migrated", true);
+            } else {
+                skipped++;
+                detail.put("migrated", false);
+                detail.put("unmappedNodes", unmapped);
+            }
+            details.add(detail);
+        }
+        result.put("success", true);
+        result.put("migrated", migrated);
+        result.put("skipped", skipped);
+        result.put("details", details);
+        result.put("message", "已迁移 " + migrated + " 个运行中实例" + (skipped > 0 ? "，" + skipped + " 个因节点无法映射被跳过" : ""));
+        return result;
+    }
+
+    // ------------------------------------------------------------------
+    // Process mining
+    // ------------------------------------------------------------------
+
+    public Map<String, Object> mining(Long templateId, Integer days) {
+        int windowDays = days == null || days <= 0 ? 30 : Math.min(days, 365);
+        StringBuilder sql = new StringBuilder(
+                "SELECT i.id, i.process_id, i.template_id, i.status, i.created_at, i.finished_at, p.process_name "
+                        + "FROM ai_workflow_instance i LEFT JOIN aoa_process_list p ON p.process_id = i.process_id "
+                        + "WHERE i.parent_instance_id IS NULL AND i.created_at >= DATE_SUB(NOW(), INTERVAL ? DAY)");
+        List<Object> args = new ArrayList<>();
+        args.add(windowDays);
+        if (templateId != null) {
+            sql.append(" AND i.template_id = ?");
+            args.add(templateId);
+        }
+        sql.append(" ORDER BY i.id");
+        List<Map<String, Object>> instances = jdbc.queryForList(sql.toString(), args.toArray());
+        Map<Long, Map<String, Object>> instanceById = new LinkedHashMap<>();
+        for (Map<String, Object> inst : instances) {
+            instanceById.put(toLong(inst.get("id")), inst);
+        }
+        Map<String, List<Map<String, Object>>> logsByInstance = new LinkedHashMap<>();
+        Map<String, Integer> variantCount = new LinkedHashMap<>();
+        Map<String, Long> variantDuration = new LinkedHashMap<>();
+        Map<String, Integer> variantApproved = new LinkedHashMap<>();
+        Map<String, List<Long>> nodeWaits = new LinkedHashMap<>();
+        Map<String, Integer> nodeRejects = new LinkedHashMap<>();
+        Map<String, Integer> nodeVisits = new LinkedHashMap<>();
+        List<Map<String, Object>> deviations = new ArrayList<>();
+        Map<String, Integer> throughput = new LinkedHashMap<>();
+        if (!instances.isEmpty()) {
+            List<Map<String, Object>> logs = jdbc.queryForList(
+                    "SELECT instance_id, node_id, node_name, action, detail, created_at FROM ai_workflow_log WHERE instance_id IN (SELECT id FROM ai_workflow_instance WHERE parent_instance_id IS NULL AND created_at >= DATE_SUB(NOW(), INTERVAL ? DAY)"
+                            + (templateId != null ? " AND template_id = ?" : "") + ") ORDER BY instance_id, id",
+                    args.toArray());
+            for (Map<String, Object> log : logs) {
+                String key = String.valueOf(log.get("instance_id"));
+                logsByInstance.computeIfAbsent(key, k -> new ArrayList<>()).add(log);
+            }
+        }
+        for (Map.Entry<Long, Map<String, Object>> entry : instanceById.entrySet()) {
+            Long instanceId = entry.getKey();
+            Map<String, Object> inst = entry.getValue();
+            List<Map<String, Object>> logs = logsByInstance.getOrDefault(String.valueOf(instanceId), new ArrayList<>());
+            List<String> path = new ArrayList<>();
+            Map<String, LocalDateTime> enterTimes = new HashMap<>();
+            List<String> deviationActions = new ArrayList<>();
+            for (Map<String, Object> log : logs) {
+                String action = String.valueOf(log.get("action"));
+                String nodeName = log.get("node_name") == null ? "" : String.valueOf(log.get("node_name"));
+                if ("enter".equals(action)) {
+                    enterTimes.put(nodeName, toLocalDateTime(log.get("created_at")));
+                    nodeVisits.merge(nodeName, 1, Integer::sum);
+                }
+                if ("approve".equals(action) || "reject".equals(action)) {
+                    LocalDateTime entered = enterTimes.get(nodeName);
+                    LocalDateTime acted = toLocalDateTime(log.get("created_at"));
+                    if (entered != null && acted != null) {
+                        long minutes = Math.max(0, java.time.Duration.between(entered, acted).toMinutes());
+                        nodeWaits.computeIfAbsent(nodeName, k -> new ArrayList<>()).add(minutes);
+                    }
+                    if ("reject".equals(action)) {
+                        nodeRejects.merge(nodeName, 1, Integer::sum);
+                    }
+                }
+                if ("reject".equals(action) || "skip".equals(action) || "timeout".equals(action) || "boundary".equals(action)
+                        || "cancel".equals(action) || "terminate".equals(action) || "urge".equals(action)) {
+                    deviationActions.add(action + (nodeName.isEmpty() ? "" : ":" + nodeName));
+                }
+                if (nodeName != null && !nodeName.isEmpty() && !"urge".equals(action) && !"form_edit".equals(action)) {
+                    if (path.isEmpty() || !path.get(path.size() - 1).equals(nodeName)) {
+                        path.add(nodeName);
+                    }
+                }
+            }
+            String variantKey = path.isEmpty() ? "（无节点记录）" : String.join(" → ", path);
+            variantCount.merge(variantKey, 1, Integer::sum);
+            LocalDateTime created = toLocalDateTime(inst.get("created_at"));
+            LocalDateTime finished = toLocalDateTime(inst.get("finished_at"));
+            if (created != null && finished != null) {
+                long minutes = Math.max(0, java.time.Duration.between(created, finished).toMinutes());
+                variantDuration.merge(variantKey, minutes, Long::sum);
+                String day = finished.toLocalDate().toString();
+                throughput.merge(day, 1, Integer::sum);
+            }
+            if ("approved".equals(String.valueOf(inst.get("status")))) {
+                variantApproved.merge(variantKey, 1, Integer::sum);
+            }
+            if (!deviationActions.isEmpty()) {
+                Map<String, Object> item = new LinkedHashMap<>();
+                item.put("instanceId", instanceId);
+                item.put("processId", toLong(inst.get("process_id")));
+                item.put("title", inst.get("process_name") == null ? "" : inst.get("process_name"));
+                item.put("status", inst.get("status"));
+                item.put("actions", deviationActions);
+                deviations.add(item);
+            }
+        }
+        List<Map<String, Object>> variants = new ArrayList<>();
+        for (Map.Entry<String, Integer> entry : variantCount.entrySet()) {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("path", entry.getKey());
+            item.put("count", entry.getValue());
+            long totalDuration = variantDuration.getOrDefault(entry.getKey(), 0L);
+            item.put("avgMinutes", entry.getValue() == 0 ? 0 : Math.round((double) totalDuration / entry.getValue()));
+            item.put("approved", variantApproved.getOrDefault(entry.getKey(), 0));
+            variants.add(item);
+        }
+        variants.sort((a, b) -> ((Integer) b.get("count")).compareTo((Integer) a.get("count")));
+        if (variants.size() > 10) {
+            variants = new ArrayList<>(variants.subList(0, 10));
+        }
+        List<Map<String, Object>> nodeStats = new ArrayList<>();
+        for (Map.Entry<String, List<Long>> entry : nodeWaits.entrySet()) {
+            List<Long> waits = entry.getValue();
+            long sum = 0;
+            long max = 0;
+            for (Long wait : waits) {
+                sum += wait;
+                max = Math.max(max, wait);
+            }
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("nodeName", entry.getKey());
+            item.put("visits", nodeVisits.getOrDefault(entry.getKey(), waits.size()));
+            item.put("avgWaitMinutes", waits.isEmpty() ? 0 : Math.round((double) sum / waits.size()));
+            item.put("maxWaitMinutes", max);
+            item.put("rejects", nodeRejects.getOrDefault(entry.getKey(), 0));
+            nodeStats.add(item);
+        }
+        nodeStats.sort((a, b) -> ((Long) b.get("avgWaitMinutes")).compareTo((Long) a.get("avgWaitMinutes")));
+        List<Map<String, Object>> throughputList = new ArrayList<>();
+        List<String> daysList = new ArrayList<>(throughput.keySet());
+        java.util.Collections.sort(daysList);
+        for (String day : daysList) {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("day", day);
+            item.put("finished", throughput.get(day));
+            throughputList.add(item);
+        }
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("success", true);
+        result.put("windowDays", windowDays);
+        result.put("totalInstances", instances.size());
+        result.put("variants", variants);
+        result.put("nodeStats", nodeStats);
+        result.put("deviations", deviations.size() > 20 ? new ArrayList<>(deviations.subList(0, 20)) : deviations);
+        result.put("deviationCount", deviations.size());
+        result.put("throughput", throughputList);
+        return result;
+    }
+
+    // ------------------------------------------------------------------
+    // Batch operations
+    // ------------------------------------------------------------------
+
+    public Map<String, Object> batchTerminate(List<Long> processIds, Long operatorId) {
+        Map<String, Object> result = new LinkedHashMap<>();
+        int terminated = 0;
+        List<Long> skipped = new ArrayList<>();
+        if (processIds != null) {
+            for (Long processId : processIds) {
+                if (processId == null) {
+                    continue;
+                }
+                List<Map<String, Object>> instances = jdbc.queryForList(
+                        "SELECT id FROM ai_workflow_instance WHERE process_id = ? AND status = 'running'", processId);
+                if (instances.isEmpty()) {
+                    skipped.add(processId);
+                    continue;
+                }
+                for (Map<String, Object> inst : instances) {
+                    Long instanceId = toLong(inst.get("id"));
+                    jdbc.update("UPDATE ai_workflow_instance SET status = 'cancelled', current_node_ids = NULL, finished_at = NOW() WHERE id = ?", instanceId);
+                    jdbc.update("UPDATE ai_workflow_task SET status = 'skipped', advice = '管理员终止流程' WHERE instance_id = ? AND status = 'pending'", instanceId);
+                    jdbc.update("DELETE FROM ai_workflow_join WHERE instance_id = ?", instanceId);
+                }
+                jdbc.update("UPDATE aoa_reviewed SET status_id = 32, advice = '管理员终止流程', reviewed_time = NOW() WHERE pro_id = ? AND status_id = 23", processId);
+                jdbc.update("UPDATE aoa_process_list SET status_id = 30 WHERE process_id = ?", processId);
+                List<Map<String, Object>> rootRows = jdbc.queryForList(
+                        "SELECT process_id, process_user_id, process_name FROM aoa_process_list WHERE process_id = ?", processId);
+                if (!rootRows.isEmpty()) {
+                    Long applicantId = toLong(rootRows.get(0).get("process_user_id"));
+                    String title = rootRows.get(0).get("process_name") == null ? "流程申请" : String.valueOf(rootRows.get(0).get("process_name"));
+                    notify(operatorId, applicantId, "【流程终止】" + title, "管理员已终止您的流程申请：" + title);
+                    log(toLong(instances.get(0).get("id")), processId, null, null, "terminate", "管理员终止流程", operatorId);
+                }
+                terminated++;
+            }
+        }
+        result.put("success", true);
+        result.put("terminated", terminated);
+        result.put("skipped", skipped);
+        result.put("message", "已终止 " + terminated + " 个流程" + (skipped.isEmpty() ? "" : "，" + skipped.size() + " 个无运行中实例被跳过"));
+        return result;
+    }
+
+    public Map<String, Object> batchTransfer(List<Long> processIds, String targetKey, String advice, Long operatorId) {
+        Map<String, Object> result = new LinkedHashMap<>();
+        User target = resolveUser(targetKey);
+        if (target == null) {
+            result.put("success", false);
+            result.put("message", "未找到转办对象，请填写正确的账号或姓名");
+            return result;
+        }
+        int transferred = 0;
+        List<Long> skipped = new ArrayList<>();
+        if (processIds != null) {
+            for (Long processId : processIds) {
+                if (processId == null) {
+                    continue;
+                }
+                List<Map<String, Object>> tasks = jdbc.queryForList(
+                        "SELECT t.id, t.instance_id, t.node_id, t.node_name, t.assignee_id, t.reviewed_id FROM ai_workflow_task t "
+                                + "JOIN ai_workflow_instance i ON i.id = t.instance_id "
+                                + "WHERE t.process_id = ? AND t.status = 'pending' AND i.status = 'running'", processId);
+                if (tasks.isEmpty()) {
+                    skipped.add(processId);
+                    continue;
+                }
+                List<Map<String, Object>> processRows = jdbc.queryForList(
+                        "SELECT process_name, process_user_id FROM aoa_process_list WHERE process_id = ?", processId);
+                Long applicantId = processRows.isEmpty() ? null : toLong(processRows.get(0).get("process_user_id"));
+                String title = processRows.isEmpty() || processRows.get(0).get("process_name") == null ? "流程申请" : String.valueOf(processRows.get(0).get("process_name"));
+                for (Map<String, Object> task : tasks) {
+                    Long taskId = toLong(task.get("id"));
+                    Long instanceId = toLong(task.get("instance_id"));
+                    Long reviewedId = toLong(task.get("reviewed_id"));
+                    jdbc.update("UPDATE ai_workflow_task SET assignee_id = ? WHERE id = ?", target.getUserId(), taskId);
+                    if (reviewedId != null) {
+                        jdbc.update("UPDATE aoa_reviewed SET user_id = ? WHERE reviewed_id = ? AND status_id = 23", target.getUserId(), reviewedId);
+                    }
+                    log(instanceId, processId, String.valueOf(task.get("node_id")), String.valueOf(task.get("node_name")), "transfer",
+                            "批量转办给 " + target.getRealName() + (advice == null || advice.trim().isEmpty() ? "" : "：" + advice.trim()), operatorId);
+                }
+                notify(applicantId, target.getUserId(), "【转办】" + title, "流程「" + title + "」已转办由您审批");
+                transferred++;
+            }
+        }
+        result.put("success", true);
+        result.put("transferred", transferred);
+        result.put("skipped", skipped);
+        result.put("target", target.getRealName());
+        result.put("message", "已转办 " + transferred + " 个流程给 " + target.getRealName() + (skipped.isEmpty() ? "" : "，" + skipped.size() + " 个无待办被跳过"));
+        return result;
     }
 
     private JSONArray parseArray(Object raw) {

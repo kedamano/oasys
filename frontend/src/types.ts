@@ -795,6 +795,12 @@ export interface WorkflowCondition {
   target: string;
 }
 
+export interface WorkflowSlaLevel {
+  afterHours: number;
+  action: string;
+  user?: string;
+}
+
 export interface WorkflowNode {
   id: string;
   type:
@@ -807,6 +813,7 @@ export interface WorkflowNode {
     | 'parallel'
     | 'join'
     | 'subprocess'
+    | 'signal'
     | 'end';
   name: string;
   x: number;
@@ -815,13 +822,19 @@ export interface WorkflowNode {
   mode?: string;
   conditions?: WorkflowCondition[];
   defaultTarget?: string;
+  expression?: string;
+  expressionTarget?: string;
   recipients?: string[];
   content?: string;
   timeoutHours?: number;
   timeoutAction?: string;
   timeoutUser?: string;
+  slaLevels?: WorkflowSlaLevel[];
+  boundarySignal?: string;
+  boundaryTarget?: string;
   templateId?: number | null;
   templateName?: string;
+  signalName?: string;
 }
 
 export interface WorkflowEdge {
@@ -981,6 +994,27 @@ export interface WorkflowMonitorResult {
   success: boolean;
   instances: WorkflowMonitorInstance[];
   stats: WorkflowMonitorStats;
+}
+
+export interface WorkflowImpact {
+  addedNodes: { id: string; name: string; type: string }[];
+  removedNodes: { id: string; name: string; type: string }[];
+  changedNodes: { id: string; name: string; changes: string[] }[];
+  addedEdges: string[];
+  removedEdges: string[];
+  changed: boolean;
+  runningInstances?: number;
+}
+
+export interface WorkflowMiningResult {
+  success: boolean;
+  windowDays: number;
+  totalInstances: number;
+  variants: { path: string; count: number; avgMinutes: number; approved: number }[];
+  nodeStats: { nodeName: string; visits: number; avgWaitMinutes: number; maxWaitMinutes: number; rejects: number }[];
+  deviations: { instanceId: number; processId: number; title: string; status: string; actions: string[] }[];
+  deviationCount: number;
+  throughput: { day: string; finished: number }[];
 }
 
 export interface ProcessTemplate {

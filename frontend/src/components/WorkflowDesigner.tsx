@@ -14,6 +14,7 @@ import {
   MousePointer2,
   PlayCircle,
   Plus,
+  Radio,
   Save,
   Send,
   Timer,
@@ -49,10 +50,18 @@ const NODE_META: Record<string, { label: string; color: string; bg: string; desc
   parallel: { label: '并行分支', color: '#0969da', bg: 'var(--accent-subtle)', desc: '同时进入多条分支' },
   join: { label: '汇聚', color: '#0969da', bg: 'var(--accent-subtle)', desc: '等待所有分支到达' },
   subprocess: { label: '子流程', color: '#8250df', bg: 'var(--purple-subtle)', desc: '嵌套调用其他流程' },
+  signal: { label: '信号捕获', color: '#bf3989', bg: 'rgba(191, 57, 137, 0.12)', desc: '等待外部信号触发' },
   end: { label: '结束', color: '#cf222e', bg: 'var(--danger-subtle)', desc: '流程终点' },
 };
 
-const PALETTE_TYPES = ['start', 'approve', 'joint', 'condition', 'message', 'cc', 'parallel', 'join', 'subprocess', 'end'];
+const PALETTE_TYPES = ['start', 'approve', 'joint', 'condition', 'message', 'cc', 'parallel', 'join', 'subprocess', 'signal', 'end'];
+
+const SLA_ACTIONS = [
+  { value: 'notify', label: '提醒审批人' },
+  { value: 'escalate', label: '升级给指定审批人' },
+  { value: 'approve', label: '自动批准' },
+  { value: 'reject', label: '自动驳回' },
+];
 
 const CONDITION_FIELDS = [
   { value: 'amount', label: '金额 amount' },
@@ -92,6 +101,8 @@ function nodeIcon(type: string, size = 14) {
       return <Layers size={size} />;
     case 'subprocess':
       return <Boxes size={size} />;
+    case 'signal':
+      return <Radio size={size} />;
     default:
       return <Flag size={size} />;
   }
@@ -122,6 +133,8 @@ function newNode(type: string, x: number, y: number, approversHint: string[]): W
   } else if (type === 'subprocess') {
     node.templateId = null;
     node.templateName = '';
+  } else if (type === 'signal') {
+    node.signalName = '';
   }
   return node;
 }
@@ -221,12 +234,14 @@ export function WorkflowDesigner({ title, workflow, approversHint = [], template
       prev
         .filter((node) => node.id !== id)
         .map((node) => {
-          if (node.type !== 'condition') return node;
-          return {
-            ...node,
-            conditions: (node.conditions || []).filter((cond) => cond.target !== id),
-            defaultTarget: node.defaultTarget === id ? '' : node.defaultTarget,
-          };
+          const next: WorkflowNode = { ...node };
+          if (next.type === 'condition') {
+            next.conditions = (next.conditions || []).filter((cond) => cond.target !== id);
+            if (next.defaultTarget === id) next.defaultTarget = '';
+            if (next.expressionTarget === id) next.expressionTarget = '';
+          }
+          if (next.boundaryTarget === id) next.boundaryTarget = '';
+          return next;
         }),
     );
     setEdges((prev) => prev.filter((edge) => edge.source !== id && edge.target !== id));
@@ -361,7 +376,9 @@ export function WorkflowDesigner({ title, workflow, approversHint = [], template
           if (cond.target && adjacency.has(node.id)) adjacency.get(node.id)!.push(cond.target);
         });
         if (node.defaultTarget && adjacency.has(node.id)) adjacency.get(node.id)!.push(node.defaultTarget);
+        if (node.expressionTarget && adjacency.has(node.id)) adjacency.get(node.id)!.push(node.expressionTarget);
       }
+      if (node.boundaryTarget && adjacency.has(node.id)) adjacency.get(node.id)!.push(node.boundaryTarget);
     });
     const layer = new Map<string, number>();
     layer.set(start.id, 0);
@@ -395,15 +412,55 @@ export function WorkflowDesigner({ title, workflow, approversHint = [], template
       if ((node.type === 'approve' || node.type === 'joint') && (!node.approvers || node.approvers.length === 0)) {
         return `节点「${node.name}」至少需要配置一位审批人`;
       }
-      if (node.type === 'condition') {
-        const validConds = (node.conditions || []).filter((cond) => cond.field && cond.operator && cond.value && cond.target);
-        if (validConds.length === 0 && !node.defaultTarget) {
-          return `条件分支「${node.name}」至少需要配置一个条件或默认分支`;
+      if ((node.type === 'approve' || node.type === 'joint') && node.boundarySignal) {
+        if (!node.boundaryTarget) {
+          return `节点「${node.name}」配置了边界信号「${node.boundarySignal}」，需要选择中断后跳转的目标节点`;
         }
-        for (const cond of validConds) {
-          if (!nodes.some((item) => item.id === cond.target)) {
-            return `条件分支「${node.name}」的目标节点不存在`;
+        if (!nodes.some((item) => item.id === node.boundaryTarget)) {
+          return `节点「${node.name}」的边界信号目标节点不存在`;
+        }
+      }
+      if ((node.type === 'approve' || node.type === 'joint') && (node.slaLevels || []).length > 0) {
+        let last = 0;
+        for (const level of node.slaLevels || []) {
+          if (!level.afterHours || level.afterHours <= last) {
+            return `节点「${node.name}」的 SLA 级别时间必须逐级递增且大于 0`;
           }
+          if (level.action === 'escalate' && !level.user) {
+            return `节点「${node.name}」的 SLA 升级级别需要填写升级审批人`;
+          }
+          last = level.afterHours;
+        }
+      }
+      if (node.type === 'condition') {
+        const expression = (node.expression || '').trim();
+        if (expression) {
+          if (!node.expressionTarget) {
+            return `条件分支「${node.name}」配置了表达式，需要选择表达式命中后的目标节点`;
+          }
+          if (!nodes.some((item) => item.id === node.expressionTarget)) {
+            return `条件分支「${node.name}」的表达式目标节点不存在`;
+          }
+          if ((expression.match(/\(/g) || []).length !== (expression.match(/\)/g) || []).length) {
+            return `条件分支「${node.name}」的表达式括号不匹配`;
+          }
+        } else {
+          const validConds = (node.conditions || []).filter((cond) => cond.field && cond.operator && cond.value && cond.target);
+          if (validConds.length === 0 && !node.defaultTarget) {
+            return `条件分支「${node.name}」至少需要配置一个条件、表达式或默认分支`;
+          }
+          for (const cond of validConds) {
+            if (!nodes.some((item) => item.id === cond.target)) {
+              return `条件分支「${node.name}」的目标节点不存在`;
+            }
+          }
+        }
+      } else if (node.type === 'signal') {
+        if (!(node.signalName || '').trim()) {
+          return `信号捕获节点「${node.name}」需要填写信号名称`;
+        }
+        if (!edges.some((edge) => edge.source === node.id)) {
+          return `节点「${node.name}」还没有连线到下一个节点`;
         }
       } else if (node.type === 'parallel') {
         if (edges.filter((edge) => edge.source === node.id).length < 2) {
@@ -451,6 +508,24 @@ export function WorkflowDesigner({ title, workflow, approversHint = [], template
       if (copy.type === 'condition') {
         copy.conditions = (copy.conditions || []).filter((cond) => cond.field && cond.operator && cond.value && cond.target);
         copy.defaultTarget = copy.defaultTarget || '';
+        copy.expression = (copy.expression || '').trim();
+        copy.expressionTarget = copy.expressionTarget || '';
+      }
+      if (copy.type === 'approve' || copy.type === 'joint') {
+        const levels = (copy.slaLevels || []).filter((level) => level.afterHours > 0);
+        if (levels.length > 0) {
+          copy.slaLevels = levels;
+          copy.timeoutHours = levels[0].afterHours;
+          copy.timeoutAction = levels[0].action;
+          copy.timeoutUser = levels[0].user || '';
+        } else {
+          copy.slaLevels = [];
+        }
+        copy.boundarySignal = (copy.boundarySignal || '').trim();
+        copy.boundaryTarget = copy.boundaryTarget || '';
+      }
+      if (copy.type === 'signal') {
+        copy.signalName = (copy.signalName || '').trim();
       }
       return copy;
     });
@@ -479,17 +554,22 @@ export function WorkflowDesigner({ title, workflow, approversHint = [], template
   const nodeCenter = (node: WorkflowNode) => ({ x: node.x + NODE_W / 2, y: node.y + NODE_H / 2 });
 
   const renderNodeSummary = (node: WorkflowNode) => {
-    if (node.type === 'approve') {
-      const mode = node.mode === 'any' ? '或签' : '单人';
-      return `${(node.approvers || []).join('、') || '未配置审批人'} · ${mode}`;
-    }
-    if (node.type === 'joint') {
-      const mode = node.mode === 'any' ? '或签' : '会签';
-      return `${(node.approvers || []).join('、') || '未配置审批人'} · ${mode}`;
+    if (node.type === 'approve' || node.type === 'joint') {
+      const mode = node.type === 'approve' ? (node.mode === 'any' ? '或签' : '单人') : node.mode === 'any' ? '或签' : '会签';
+      const levels = (node.slaLevels || []).filter((level) => level.afterHours > 0);
+      const sla = levels.length > 0 ? ` · ${levels.length} 级SLA` : (node.timeoutHours || 0) > 0 ? ` · 超时${node.timeoutHours}h` : '';
+      const boundary = node.boundarySignal ? ` · 信号「${node.boundarySignal}」` : '';
+      return `${(node.approvers || []).join('、') || '未配置审批人'} · ${mode}${sla}${boundary}`;
     }
     if (node.type === 'condition') {
+      if ((node.expression || '').trim()) {
+        return `表达式：${node.expression}`;
+      }
       const count = (node.conditions || []).filter((cond) => cond.target).length;
       return `${count} 个条件${node.defaultTarget ? ' + 默认分支' : ''}`;
+    }
+    if (node.type === 'signal') {
+      return `等待信号：${node.signalName || '未配置'}`;
     }
     if (node.type === 'message' || node.type === 'cc') {
       return `收件人：${(node.recipients || []).join('、') || '未配置'}`;
@@ -513,8 +593,14 @@ export function WorkflowDesigner({ title, workflow, approversHint = [], template
     (node.conditions || []).forEach((cond) => {
       if (cond.target) list.push({ target: cond.target, label: `${cond.field} ${cond.operator} ${cond.value}` });
     });
+    if (node.expressionTarget) list.push({ target: node.expressionTarget, label: '表达式' });
     if (node.defaultTarget) list.push({ target: node.defaultTarget, label: '默认' });
     return list;
+  };
+
+  const boundaryTargets = (node: WorkflowNode) => {
+    if ((node.type !== 'approve' && node.type !== 'joint') || !node.boundaryTarget) return [];
+    return [{ target: node.boundaryTarget, label: `信号「${node.boundarySignal || ''}」` }];
   };
 
   const targetOptions = selectedNode ? nodes.filter((node) => node.id !== selectedNode.id && node.type !== 'start') : [];
@@ -746,6 +832,42 @@ export function WorkflowDesigner({ title, workflow, approversHint = [], template
                   );
                 }),
               )}
+              {nodes.map((node) =>
+                boundaryTargets(node).map((item, index) => {
+                  const target = nodes.find((n) => n.id === item.target);
+                  if (!target) return null;
+                  const x1 = node.x + NODE_W;
+                  const y1 = node.y + NODE_H / 2;
+                  const x2 = target.x;
+                  const y2 = target.y + NODE_H / 2;
+                  const d = renderEdgePath(x1, y1, x2, y2);
+                  const midX = (x1 + x2) / 2;
+                  const midY = (y1 + y2) / 2 + 12 + index * 2;
+                  return (
+                    <g key={`${node.id}-boundary-${index}`}>
+                      <path
+                        d={d}
+                        fill="none"
+                        stroke="#bf3989"
+                        strokeWidth={1.5}
+                        strokeDasharray="3 4"
+                        markerEnd="url(#wf-arrow-cond)"
+                        style={{ pointerEvents: 'none' }}
+                      />
+                      <text
+                        x={midX}
+                        y={midY}
+                        textAnchor="middle"
+                        fontSize={11}
+                        fill="#bf3989"
+                        style={{ pointerEvents: 'none', userSelect: 'none' }}
+                      >
+                        {item.label}
+                      </text>
+                    </g>
+                  );
+                }),
+              )}
               {connecting &&
                 (() => {
                   const source = nodes.find((node) => node.id === connecting.from);
@@ -885,7 +1007,7 @@ export function WorkflowDesigner({ title, workflow, approversHint = [], template
                     <label className="field-label">审批人（账号或姓名，多个用逗号分隔）</label>
                     <input
                       className="input"
-                      placeholder="例如：soli, 小李父斯基"
+                      placeholder="例如：soli, role:4, deptleader:2, leader, field:manager"
                       value={approverText}
                       onChange={(event) => {
                         setApproverText(event.target.value);
@@ -896,8 +1018,8 @@ export function WorkflowDesigner({ title, workflow, approversHint = [], template
                         updateNode(selectedNode.id, { approvers: list });
                       }}
                     />
-                    <div className="muted" style={{ fontSize: 11, marginTop: 4 }}>
-                      留空时默认回退到申请人的直属上级
+                    <div className="muted" style={{ fontSize: 11, marginTop: 4, lineHeight: 1.6 }}>
+                      支持动态解析：applicant 申请人、leader 直属上级、leader:2 上溯两级、role:4 按角色、dept:2 按部门、deptleader:2 部门负责人、field:字段key 取表单字段；留空回退申请人直属上级
                     </div>
                   </div>
                   <div className="field">
@@ -921,52 +1043,136 @@ export function WorkflowDesigner({ title, workflow, approversHint = [], template
                     </select>
                   </div>
                   <div className="field">
+                    <div className="row-between" style={{ marginBottom: 6 }}>
+                      <label className="field-label" style={{ marginBottom: 0, display: 'flex', alignItems: 'center', gap: 4 }}>
+                        <Timer size={12} /> 多级 SLA 超时策略
+                      </label>
+                      <button
+                        className="btn btn-sm btn-ghost"
+                        onClick={() => {
+                          const levels = selectedNode.slaLevels || [];
+                          const last = levels.length > 0 ? levels[levels.length - 1].afterHours : 0;
+                          updateNode(selectedNode.id, {
+                            slaLevels: [...levels, { afterHours: last + 24, action: 'notify', user: '' }],
+                          });
+                        }}
+                      >
+                        <Plus size={12} /> 添加级别
+                      </button>
+                    </div>
+                    <div className="stack" style={{ gap: 8 }}>
+                      {(selectedNode.slaLevels || []).length === 0 && (
+                        <div className="muted" style={{ fontSize: 12 }}>
+                          未配置 SLA，审批人不会收到超时提醒。可按小时逐级配置提醒、升级、自动批准或驳回。
+                        </div>
+                      )}
+                      {(selectedNode.slaLevels || []).map((level, index) => (
+                        <div
+                          key={index}
+                          style={{
+                            border: '1px solid var(--border-muted)',
+                            borderRadius: 8,
+                            padding: 8,
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: 6,
+                            background: 'var(--bg-inset)',
+                          }}
+                        >
+                          <div className="row" style={{ gap: 6, alignItems: 'center' }}>
+                            <span className="badge badge-gray">第 {index + 1} 级</span>
+                            <input
+                              className="input"
+                              type="number"
+                              min={1}
+                              step={1}
+                              style={{ width: 84 }}
+                              placeholder="小时"
+                              value={level.afterHours || ''}
+                              onChange={(event) => {
+                                const hours = Number(event.target.value);
+                                const next = (selectedNode.slaLevels || []).map((item, i) =>
+                                  i === index ? { ...item, afterHours: hours > 0 ? hours : 0 } : item,
+                                );
+                                updateNode(selectedNode.id, { slaLevels: next });
+                              }}
+                            />
+                            <span className="muted" style={{ fontSize: 11 }}>
+                              小时后
+                            </span>
+                            <div style={{ flex: 1 }} />
+                            <button
+                              className="btn btn-sm btn-ghost"
+                              title="删除级别"
+                              onClick={() =>
+                                updateNode(selectedNode.id, {
+                                  slaLevels: (selectedNode.slaLevels || []).filter((_, i) => i !== index),
+                                })
+                              }
+                            >
+                              <Trash2 size={12} />
+                            </button>
+                          </div>
+                          <select
+                            className="select"
+                            value={level.action || 'notify'}
+                            onChange={(event) => {
+                              const next = (selectedNode.slaLevels || []).map((item, i) =>
+                                i === index ? { ...item, action: event.target.value } : item,
+                              );
+                              updateNode(selectedNode.id, { slaLevels: next });
+                            }}
+                          >
+                            {SLA_ACTIONS.map((item) => (
+                              <option key={item.value} value={item.value}>
+                                {item.label}
+                              </option>
+                            ))}
+                          </select>
+                          {level.action === 'escalate' && (
+                            <input
+                              className="input"
+                              placeholder="升级审批人（账号/姓名/role:4 等）"
+                              value={level.user || ''}
+                              onChange={(event) => {
+                                const next = (selectedNode.slaLevels || []).map((item, i) =>
+                                  i === index ? { ...item, user: event.target.value } : item,
+                                );
+                                updateNode(selectedNode.id, { slaLevels: next });
+                              }}
+                            />
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="field">
                     <label className="field-label" style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                      <Timer size={12} /> 超时边界（小时，0 表示不启用）
+                      <Radio size={12} /> 边界信号（等待审批期间收到该信号则中断当前节点）
                     </label>
                     <input
                       className="input"
-                      type="number"
-                      min={0}
-                      step={1}
-                      placeholder="例如：24"
-                      value={selectedNode.timeoutHours || ''}
-                      onChange={(event) => {
-                        const hours = Number(event.target.value);
-                        updateNode(selectedNode.id, {
-                          timeoutHours: hours > 0 ? hours : 0,
-                          timeoutAction: hours > 0 ? selectedNode.timeoutAction || 'notify' : undefined,
-                        });
-                      }}
+                      placeholder="例如：cancel_order"
+                      value={selectedNode.boundarySignal || ''}
+                      onChange={(event) => updateNode(selectedNode.id, { boundarySignal: event.target.value })}
                     />
                   </div>
-                  {(selectedNode.timeoutHours || 0) > 0 && (
-                    <>
-                      <div className="field">
-                        <label className="field-label">超时动作</label>
-                        <select
-                          className="select"
-                          value={selectedNode.timeoutAction || 'notify'}
-                          onChange={(event) => updateNode(selectedNode.id, { timeoutAction: event.target.value })}
-                        >
-                          <option value="notify">提醒审批人</option>
-                          <option value="escalate">升级给指定审批人</option>
-                          <option value="approve">超时自动批准</option>
-                          <option value="reject">超时自动驳回</option>
-                        </select>
-                      </div>
-                      {selectedNode.timeoutAction === 'escalate' && (
-                        <div className="field">
-                          <label className="field-label">升级审批人（账号或姓名）</label>
-                          <input
-                            className="input"
-                            placeholder="例如：soli"
-                            value={selectedNode.timeoutUser || ''}
-                            onChange={(event) => updateNode(selectedNode.id, { timeoutUser: event.target.value })}
-                          />
-                        </div>
-                      )}
-                    </>
+                  {selectedNode.boundarySignal && (
+                    <div className="field">
+                      <label className="field-label">信号中断后跳转到</label>
+                      <select
+                        className="select"
+                        value={selectedNode.boundaryTarget || ''}
+                        onChange={(event) => updateNode(selectedNode.id, { boundaryTarget: event.target.value })}
+                      >
+                        <option value="">选择目标节点</option>
+                        {targetOptions.map((node) => (
+                          <option key={node.id} value={node.id}>
+                            {node.name}（{NODE_META[node.type]?.label}）
+                          </option>
+                        ))}
+                      </select>
+                    </div>
                   )}
                 </>
               )}
@@ -1014,6 +1220,35 @@ export function WorkflowDesigner({ title, workflow, approversHint = [], template
 
               {selectedNode.type === 'condition' && (
                 <>
+                  <div className="field">
+                    <label className="field-label">组合条件表达式（可选，优先于下方条件列表）</label>
+                    <input
+                      className="input"
+                      placeholder="例如：amount > 5000 && days <= 3 || contains(title, '采购')"
+                      value={selectedNode.expression || ''}
+                      onChange={(event) => updateNode(selectedNode.id, { expression: event.target.value })}
+                    />
+                    <div className="muted" style={{ fontSize: 11, marginTop: 4, lineHeight: 1.6 }}>
+                      支持 &amp;&amp;、||、!、比较运算、括号，以及 contains / startsWith / endsWith / len / in 函数
+                    </div>
+                  </div>
+                  {(selectedNode.expression || '').trim() && (
+                    <div className="field">
+                      <label className="field-label">表达式命中时跳转到</label>
+                      <select
+                        className="select"
+                        value={selectedNode.expressionTarget || ''}
+                        onChange={(event) => updateNode(selectedNode.id, { expressionTarget: event.target.value })}
+                      >
+                        <option value="">选择目标节点</option>
+                        {targetOptions.map((node) => (
+                          <option key={node.id} value={node.id}>
+                            {node.name}（{NODE_META[node.type]?.label}）
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
                   <div className="field">
                     <div className="row-between" style={{ marginBottom: 6 }}>
                       <label className="field-label" style={{ marginBottom: 0 }}>
@@ -1128,6 +1363,23 @@ export function WorkflowDesigner({ title, workflow, approversHint = [], template
                         </option>
                       ))}
                     </select>
+                  </div>
+                </>
+              )}
+
+              {selectedNode.type === 'signal' && (
+                <>
+                  <div className="field">
+                    <label className="field-label">信号名称</label>
+                    <input
+                      className="input"
+                      placeholder="例如：goods_received"
+                      value={selectedNode.signalName || ''}
+                      onChange={(event) => updateNode(selectedNode.id, { signalName: event.target.value })}
+                    />
+                    <div className="muted" style={{ fontSize: 11, marginTop: 4, lineHeight: 1.6 }}>
+                      流程运行到该节点会暂停等待信号，收到同名信号后继续流转；审批节点也可配置边界信号实现中断跳转
+                    </div>
                   </div>
                 </>
               )}

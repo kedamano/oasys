@@ -93,6 +93,14 @@ OASYS 是一个面向 AI 时代的开源 OA 办公自动化系统。它不只是
 | ![实例监控](docs/screenshots/workflow-monitor.png) | ![版本管理](docs/screenshots/workflow-versions.png) |
 | **表单字段权限矩阵** | **审批节点表单字段权限** |
 | ![字段权限矩阵](docs/screenshots/workflow-field-permissions.png) | ![审批表单字段](docs/screenshots/workflow-approval-form.png) |
+| **多级 SLA 与边界信号 · 动态审批人** | **组合条件表达式 · 表达式目标** |
+| ![多级 SLA 与边界信号](docs/screenshots/workflow-signal-sla.png) | ![组合条件表达式](docs/screenshots/workflow-expression.png) |
+| **信号捕获节点 · 等待外部信号** | **流程挖掘 · 路径变体、节点耗时、偏差与吞吐** |
+| ![信号捕获节点](docs/screenshots/workflow-signal-node.png) | ![流程挖掘](docs/screenshots/workflow-mining.png) |
+| **实例批量转办 · 勾选运行中流程** | **审批抽屉 · 发送信号推进流程** |
+| ![实例批量转办](docs/screenshots/workflow-batch-transfer.png) | ![发送信号](docs/screenshots/workflow-signal-drawer.png) |
+| **版本管理 · 运行中实例迁移** | **流程变更影响分析** |
+| ![运行中实例迁移](docs/screenshots/workflow-version-migrate.png) | ![流程挖掘](docs/screenshots/workflow-mining.png) |
 
 ## ✨ 功能特性
 
@@ -369,7 +377,7 @@ docker compose up -d --build
 
 ### 9. 持续集成
 
-`.github/workflows/ci.yml` 在 push / PR 时自动执行：后端 `mvn -B test`（70 个单元测试）与前端 `npm ci && npm run typecheck && npm run build`。
+`.github/workflows/ci.yml` 在 push / PR 时自动执行：后端 `mvn -B test`（77 个单元测试）与前端 `npm ci && npm run typecheck && npm run build`。
 
 默认账号：
 
@@ -519,7 +527,7 @@ oasys/
 
 ## ✅ 测试
 
-后端 70 个单元测试覆盖 Agent 循环、确认/取消、越权、知识检索、审批预审、数据洞察、智能填单、模型网关降级与用量、角色工具权限、费控校验、敏感脱敏、审批规则与可视化工作流校验：
+后端 77 个单元测试覆盖 Agent 循环、确认/取消、越权、知识检索、审批预审、数据洞察、智能填单、模型网关降级与用量、角色工具权限、费控校验、敏感脱敏、审批规则与可视化工作流校验（含条件表达式求值、信号节点与多级 SLA 校验、流程变更影响分析）：
 
 ```bash
 mvn -DskipTests=false \

@@ -467,6 +467,7 @@ CREATE TABLE IF NOT EXISTS ai_workflow_task (
   status VARCHAR(20) NOT NULL DEFAULT 'pending',
   advice VARCHAR(500) DEFAULT NULL,
   due_at DATETIME DEFAULT NULL,
+  sla_level INT NOT NULL DEFAULT 0,
   created_at DATETIME NOT NULL,
   acted_at DATETIME DEFAULT NULL,
   PRIMARY KEY (id),

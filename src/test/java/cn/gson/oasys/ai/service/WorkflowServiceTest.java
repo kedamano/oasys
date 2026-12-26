@@ -3,6 +3,7 @@ package cn.gson.oasys.ai.service;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
@@ -422,5 +423,219 @@ class WorkflowServiceTest {
         assertFalse(service.evaluateCondition("报销申请", "contains", "采购"));
         assertFalse(service.evaluateCondition(null, ">", "1"));
         assertFalse(service.evaluateCondition("abc", ">", "1"));
+    }
+
+    @Test
+    void evaluatesExpressionOperatorsAndFunctions() {
+        Map<String, Object> ctx = new HashMap<>();
+        ctx.put("amount", 8000);
+        ctx.put("days", 3);
+        ctx.put("title", "采购办公设备");
+        ctx.put("type", "采购");
+        ctx.put("vip", 1);
+        assertTrue(service.evaluateExpression("amount > 5000 && days <= 3", ctx));
+        assertFalse(service.evaluateExpression("amount > 5000 && days < 3", ctx));
+        assertTrue(service.evaluateExpression("contains(title, '采购') || amount >= 10000", ctx));
+        assertFalse(service.evaluateExpression("contains(title, '报销') || amount >= 10000", ctx));
+        assertTrue(service.evaluateExpression("(amount > 5000 || vip == 1) && days <= 3", ctx));
+        assertTrue(service.evaluateExpression("type == '采购'", ctx));
+        assertFalse(service.evaluateExpression("type != '采购'", ctx));
+        assertTrue(service.evaluateExpression("!contains(title, '测试')", ctx));
+        assertTrue(service.evaluateExpression("len(title) > 3", ctx));
+        assertTrue(service.evaluateExpression("startsWith(title, '采购')", ctx));
+        assertTrue(service.evaluateExpression("endsWith(title, '设备')", ctx));
+        assertTrue(service.evaluateExpression("in(type, '报销,采购')", ctx));
+        assertFalse(service.evaluateExpression("in(type, '报销,出差')", ctx));
+        assertFalse(service.evaluateExpression("", ctx));
+        assertFalse(service.evaluateExpression("amount > 5000 && missing > 1", ctx));
+    }
+
+    @Test
+    void rejectsInvalidExpressionSyntax() {
+        assertThrows(IllegalArgumentException.class, () -> service.evaluateExpression("amount > ", new HashMap<>()));
+        assertThrows(IllegalArgumentException.class, () -> service.evaluateExpression("(amount > 1", new HashMap<>()));
+        assertThrows(IllegalArgumentException.class, () -> service.evaluateExpression("unknownFn(amount)", new HashMap<>()));
+        assertThrows(IllegalArgumentException.class, () -> service.evaluateExpression("amount > 1 @ 2", new HashMap<>()));
+    }
+
+    private JSONObject signalWorkflow() {
+        JSONArray nodes = new JSONArray();
+        nodes.add(node("s", "start", "开始"));
+        JSONObject approve = node("a1", "approve", "部门审批");
+        approve.put("approvers", JSON.parseArray("[\"role:4\"]"));
+        JSONArray levels = new JSONArray();
+        JSONObject l1 = new JSONObject(true);
+        l1.put("afterHours", 24);
+        l1.put("action", "notify");
+        levels.add(l1);
+        JSONObject l2 = new JSONObject(true);
+        l2.put("afterHours", 48);
+        l2.put("action", "escalate");
+        l2.put("user", "soli");
+        levels.add(l2);
+        approve.put("slaLevels", levels);
+        approve.put("boundarySignal", "cancel_order");
+        approve.put("boundaryTarget", "e");
+        nodes.add(approve);
+        JSONObject signal = node("sig1", "signal", "等待收货");
+        signal.put("signalName", "goods_received");
+        nodes.add(signal);
+        nodes.add(node("e", "end", "结束"));
+        JSONArray edges = new JSONArray();
+        edges.add(edge("s", "a1"));
+        edges.add(edge("a1", "sig1"));
+        edges.add(edge("sig1", "e"));
+        return workflow(nodes, edges);
+    }
+
+    @Test
+    void normalizesSignalNodeSlaLevelsAndBoundarySignal() {
+        Map<String, Object> result = service.normalize(signalWorkflow());
+        assertEquals(true, result.get("success"), String.valueOf(result.get("message")));
+        JSONObject parsed = JSON.parseObject(String.valueOf(result.get("workflowJson")));
+        JSONObject approve = null;
+        JSONObject signal = null;
+        for (int i = 0; i < parsed.getJSONArray("nodes").size(); i++) {
+            JSONObject item = parsed.getJSONArray("nodes").getJSONObject(i);
+            if ("a1".equals(item.getString("id"))) {
+                approve = item;
+            }
+            if ("sig1".equals(item.getString("id"))) {
+                signal = item;
+            }
+        }
+        assertNotNull(approve);
+        assertNotNull(signal);
+        assertEquals(2, approve.getJSONArray("slaLevels").size());
+        assertEquals(24, approve.getIntValue("timeoutHours"));
+        assertEquals("notify", approve.getString("timeoutAction"));
+        assertEquals("cancel_order", approve.getString("boundarySignal"));
+        assertEquals("e", approve.getString("boundaryTarget"));
+        assertEquals("goods_received", signal.getString("signalName"));
+    }
+
+    @Test
+    void rejectsSignalNodeWithoutName() {
+        JSONObject wf = signalWorkflow();
+        for (int i = 0; i < wf.getJSONArray("nodes").size(); i++) {
+            JSONObject item = wf.getJSONArray("nodes").getJSONObject(i);
+            if ("sig1".equals(item.getString("id"))) {
+                item.put("signalName", "  ");
+            }
+        }
+        Map<String, Object> result = service.normalize(wf);
+        assertEquals(false, result.get("success"));
+        assertTrue(String.valueOf(result.get("message")).contains("信号名称"));
+    }
+
+    @Test
+    void rejectsBoundarySignalWithoutTarget() {
+        JSONObject wf = signalWorkflow();
+        for (int i = 0; i < wf.getJSONArray("nodes").size(); i++) {
+            JSONObject item = wf.getJSONArray("nodes").getJSONObject(i);
+            if ("a1".equals(item.getString("id"))) {
+                item.put("boundaryTarget", "ghost");
+            }
+        }
+        Map<String, Object> result = service.normalize(wf);
+        assertEquals(false, result.get("success"));
+        assertTrue(String.valueOf(result.get("message")).contains("边界信号目标节点不存在"));
+    }
+
+    @Test
+    void normalizesConditionExpressionAndRejectsBadSyntax() {
+        JSONArray nodes = new JSONArray();
+        nodes.add(node("s", "start", "开始"));
+        JSONObject condition = node("c1", "condition", "组合条件");
+        condition.put("expression", "amount > 5000 && days <= 3 || contains(title, '采购')");
+        condition.put("expressionTarget", "a1");
+        condition.put("defaultTarget", "e");
+        nodes.add(condition);
+        JSONObject approve = node("a1", "approve", "审批");
+        approve.put("approvers", JSON.parseArray("[\"soli\"]"));
+        nodes.add(approve);
+        nodes.add(node("e", "end", "结束"));
+        JSONArray edges = new JSONArray();
+        edges.add(edge("s", "c1"));
+        edges.add(edge("a1", "e"));
+        Map<String, Object> ok = service.normalize(workflow(nodes, edges));
+        assertEquals(true, ok.get("success"), String.valueOf(ok.get("message")));
+        JSONObject parsed = JSON.parseObject(String.valueOf(ok.get("workflowJson")));
+        JSONObject saved = null;
+        for (int i = 0; i < parsed.getJSONArray("nodes").size(); i++) {
+            JSONObject item = parsed.getJSONArray("nodes").getJSONObject(i);
+            if ("c1".equals(item.getString("id"))) {
+                saved = item;
+            }
+        }
+        assertNotNull(saved);
+        assertEquals("amount > 5000 && days <= 3 || contains(title, '采购')", saved.getString("expression"));
+        assertEquals("a1", saved.getString("expressionTarget"));
+
+        condition.put("expression", "amount > ");
+        Map<String, Object> bad = service.normalize(workflow(nodes, edges));
+        assertEquals(false, bad.get("success"));
+        assertTrue(String.valueOf(bad.get("message")).contains("表达式语法错误"));
+
+        condition.put("expression", "amount > 5000");
+        condition.put("expressionTarget", "ghost");
+        Map<String, Object> missing = service.normalize(workflow(nodes, edges));
+        assertEquals(false, missing.get("success"));
+        assertTrue(String.valueOf(missing.get("message")).contains("表达式目标节点不存在"));
+    }
+
+    @Test
+    void analyzeImpactDetectsNodeAndEdgeChanges() {
+        String oldJson = JSON.toJSONString(validWorkflow());
+        Map<String, Object> same = service.analyzeImpact(oldJson, oldJson);
+        assertEquals(false, same.get("changed"));
+        assertEquals(0, ((List<?>) same.get("addedNodes")).size());
+        assertEquals(0, ((List<?>) same.get("removedNodes")).size());
+        assertEquals(0, ((List<?>) same.get("changedNodes")).size());
+
+        JSONObject next = validWorkflow();
+        JSONArray nodes = next.getJSONArray("nodes");
+        JSONArray kept = new JSONArray();
+        for (int i = 0; i < nodes.size(); i++) {
+            JSONObject item = nodes.getJSONObject(i);
+            if ("m1".equals(item.getString("id"))) {
+                continue;
+            }
+            if ("a1".equals(item.getString("id"))) {
+                item.put("name", "部门经理审批");
+                item.put("approvers", JSON.parseArray("[\"role:4\"]"));
+            }
+            kept.add(item);
+        }
+        JSONObject added = node("a3", "approve", "财务复核");
+        added.put("approvers", JSON.parseArray("[\"soli\"]"));
+        kept.add(added);
+        next.put("nodes", kept);
+        JSONArray edges = next.getJSONArray("edges");
+        JSONArray keptEdges = new JSONArray();
+        for (int i = 0; i < edges.size(); i++) {
+            JSONObject item = edges.getJSONObject(i);
+            if ("m1".equals(item.getString("source"))) {
+                continue;
+            }
+            keptEdges.add(item);
+        }
+        keptEdges.add(edge("a3", "e"));
+        next.put("edges", keptEdges);
+
+        Map<String, Object> impact = service.analyzeImpact(oldJson, JSON.toJSONString(next));
+        assertEquals(true, impact.get("changed"));
+        List<?> addedNodes = (List<?>) impact.get("addedNodes");
+        List<?> removedNodes = (List<?>) impact.get("removedNodes");
+        List<?> changedNodes = (List<?>) impact.get("changedNodes");
+        assertEquals(1, addedNodes.size());
+        assertEquals("a3", ((Map<?, ?>) addedNodes.get(0)).get("id"));
+        assertEquals(1, removedNodes.size());
+        assertEquals("m1", ((Map<?, ?>) removedNodes.get(0)).get("id"));
+        assertEquals(1, changedNodes.size());
+        assertEquals("a1", ((Map<?, ?>) changedNodes.get(0)).get("id"));
+        assertTrue(((List<?>) ((Map<?, ?>) changedNodes.get(0)).get("changes")).size() >= 2);
+        assertEquals(1, ((List<?>) impact.get("addedEdges")).size());
+        assertEquals(1, ((List<?>) impact.get("removedEdges")).size());
     }
 }

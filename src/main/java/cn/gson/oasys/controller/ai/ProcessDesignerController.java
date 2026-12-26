@@ -179,6 +179,11 @@ public class ProcessDesignerController {
                 name, optString(body, "category"), optString(body, "description"), fieldsJson, approversJson, effectiveWorkflow, fieldPermsJson, id);
         result.put("success", true);
         result.put("message", "已更新流程模板「" + name + "」");
+        if (workflowJson != null && existingWorkflow != null) {
+            Map<String, Object> impact = workflowService.analyzeImpact(existingWorkflow, workflowJson);
+            impact.put("runningInstances", workflowService.runningInstanceCount(id));
+            result.put("impact", impact);
+        }
         return result;
     }
 
@@ -447,6 +452,114 @@ public class ProcessDesignerController {
     @PostMapping("/workflow/timeouts/run")
     public Map<String, Object> runWorkflowTimeouts() {
         return workflowService.processTimeouts();
+    }
+
+    @PostMapping("/processes/{processId}/signal")
+    public Map<String, Object> signalProcess(@SessionAttribute("userId") Long userId, @PathVariable("processId") Long processId,
+            @RequestBody(required = false) Map<String, Object> body) {
+        String name = body == null || body.get("name") == null ? "" : String.valueOf(body.get("name")).trim();
+        return workflowService.signal(processId, name, userId);
+    }
+
+    @PostMapping("/process-templates/{id}/impact")
+    public Map<String, Object> templateImpact(@PathVariable("id") Long id, @RequestBody(required = false) Map<String, Object> body) {
+        Map<String, Object> result = new LinkedHashMap<>();
+        List<Map<String, Object>> rows = jdbc.queryForList("SELECT workflow_json FROM ai_process_template WHERE id = ?", id);
+        if (rows.isEmpty()) {
+            return fail(result, "流程模板不存在");
+        }
+        String oldWorkflow = rows.get(0).get("workflow_json") == null ? null : String.valueOf(rows.get(0).get("workflow_json"));
+        Object raw = body == null ? null : (body.get("workflow") != null ? body.get("workflow") : body.get("workflowJson"));
+        String newWorkflow = null;
+        if (raw != null) {
+            Map<String, Object> norm = workflowService.normalize(raw, id);
+            if (!Boolean.TRUE.equals(norm.get("success"))) {
+                return fail(result, String.valueOf(norm.get("message")));
+            }
+            newWorkflow = String.valueOf(norm.get("workflowJson"));
+        }
+        Map<String, Object> impact = workflowService.analyzeImpact(oldWorkflow, newWorkflow);
+        impact.put("runningInstances", workflowService.runningInstanceCount(id));
+        result.put("success", true);
+        result.put("impact", impact);
+        return result;
+    }
+
+    @PostMapping("/process-templates/{id}/migrate")
+    public Map<String, Object> migrateTemplateInstances(@SessionAttribute("userId") Long userId, @PathVariable("id") Long id) {
+        Map<String, Object> result = new LinkedHashMap<>();
+        if (!isAdmin(userId)) {
+            return fail(result, "仅管理员可迁移运行中实例");
+        }
+        List<Map<String, Object>> rows = jdbc.queryForList("SELECT workflow_json FROM ai_process_template WHERE id = ?", id);
+        if (rows.isEmpty()) {
+            return fail(result, "流程模板不存在");
+        }
+        String workflowJson = rows.get(0).get("workflow_json") == null ? "" : String.valueOf(rows.get(0).get("workflow_json")).trim();
+        if (workflowJson.isEmpty() || "null".equals(workflowJson)) {
+            return fail(result, "当前模板还没有保存流程图");
+        }
+        return workflowService.migrateInstances(id, workflowJson, userId);
+    }
+
+    @GetMapping("/workflow/mining")
+    public Map<String, Object> workflowMining(@RequestParam(required = false) Long templateId,
+            @RequestParam(required = false, defaultValue = "30") Integer days) {
+        return workflowService.mining(templateId, days);
+    }
+
+    @PostMapping("/workflow/instances/batch-terminate")
+    public Map<String, Object> batchTerminate(@SessionAttribute("userId") Long userId, @RequestBody Map<String, Object> body) {
+        Map<String, Object> result = new LinkedHashMap<>();
+        if (!isAdmin(userId)) {
+            return fail(result, "仅管理员可批量终止流程");
+        }
+        return workflowService.batchTerminate(parseIds(body == null ? null : body.get("processIds")), userId);
+    }
+
+    @PostMapping("/workflow/instances/batch-transfer")
+    public Map<String, Object> batchTransfer(@SessionAttribute("userId") Long userId, @RequestBody Map<String, Object> body) {
+        Map<String, Object> result = new LinkedHashMap<>();
+        if (!isAdmin(userId)) {
+            return fail(result, "仅管理员可批量转办流程");
+        }
+        String target = optString(body, "target");
+        if (target.isEmpty()) {
+            return fail(result, "请填写转办对象账号或姓名");
+        }
+        return workflowService.batchTransfer(parseIds(body == null ? null : body.get("processIds")), target, optString(body, "advice"), userId);
+    }
+
+    private List<Long> parseIds(Object raw) {
+        List<Long> ids = new ArrayList<>();
+        if (raw instanceof List) {
+            for (Object entry : (List<?>) raw) {
+                Long id = toLong(entry);
+                if (id != null && !ids.contains(id)) {
+                    ids.add(id);
+                }
+            }
+        } else if (raw != null) {
+            for (String part : String.valueOf(raw).split("[,;，；\s]+")) {
+                Long id = toLong(part);
+                if (id != null && !ids.contains(id)) {
+                    ids.add(id);
+                }
+            }
+        }
+        return ids;
+    }
+
+    private boolean isAdmin(Long userId) {
+        if (userId == null) {
+            return false;
+        }
+        try {
+            Long roleId = jdbc.queryForObject("SELECT role_id FROM aoa_user WHERE user_id = ?", Long.class, userId);
+            return roleId != null && roleId <= 4L;
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     // ------------------------------------------------------------------

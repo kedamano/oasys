@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
+  ArrowRightLeft,
+  BarChart3,
   CheckCircle2,
   Clock,
   FilePlus2,
@@ -31,6 +33,8 @@ import type {
   EvidenceRecord,
   ProcessTemplate,
   WorkflowDef,
+  WorkflowImpact,
+  WorkflowMiningResult,
   WorkflowMonitorResult,
   WorkflowReplayResult,
   WorkflowVersion,
@@ -100,6 +104,16 @@ export function ProcessDesigner() {
   const [urgeRunning, setUrgeRunning] = useState(false);
   const [replayData, setReplayData] = useState<WorkflowReplayResult | null>(null);
   const [replayLoading, setReplayLoading] = useState<number | null>(null);
+  const [selectedInstances, setSelectedInstances] = useState<number[]>([]);
+  const [batchTarget, setBatchTarget] = useState('');
+  const [batchAdvice, setBatchAdvice] = useState('');
+  const [batchBusy, setBatchBusy] = useState(false);
+  const [batchModal, setBatchModal] = useState<'transfer' | 'terminate' | null>(null);
+  const [mining, setMining] = useState<WorkflowMiningResult | null>(null);
+  const [miningLoading, setMiningLoading] = useState(false);
+  const [miningDays, setMiningDays] = useState(30);
+  const [miningTemplateId, setMiningTemplateId] = useState('');
+  const [migrating, setMigrating] = useState(false);
 
   const [submitTarget, setSubmitTarget] = useState<ProcessTemplate | null>(null);
   const [submitTitle, setSubmitTitle] = useState('');
@@ -426,6 +440,7 @@ export function ProcessDesigner() {
         keyword: monitorKeyword.trim() || undefined,
       });
       setMonitor(response);
+      setSelectedInstances((prev) => prev.filter((id) => (response.instances || []).some((item) => item.processId === id)));
     } catch (error: any) {
       toast(error?.message || '加载流程监控失败', 'error');
     } finally {
@@ -433,11 +448,89 @@ export function ProcessDesigner() {
     }
   }, [monitorStatus, monitorKeyword, toast]);
 
+  const loadMining = useCallback(async () => {
+    setMiningLoading(true);
+    try {
+      const response = await api.workflowMining({
+        templateId: miningTemplateId ? Number(miningTemplateId) : undefined,
+        days: miningDays,
+      });
+      setMining(response);
+    } catch (error: any) {
+      toast(error?.message || '加载流程挖掘失败', 'error');
+    } finally {
+      setMiningLoading(false);
+    }
+  }, [miningTemplateId, miningDays, toast]);
+
   useEffect(() => {
     if (tab === 'monitor') {
       loadMonitor();
+      loadMining();
     }
-  }, [tab, loadMonitor]);
+  }, [tab, loadMonitor, loadMining]);
+
+  const toggleInstance = (processId: number) => {
+    setSelectedInstances((prev) => (prev.includes(processId) ? prev.filter((id) => id !== processId) : [...prev, processId]));
+  };
+
+  const toggleAllInstances = () => {
+    const running = (monitor?.instances || []).filter((item) => item.status === 'running').map((item) => item.processId);
+    setSelectedInstances((prev) => (prev.length >= running.length ? [] : running));
+  };
+
+  const submitBatchTerminate = async () => {
+    if (batchBusy || selectedInstances.length === 0) return;
+    setBatchBusy(true);
+    try {
+      const response = await api.batchTerminateWorkflow(selectedInstances);
+      toast(response.message || `已终止 ${response.terminated || 0} 个流程`, response.success ? 'success' : 'error');
+      setBatchModal(null);
+      setSelectedInstances([]);
+      await loadMonitor();
+    } catch (error: any) {
+      toast(error?.message || '批量终止失败', 'error');
+    } finally {
+      setBatchBusy(false);
+    }
+  };
+
+  const submitBatchTransfer = async () => {
+    if (batchBusy || selectedInstances.length === 0) return;
+    if (!batchTarget.trim()) {
+      toast('请填写转办对象账号或姓名', 'error');
+      return;
+    }
+    setBatchBusy(true);
+    try {
+      const response = await api.batchTransferWorkflow(selectedInstances, batchTarget.trim(), batchAdvice.trim() || undefined);
+      toast(response.message || `已转办 ${response.transferred || 0} 个流程`, response.success ? 'success' : 'error');
+      setBatchModal(null);
+      setBatchTarget('');
+      setBatchAdvice('');
+      setSelectedInstances([]);
+      await loadMonitor();
+    } catch (error: any) {
+      toast(error?.message || '批量转办失败', 'error');
+    } finally {
+      setBatchBusy(false);
+    }
+  };
+
+  const migrateInstances = async () => {
+    if (!versionTarget || migrating) return;
+    if (!window.confirm(`确定将「${versionTarget.name}」的运行中实例迁移到当前保存的流程图吗？无法映射到新流程图的实例会被跳过。`)) return;
+    setMigrating(true);
+    try {
+      const response = await api.migrateTemplateInstances(versionTarget.id);
+      toast(response.message || `已迁移 ${response.migrated || 0} 个实例`, response.success ? 'success' : 'error');
+      await loadMonitor();
+    } catch (error: any) {
+      toast(error?.message || '迁移失败', 'error');
+    } finally {
+      setMigrating(false);
+    }
+  };
 
   const urgeOverdue = async () => {
     if (urgeRunning) return;
@@ -784,6 +877,16 @@ export function ProcessDesigner() {
           <button className="btn btn-primary" onClick={urgeOverdue} disabled={urgeRunning}>
             {urgeRunning ? <Loader2 size={14} className="spin" /> : <Timer size={14} />} 催办超时任务
           </button>
+          {selectedInstances.length > 0 && (
+            <>
+              <button className="btn" onClick={() => setBatchModal('transfer')}>
+                <ArrowRightLeft size={14} /> 批量转办（{selectedInstances.length}）
+              </button>
+              <button className="btn btn-danger" onClick={() => setBatchModal('terminate')}>
+                <XCircle size={14} /> 批量终止（{selectedInstances.length}）
+              </button>
+            </>
+          )}
         </div>
 
         {stats && (
@@ -859,8 +962,142 @@ export function ProcessDesigner() {
 
         <div className="card" style={{ marginBottom: 0 }}>
           <div className="card-header">
+            <div className="card-title" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <BarChart3 size={14} /> 流程挖掘（基于流转日志）
+            </div>
+            <div className="row" style={{ gap: 6 }}>
+              <select
+                className="select"
+                style={{ width: 140 }}
+                value={miningTemplateId}
+                onChange={(event) => setMiningTemplateId(event.target.value)}
+              >
+                <option value="">全部模板</option>
+                {templates.map((tpl) => (
+                  <option key={tpl.id} value={tpl.id}>
+                    {tpl.name}
+                  </option>
+                ))}
+              </select>
+              <select className="select" style={{ width: 100 }} value={miningDays} onChange={(event) => setMiningDays(Number(event.target.value))}>
+                <option value={7}>近 7 天</option>
+                <option value={30}>近 30 天</option>
+                <option value={90}>近 90 天</option>
+              </select>
+              <button className="btn btn-sm" onClick={loadMining} disabled={miningLoading}>
+                {miningLoading ? <Loader2 size={13} className="spin" /> : <Activity size={13} />} 分析
+              </button>
+            </div>
+          </div>
+          <div className="card-body">
+            {miningLoading && !mining ? (
+              <div className="skeleton" style={{ height: 80 }} />
+            ) : !mining || mining.totalInstances === 0 ? (
+              <div className="muted">窗口期内暂无流程实例日志。发起并流转流程后，可在此查看路径变体、节点耗时、偏差实例与吞吐趋势。</div>
+            ) : (
+              <div className="stack" style={{ gap: 12 }}>
+                <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+                  <span className="badge badge-gray">近 {mining.windowDays} 天</span>
+                  <span className="badge badge-blue">{mining.totalInstances} 个实例</span>
+                  <span className="badge badge-purple">{mining.variants.length} 种路径变体</span>
+                  <span className={`badge ${mining.deviationCount > 0 ? 'badge-yellow' : 'badge-green'}`}>
+                    偏差实例 {mining.deviationCount}
+                  </span>
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 12 }}>
+                  <div>
+                    <div style={{ fontSize: 12, fontWeight: 700, marginBottom: 6 }}>高频路径变体</div>
+                    <div className="stack" style={{ gap: 6 }}>
+                      {mining.variants.length === 0 && <div className="muted" style={{ fontSize: 12 }}>暂无路径数据</div>}
+                      {mining.variants.map((variant, index) => (
+                        <div key={index} style={{ fontSize: 12, border: '1px solid var(--border-muted)', borderRadius: 8, padding: '6px 8px' }}>
+                          <div style={{ fontWeight: 600 }}>{variant.path}</div>
+                          <div className="muted" style={{ marginTop: 2 }}>
+                            {variant.count} 次 · 平均 {variant.avgMinutes} 分钟 · 通过 {variant.approved} 次
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                  <div>
+                    <div style={{ fontSize: 12, fontWeight: 700, marginBottom: 6 }}>节点耗时与驳回</div>
+                    <div className="stack" style={{ gap: 6 }}>
+                      {mining.nodeStats.length === 0 && <div className="muted" style={{ fontSize: 12 }}>暂无节点数据</div>}
+                      {mining.nodeStats.map((item) => (
+                        <div key={item.nodeName} className="row-between" style={{ fontSize: 12 }}>
+                          <span>{item.nodeName}</span>
+                          <span className="muted">
+                            到达 {item.visits} · 平均 {item.avgWaitMinutes} 分 · 最长 {item.maxWaitMinutes} 分
+                            {item.rejects > 0 ? ` · 驳回 ${item.rejects}` : ''}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                  <div>
+                    <div style={{ fontSize: 12, fontWeight: 700, marginBottom: 6 }}>偏差实例（驳回/跳过/超时/信号/撤回/终止/催办）</div>
+                    <div className="stack" style={{ gap: 6 }}>
+                      {mining.deviations.length === 0 && <div className="muted" style={{ fontSize: 12 }}>窗口期内没有偏差实例</div>}
+                      {mining.deviations.map((item) => (
+                        <div key={item.instanceId} className="row-between" style={{ fontSize: 12, gap: 8, alignItems: 'flex-start' }}>
+                          <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            #{item.processId} {item.title}
+                          </span>
+                          <span className="row" style={{ gap: 4, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                            {item.actions.slice(0, 3).map((action, index) => (
+                              <span key={`${action}-${index}`} className="badge badge-yellow">
+                                {action}
+                              </span>
+                            ))}
+                            {item.actions.length > 3 && <span className="badge badge-gray">+{item.actions.length - 3}</span>}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                  <div>
+                    <div style={{ fontSize: 12, fontWeight: 700, marginBottom: 6 }}>吞吐趋势（每日完成数）</div>
+                    {mining.throughput.length === 0 ? (
+                      <div className="muted" style={{ fontSize: 12 }}>暂无完成记录</div>
+                    ) : (
+                      <div className="row" style={{ alignItems: 'flex-end', gap: 4, height: 90 }}>
+                        {(() => {
+                          const max = Math.max(1, ...mining.throughput.map((item) => item.finished));
+                          return mining.throughput.map((item) => (
+                            <div key={item.day} title={`${item.day}：${item.finished} 个`} style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2 }}>
+                              <div
+                                style={{
+                                  width: '100%',
+                                  maxWidth: 26,
+                                  height: Math.max(4, Math.round((item.finished / max) * 64)),
+                                  background: 'var(--accent)',
+                                  borderRadius: '3px 3px 0 0',
+                                }}
+                              />
+                              <span className="muted" style={{ fontSize: 9 }}>
+                                {item.day.slice(5)}
+                              </span>
+                            </div>
+                          ));
+                        })()}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+
+        <div className="card" style={{ marginBottom: 0 }}>
+          <div className="card-header">
             <div className="card-title">流程实例</div>
-            <span className="badge badge-gray">{monitor?.instances.length || 0} 条</span>
+            <div className="row" style={{ gap: 6 }}>
+              <button className="btn btn-sm btn-ghost" onClick={toggleAllInstances}>
+                {selectedInstances.length > 0 ? '取消全选' : '全选运行中'}
+              </button>
+              <span className="badge badge-gray">{monitor?.instances.length || 0} 条</span>
+            </div>
           </div>
           <div className="card-body">
             {monitorLoading && !monitor ? (
@@ -876,7 +1113,15 @@ export function ProcessDesigner() {
                   const meta = statusMeta[item.status] || { label: item.status, cls: 'badge-gray' };
                   return (
                     <div key={item.instanceId} className="reminder-item reminder-info" style={{ cursor: 'default' }}>
-                      <div style={{ minWidth: 0 }}>
+                      <input
+                        type="checkbox"
+                        style={{ marginTop: 3, flexShrink: 0 }}
+                        checked={selectedInstances.includes(item.processId)}
+                        disabled={item.status !== 'running'}
+                        onChange={() => toggleInstance(item.processId)}
+                        title={item.status === 'running' ? '勾选后可批量转办或终止' : '仅运行中的流程可批量操作'}
+                      />
+                      <div style={{ minWidth: 0, flex: 1 }}>
                         <div className="reminder-title">
                           {item.title || `流程 #${item.processId}`}
                           <span className="badge badge-purple">{item.templateName || '未知模板'}</span>
@@ -1205,6 +1450,20 @@ export function ProcessDesigner() {
               toast(response.message || '保存流程失败', 'error');
               return false;
             }
+            const impact = (response as { impact?: WorkflowImpact }).impact;
+            if (impact && impact.changed) {
+              const parts: string[] = [];
+              if (impact.addedNodes.length > 0) parts.push(`新增 ${impact.addedNodes.length} 个节点`);
+              if (impact.removedNodes.length > 0) parts.push(`删除 ${impact.removedNodes.length} 个节点`);
+              if (impact.changedNodes.length > 0) parts.push(`修改 ${impact.changedNodes.length} 个节点`);
+              if (impact.addedEdges.length > 0) parts.push(`新增 ${impact.addedEdges.length} 条连线`);
+              if (impact.removedEdges.length > 0) parts.push(`删除 ${impact.removedEdges.length} 条连线`);
+              const running = impact.runningInstances || 0;
+              toast(
+                `流程变更：${parts.join('、')}${running > 0 ? `；当前有 ${running} 个运行中实例，可在「版本」中迁移到新流程图` : ''}`,
+                running > 0 ? 'info' : 'success',
+              );
+            }
             setDesignerFor(null);
             await load();
             return true;
@@ -1323,6 +1582,22 @@ export function ProcessDesigner() {
             </div>
             <div className="card" style={{ marginBottom: 0 }}>
               <div className="card-header">
+                <div className="card-title">运行中实例迁移</div>
+                <span className="badge badge-gray">变更影响</span>
+              </div>
+              <div className="card-body stack">
+                <div className="muted" style={{ fontSize: 12 }}>
+                  将按旧流程图运行中的实例迁移到当前保存的新流程图：按节点 ID 或「名称|类型」匹配，全部节点可映射才迁移，否则跳过并在结果中提示。
+                </div>
+                <div className="row" style={{ gap: 8 }}>
+                  <button className="btn" onClick={migrateInstances} disabled={migrating}>
+                    {migrating ? <Loader2 size={14} className="spin" /> : <ArrowRightLeft size={14} />} 迁移运行中实例
+                  </button>
+                </div>
+              </div>
+            </div>
+            <div className="card" style={{ marginBottom: 0 }}>
+              <div className="card-header">
                 <div className="card-title">历史版本</div>
                 <span className="badge badge-gray">{versions.length} 个版本</span>
               </div>
@@ -1361,6 +1636,62 @@ export function ProcessDesigner() {
                   </div>
                 )}
               </div>
+            </div>
+          </div>
+        </Modal>
+      )}
+
+      {batchModal === 'transfer' && (
+        <Modal
+          title={`批量转办（${selectedInstances.length} 个流程）`}
+          onClose={() => setBatchModal(null)}
+          footer={
+            <>
+              <button className="btn" onClick={() => setBatchModal(null)} disabled={batchBusy}>
+                取消
+              </button>
+              <button className="btn btn-primary" onClick={submitBatchTransfer} disabled={batchBusy}>
+                {batchBusy ? '转办中...' : '确认转办'}
+              </button>
+            </>
+          }
+        >
+          <div className="stack">
+            <div className="muted" style={{ fontSize: 12 }}>
+              将所选流程当前待办任务统一改派给目标用户，并同步审批记录与通知。
+            </div>
+            <div className="field">
+              <label className="field-label">转办对象（账号或姓名）</label>
+              <input className="input" placeholder="例如：soli" value={batchTarget} onChange={(event) => setBatchTarget(event.target.value)} />
+            </div>
+            <div className="field">
+              <label className="field-label">转办说明（可选）</label>
+              <textarea className="textarea" rows={2} value={batchAdvice} onChange={(event) => setBatchAdvice(event.target.value)} />
+            </div>
+          </div>
+        </Modal>
+      )}
+      {batchModal === 'terminate' && (
+        <Modal
+          title={`批量终止（${selectedInstances.length} 个流程）`}
+          onClose={() => setBatchModal(null)}
+          footer={
+            <>
+              <button className="btn" onClick={() => setBatchModal(null)} disabled={batchBusy}>
+                取消
+              </button>
+              <button className="btn btn-danger" onClick={submitBatchTerminate} disabled={batchBusy}>
+                {batchBusy ? '终止中...' : '确认终止'}
+              </button>
+            </>
+          }
+        >
+          <div className="stack">
+            <div className="muted" style={{ fontSize: 12 }}>
+              终止后所选流程将标记为已撤回，待办任务关闭，并通知申请人。该操作不可恢复。
+            </div>
+            <div className="muted" style={{ fontSize: 12 }}>
+              流程：{selectedInstances.map((id) => `#${id}`).join('、')}
             </div>
           </div>
         </Modal>

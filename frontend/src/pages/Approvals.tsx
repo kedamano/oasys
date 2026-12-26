@@ -94,6 +94,8 @@ export function Approvals() {
   const [formSaving, setFormSaving] = useState(false);
   const [replayData, setReplayData] = useState<WorkflowReplayResult | null>(null);
   const [replayLoading, setReplayLoading] = useState(false);
+  const [signalName, setSignalName] = useState('');
+  const [signalSending, setSignalSending] = useState(false);
   const [flowReviews, setFlowReviews] = useState<ReviewItem[]>([]);
   const [actionTarget, setActionTarget] = useState<{ approval: Approval; mode: 'transfer' | 'add' } | null>(null);
   const [actionUserName, setActionUserName] = useState('');
@@ -385,6 +387,34 @@ export function Approvals() {
       toast(error?.message || '加载流程失败', 'error');
     } finally {
       setFlowLoading(false);
+    }
+  };
+
+  const sendSignal = async (processId: number) => {
+    if (signalSending) return;
+    const name = signalName.trim();
+    if (!name) {
+      toast('请填写信号名称', 'error');
+      return;
+    }
+    setSignalSending(true);
+    try {
+      const response = await api.signalProcess(processId, name);
+      toast(response.message || (response.success ? '信号已发送' : '没有等待该信号的节点'), response.success ? 'success' : 'error');
+      if (response.success) {
+        setSignalName('');
+        const wf = await api.processWorkflow(processId);
+        if (wf.success) setWorkflowDetail(wf);
+        const detail = await api.flowDetail(processId);
+        if (detail.success && detail.flow) {
+          setFlowDetail(detail.flow);
+          setFlowReviews(detail.reviews || []);
+        }
+      }
+    } catch (error: any) {
+      toast(error?.message || '发送信号失败', 'error');
+    } finally {
+      setSignalSending(false);
     }
   };
 
@@ -1407,6 +1437,10 @@ export function Approvals() {
                           condition: '条件分支',
                           message: '消息',
                           cc: '抄送',
+                          parallel: '并行分支',
+                          join: '汇聚',
+                          subprocess: '子流程',
+                          signal: '信号捕获',
                           end: '结束',
                         };
                         return (
@@ -1443,6 +1477,40 @@ export function Approvals() {
                   </div>
                 </div>
               )}
+              {workflowDetail?.success &&
+                (workflowDetail.nodes || []).some((node) => node.type === 'signal' && node.status === 'active') && (
+                  <div className="card">
+                    <div className="card-header">
+                      <div className="card-title">等待信号</div>
+                      <span className="badge badge-purple">流程暂停中</span>
+                    </div>
+                    <div className="card-body stack">
+                      <div className="muted" style={{ fontSize: 12 }}>
+                        流程正在等待信号：
+                        {(workflowDetail.nodes || [])
+                          .filter((node) => node.type === 'signal' && node.status === 'active')
+                          .map((node) => node.name)
+                          .join('、')}
+                        。发送同名信号后流程将继续流转；审批节点配置的边界信号也可在此触发中断跳转。
+                      </div>
+                      <div className="row" style={{ gap: 8 }}>
+                        <input
+                          className="input"
+                          style={{ flex: 1 }}
+                          placeholder="输入信号名称，例如 goods_received"
+                          value={signalName}
+                          onChange={(event) => setSignalName(event.target.value)}
+                          onKeyDown={(event) => {
+                            if (event.key === 'Enter' && flowDetail) sendSignal(flowDetail.id);
+                          }}
+                        />
+                        <button className="btn btn-primary" onClick={() => flowDetail && sendSignal(flowDetail.id)} disabled={signalSending}>
+                          {signalSending ? <Loader2 size={13} className="spin" /> : <Send size={13} />} 发送信号
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
               {workflowDetail?.success && !!workflowDetail.logs?.length && (
                 <div className="card">
                   <div className="card-header">
