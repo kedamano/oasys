@@ -531,7 +531,7 @@ npm run build
 
 ## 📄 开源协议
 
-本项目基于 [MIT](LICENSE) 协议开源。
+本项目基于 [MIT](LICENSE) 协议开源，版权归 kedamano 所有。
 
 ---
 
