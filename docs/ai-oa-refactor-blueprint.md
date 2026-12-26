@@ -297,6 +297,13 @@ src/main/resources/static/css/ai-assistant.css                        # 增强
 - **修复**：`spring.sql.init.encoding=UTF-8`，修复 Windows 下 SQL 初始化脚本按平台默认编码读取导致种子数据乱码的问题（知识库种子、会议室、敏感词库均已重新正确写入）。
 - **验证**：后端 36 个单元测试全部通过；真实环境验证会议预定与冲突检测（同会议室同时间段被拦截并返回占用会议）、参会人解析与通知、AI 纪要生成与待办创建（任务 #49）、会议取消通知；知识库文档增删改查、角色可见范围（部门经理可见文档对职员角色不可见）、AI 检索命中种子制度；敏感词检测命中 5 个词、合同审查抽取 6 项要素并识别 2 项风险、公文拟稿 `generatedBy: ai`；浏览器验证会议/知识库/公文与合同页面与合同审查交互并截图。
 
+### 4.16 路线图第三批：低代码流程设计器、自动审批规则与数据存证链（本次追加）
+
+- **低代码流程模板**：新增 `ai_process_template`、`ai_process_form_data` 表与 `ProcessDesignerController`（`/process-templates` CRUD、`/process-templates/{id}/submit`）；模板支持名称、分类、说明、表单字段（文本/多行/数字/日期/下拉 + 必填 + 下拉选项）与审批人链；按模板发起时校验必填项、生成流程与审批待办、保存表单数据、通知审批人；`/flows/{id}` 返回 `templateName` 与 `formData`；新增「流程设计」页面（模板列表、模板编辑器、动态表单发起弹窗）。
+- **自动审批规则**：新增 `ai_approval_rule` 表与 `ApprovalRuleService`；规则按流程类型 + 条件字段（amount / days / title / type）+ 运算符（<=、<、>=、>、=、contains）+ 条件值匹配；命中规则时通过 `approve_process` 工具自动批准（考勤、意见字段、关闭其他待办等副作用保持一致）；`create_leave_request`、`create_expense_request` 与模板提交均接入规则评估；提供 `/approval-rules` CRUD 与 `/approval-rules/run` 批量执行。
+- **数据存证链**：新增 `ai_evidence_chain` 表与 `EvidenceService`；审批决定与撤回自动写入存证（`content_hash = SHA-256(payload)`，`chain_hash = SHA-256(prev_hash + "|" + content_hash)`）；提供 `/evidence` 列表与 `/evidence/verify` 全链校验；「流程设计」页新增「数据存证链」标签展示链状态与最近记录。
+- **验证**：后端 36 个单元测试全部通过；真实环境验证模板创建与按模板发起（流程 #30、表单数据回显、待办与通知）、自动审批规则（200 元报销命中「小额报销自动批准」自动批准）、批量执行规则（检查 15 条待处理、自动批准 2 条）、存证链校验（有效）与篡改检测（修改 content_hash 后校验失败并定位到记录）；浏览器验证流程设计三个标签与动态表单发起弹窗并截图；测试数据已清理并恢复演示数据。
+
 ---
 
 ## 5. 后续路线图

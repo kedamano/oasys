@@ -930,6 +930,21 @@ public class ModulesController {
         result.put("success", true);
         result.put("flow", flow);
         result.put("reviews", reviews);
+        try {
+            List<Map<String, Object>> formRows = jdbc.queryForList(
+                    "SELECT f.values_json, t.name AS template_name FROM ai_process_form_data f "
+                            + "LEFT JOIN ai_process_template t ON t.id = f.template_id WHERE f.process_id = ? ORDER BY f.id DESC LIMIT 1", id);
+            if (!formRows.isEmpty()) {
+                Map<String, Object> formRow = formRows.get(0);
+                flow.put("templateName", formRow.get("template_name") == null ? "" : formRow.get("template_name"));
+                Object valuesJson = formRow.get("values_json");
+                if (valuesJson != null) {
+                    flow.put("formData", com.alibaba.fastjson.JSON.parseObject(String.valueOf(valuesJson)));
+                }
+            }
+        } catch (Exception ignored) {
+            // form data is optional
+        }
         return result;
     }
 

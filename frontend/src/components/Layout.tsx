@@ -44,6 +44,7 @@ const PAGE_META: Record<string, { title: string; subtitle: string }> = {
   '/meetings': { title: '会议', subtitle: '会议室预定、冲突检测与 AI 纪要' },
   '/knowledge': { title: '知识库', subtitle: '制度文档管理与 AI 检索测试' },
   '/doc-assistant': { title: '公文与合同助手', subtitle: '公文拟稿、敏感词检测与合同审查' },
+  '/process-designer': { title: '流程设计', subtitle: '低代码流程模板、自动审批规则与数据存证链' },
   '/attendance': { title: '考勤', subtitle: '考勤记录与统计' },
   '/notices': { title: '通知', subtitle: '通知公告与未读消息' },
   '/contacts': { title: '通讯录', subtitle: '同事通讯录与地址簿' },
@@ -196,6 +197,10 @@ export function Layout() {
           <NavLink to="/doc-assistant" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}>
             <Scale size={17} />
             <span className="label">公文与合同</span>
+          </NavLink>
+          <NavLink to="/process-designer" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}>
+            <GitBranch size={17} />
+            <span className="label">流程设计</span>
           </NavLink>
 
           <div className="nav-section-label">更多</div>

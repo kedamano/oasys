@@ -258,3 +258,60 @@ INSERT IGNORE INTO ai_sensitive_word (word, category, created_at) VALUES
   ('最佳', '绝对化用语', NOW()),
   ('唯一', '绝对化用语', NOW()),
   ('100%', '绝对化用语', NOW());
+
+CREATE TABLE IF NOT EXISTS ai_process_template (
+  id BIGINT NOT NULL AUTO_INCREMENT,
+  name VARCHAR(120) NOT NULL,
+  category VARCHAR(60) DEFAULT NULL,
+  description VARCHAR(255) DEFAULT NULL,
+  form_fields MEDIUMTEXT,
+  approvers VARCHAR(500) DEFAULT NULL,
+  enabled TINYINT(1) NOT NULL DEFAULT 1,
+  created_by BIGINT DEFAULT NULL,
+  created_at DATETIME NOT NULL,
+  updated_at DATETIME NOT NULL,
+  PRIMARY KEY (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS ai_process_form_data (
+  id BIGINT NOT NULL AUTO_INCREMENT,
+  process_id BIGINT NOT NULL,
+  template_id BIGINT DEFAULT NULL,
+  values_json MEDIUMTEXT,
+  created_at DATETIME NOT NULL,
+  PRIMARY KEY (id),
+  KEY idx_ai_form_process (process_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS ai_approval_rule (
+  id BIGINT NOT NULL AUTO_INCREMENT,
+  name VARCHAR(120) NOT NULL,
+  type_name VARCHAR(60) DEFAULT NULL,
+  condition_field VARCHAR(40) NOT NULL,
+  operator VARCHAR(10) NOT NULL,
+  condition_value VARCHAR(120) NOT NULL,
+  action VARCHAR(20) NOT NULL DEFAULT 'auto_approve',
+  advice VARCHAR(200) DEFAULT NULL,
+  enabled TINYINT(1) NOT NULL DEFAULT 1,
+  created_at DATETIME NOT NULL,
+  PRIMARY KEY (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS ai_evidence_chain (
+  id BIGINT NOT NULL AUTO_INCREMENT,
+  biz_type VARCHAR(40) NOT NULL,
+  biz_id BIGINT NOT NULL,
+  title VARCHAR(200) DEFAULT NULL,
+  content_hash CHAR(64) NOT NULL,
+  prev_hash CHAR(64) NOT NULL,
+  chain_hash CHAR(64) NOT NULL,
+  created_by BIGINT DEFAULT NULL,
+  created_at DATETIME NOT NULL,
+  PRIMARY KEY (id),
+  KEY idx_ai_evidence_biz (biz_type, biz_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+INSERT IGNORE INTO ai_process_template (id, name, category, description, form_fields, approvers, enabled, created_by, created_at, updated_at) VALUES
+  (1, '用车申请', '行政流程', '因公用车申请，填写用车事由、时间与目的地',
+   '[{"key":"reason","label":"用车事由","type":"textarea","required":true},{"key":"use_time","label":"用车时间","type":"text","required":true},{"key":"destination","label":"目的地","type":"text","required":true},{"key":"passengers","label":"乘车人数","type":"number","required":false},{"key":"remark","label":"备注","type":"textarea","required":false}]',
+   '["soli"]', 1, NULL, NOW(), NOW());

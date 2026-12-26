@@ -11,6 +11,7 @@ import org.springframework.stereotype.Component;
 
 import com.alibaba.fastjson.JSONObject;
 
+import cn.gson.oasys.ai.service.ApprovalRuleService;
 import cn.gson.oasys.model.dao.processdao.BursementDao;
 import cn.gson.oasys.model.dao.processdao.ProcessListDao;
 import cn.gson.oasys.model.dao.processdao.ReviewedDao;
@@ -43,6 +44,9 @@ public class CreateExpenseTool implements AiTool {
 
     @Autowired
     private ReviewedDao reviewedDao;
+
+    @Autowired
+    private ApprovalRuleService approvalRuleService;
 
     @Override
     public String name() {
@@ -137,8 +141,12 @@ public class CreateExpenseTool implements AiTool {
         reviewed.setDel(false);
         reviewedDao.save(reviewed);
 
+        Map<String, Object> autoResult = approvalRuleService.evaluate(process.getProcessId());
+        boolean autoApproved = Boolean.TRUE.equals(autoResult.get("matched")) && Boolean.TRUE.equals(autoResult.get("success"));
+
         String summary = "已提交费用报销 #" + process.getProcessId() + "：" + title + "，金额 ¥" + amount
-                + "（" + expenseType + "），审批人：" + approver.getRealName();
+                + "（" + expenseType + "），审批人：" + approver.getRealName()
+                + (autoApproved ? "；命中自动审批规则「" + autoResult.get("rule") + "」已自动批准" : "");
         Map<String, Object> data = OaToolSupport.map(
                 "processId", process.getProcessId(),
                 "type", "费用报销",
@@ -147,7 +155,9 @@ public class CreateExpenseTool implements AiTool {
                 "expenseType", expenseType,
                 "invoices", invoices,
                 "approver", approver.getRealName(),
-                "status", "未处理");
+                "status", autoApproved ? "已批准" : "未处理",
+                "autoApproved", autoApproved,
+                "autoRule", autoResult.get("rule"));
         return ToolResult.success(summary, data);
     }
 

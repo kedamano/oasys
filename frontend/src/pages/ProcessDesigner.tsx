@@ -1,0 +1,742 @@
+import { useCallback, useEffect, useState } from 'react';
+import {
+  CheckCircle2,
+  Clock,
+  FilePlus2,
+  GitBranch,
+  Loader2,
+  Pencil,
+  Play,
+  Plus,
+  Send,
+  ShieldCheck,
+  Trash2,
+  XCircle,
+  Zap,
+} from 'lucide-react';
+import { api } from '../api';
+import { useToast } from '../components/Toast';
+import { Modal } from '../components/Modal';
+import type { ApprovalRule, EvidenceChainStatus, EvidenceRecord, ProcessTemplate } from '../types';
+
+const FIELD_TYPES = [
+  { value: 'text', label: '单行文本' },
+  { value: 'textarea', label: '多行文本' },
+  { value: 'number', label: '数字' },
+  { value: 'date', label: '日期' },
+  { value: 'select', label: '下拉选择' },
+];
+
+const OPERATORS = [
+  { value: '<=', label: '小于等于' },
+  { value: '<', label: '小于' },
+  { value: '>=', label: '大于等于' },
+  { value: '>', label: '大于' },
+  { value: '=', label: '等于' },
+  { value: 'contains', label: '包含' },
+];
+
+const CONDITION_FIELDS = [
+  { value: 'amount', label: '报销金额（元）' },
+  { value: 'days', label: '请假/出差天数' },
+  { value: 'title', label: '申请标题' },
+  { value: 'type', label: '流程类型' },
+];
+
+interface FieldDraft {
+  label: string;
+  type: string;
+  required: boolean;
+  options: string;
+}
+
+export function ProcessDesigner() {
+  const { toast } = useToast();
+  const [tab, setTab] = useState<'templates' | 'rules' | 'evidence'>('templates');
+  const [templates, setTemplates] = useState<ProcessTemplate[]>([]);
+  const [rules, setRules] = useState<ApprovalRule[]>([]);
+  const [records, setRecords] = useState<EvidenceRecord[]>([]);
+  const [chain, setChain] = useState<EvidenceChainStatus | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  const [editorOpen, setEditorOpen] = useState(false);
+  const [editingId, setEditingId] = useState<number | null>(null);
+  const [tplName, setTplName] = useState('');
+  const [tplCategory, setTplCategory] = useState('');
+  const [tplDescription, setTplDescription] = useState('');
+  const [tplFields, setTplFields] = useState<FieldDraft[]>([{ label: '', type: 'text', required: true, options: '' }]);
+  const [tplApprovers, setTplApprovers] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  const [submitTarget, setSubmitTarget] = useState<ProcessTemplate | null>(null);
+  const [submitTitle, setSubmitTitle] = useState('');
+  const [submitValues, setSubmitValues] = useState<Record<string, string>>({});
+  const [submitting, setSubmitting] = useState(false);
+
+  const [ruleName, setRuleName] = useState('');
+  const [ruleType, setRuleType] = useState('');
+  const [ruleField, setRuleField] = useState('amount');
+  const [ruleOperator, setRuleOperator] = useState('<=');
+  const [ruleValue, setRuleValue] = useState('');
+  const [ruleAdvice, setRuleAdvice] = useState('');
+  const [ruleSaving, setRuleSaving] = useState(false);
+  const [running, setRunning] = useState(false);
+  const [verifying, setVerifying] = useState(false);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const [tplRes, ruleRes, evRes] = await Promise.all([api.processTemplates(), api.approvalRules(), api.evidence(20)]);
+      setTemplates(tplRes.templates || []);
+      setRules(ruleRes.rules || []);
+      setRecords(evRes.records || []);
+      setChain(evRes.chain || null);
+    } catch (error: any) {
+      toast(error?.message || '加载流程设计数据失败', 'error');
+    } finally {
+      setLoading(false);
+    }
+  }, [toast]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const openCreate = () => {
+    setEditingId(null);
+    setTplName('');
+    setTplCategory('');
+    setTplDescription('');
+    setTplFields([{ label: '', type: 'text', required: true, options: '' }]);
+    setTplApprovers('');
+    setEditorOpen(true);
+  };
+
+  const openEdit = (tpl: ProcessTemplate) => {
+    setEditingId(tpl.id);
+    setTplName(tpl.name);
+    setTplCategory(tpl.category || '');
+    setTplDescription(tpl.description || '');
+    setTplFields(
+      (tpl.formFields || []).map((field) => ({
+        label: field.label,
+        type: field.type || 'text',
+        required: !!field.required,
+        options: field.options || '',
+      })),
+    );
+    setTplApprovers((tpl.approvers || []).join(';'));
+    setEditorOpen(true);
+  };
+
+  const updateField = (index: number, patch: Partial<FieldDraft>) => {
+    setTplFields((prev) => prev.map((field, i) => (i === index ? { ...field, ...patch } : field)));
+  };
+
+  const saveTemplate = async () => {
+    if (saving) return;
+    if (!tplName.trim()) {
+      toast('请填写流程名称', 'error');
+      return;
+    }
+    const fields = tplFields
+      .filter((field) => field.label.trim())
+      .map((field, index) => ({
+        key: `field_${index + 1}`,
+        label: field.label.trim(),
+        type: field.type,
+        required: field.required,
+        options: field.options.trim(),
+      }));
+    if (fields.length === 0) {
+      toast('请至少配置一个表单字段', 'error');
+      return;
+    }
+    const approvers = tplApprovers
+      .split(/[,;，；、\s]+/)
+      .map((item) => item.trim())
+      .filter(Boolean);
+    if (approvers.length === 0) {
+      toast('请填写至少一位审批人（账号或姓名）', 'error');
+      return;
+    }
+    setSaving(true);
+    try {
+      const payload = {
+        name: tplName.trim(),
+        category: tplCategory.trim(),
+        description: tplDescription.trim(),
+        formFields: fields,
+        approvers,
+      };
+      const response = editingId ? await api.updateProcessTemplate(editingId, payload) : await api.createProcessTemplate(payload);
+      if (!response.success) {
+        toast(response.message || '保存失败', 'error');
+        return;
+      }
+      toast(response.message || '已保存', 'success');
+      setEditorOpen(false);
+      await load();
+    } catch (error: any) {
+      toast(error?.message || '保存失败', 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const removeTemplate = async (tpl: ProcessTemplate) => {
+    if (!window.confirm(`确定删除流程模板「${tpl.name}」吗？`)) {
+      return;
+    }
+    try {
+      const response = await api.deleteProcessTemplate(tpl.id);
+      if (!response.success) {
+        toast(response.message || '删除失败', 'error');
+        return;
+      }
+      toast(response.message || '已删除', 'success');
+      await load();
+    } catch (error: any) {
+      toast(error?.message || '删除失败', 'error');
+    }
+  };
+
+  const openSubmit = (tpl: ProcessTemplate) => {
+    setSubmitTarget(tpl);
+    setSubmitTitle('');
+    setSubmitValues({});
+  };
+
+  const submitTemplate = async () => {
+    if (!submitTarget || submitting) return;
+    setSubmitting(true);
+    try {
+      const response = await api.submitProcessTemplate(submitTarget.id, {
+        title: submitTitle.trim() || undefined,
+        values: submitValues,
+      });
+      if (!response.success) {
+        toast(response.message || '提交失败', 'error');
+        return;
+      }
+      toast(response.message || '已提交', 'success');
+      setSubmitTarget(null);
+      await load();
+    } catch (error: any) {
+      toast(error?.message || '提交失败', 'error');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const createRule = async () => {
+    if (ruleSaving) return;
+    if (!ruleName.trim() || !ruleValue.trim()) {
+      toast('请填写规则名称和条件值', 'error');
+      return;
+    }
+    setRuleSaving(true);
+    try {
+      const response = await api.createApprovalRule({
+        name: ruleName.trim(),
+        typeName: ruleType.trim(),
+        conditionField: ruleField,
+        operator: ruleOperator,
+        conditionValue: ruleValue.trim(),
+        advice: ruleAdvice.trim(),
+      });
+      if (!response.success) {
+        toast(response.message || '保存失败', 'error');
+        return;
+      }
+      toast(response.message || '已新增规则', 'success');
+      setRuleName('');
+      setRuleType('');
+      setRuleValue('');
+      setRuleAdvice('');
+      await load();
+    } catch (error: any) {
+      toast(error?.message || '保存失败', 'error');
+    } finally {
+      setRuleSaving(false);
+    }
+  };
+
+  const removeRule = async (rule: ApprovalRule) => {
+    if (!window.confirm(`确定删除规则「${rule.name}」吗？`)) {
+      return;
+    }
+    try {
+      const response = await api.deleteApprovalRule(rule.id);
+      if (!response.success) {
+        toast(response.message || '删除失败', 'error');
+        return;
+      }
+      toast(response.message || '已删除', 'success');
+      await load();
+    } catch (error: any) {
+      toast(error?.message || '删除失败', 'error');
+    }
+  };
+
+  const runRules = async () => {
+    if (running) return;
+    setRunning(true);
+    try {
+      const response = await api.runApprovalRules();
+      if (!response.success) {
+        toast(response.message || '执行失败', 'error');
+        return;
+      }
+      toast(response.message || '规则执行完成', 'success');
+      await load();
+    } catch (error: any) {
+      toast(error?.message || '执行失败', 'error');
+    } finally {
+      setRunning(false);
+    }
+  };
+
+  const verifyChain = async () => {
+    if (verifying) return;
+    setVerifying(true);
+    try {
+      const response = await api.verifyEvidence();
+      setChain(response);
+      toast(response.valid ? `存证链校验通过，共 ${response.total} 条记录` : `存证链校验失败，第 ${response.brokenAt} 条记录异常`, response.valid ? 'success' : 'error');
+    } catch (error: any) {
+      toast(error?.message || '校验失败', 'error');
+    } finally {
+      setVerifying(false);
+    }
+  };
+
+  const renderTemplates = () => {
+    if (loading) {
+      return (
+        <div className="card-body stack">
+          <div className="skeleton" style={{ height: 72 }} />
+          <div className="skeleton" style={{ height: 72 }} />
+        </div>
+      );
+    }
+    if (templates.length === 0) {
+      return (
+        <div className="empty">
+          <div className="empty-icon">
+            <GitBranch size={20} />
+          </div>
+          <div className="empty-title">还没有流程模板</div>
+          <div className="empty-desc">点击「新建流程模板」配置表单字段与审批人，即可让同事按模板发起申请</div>
+        </div>
+      );
+    }
+    return (
+      <div className="list">
+        {templates.map((tpl) => (
+          <div className="list-item" key={tpl.id}>
+            <div className="list-main">
+              <div className="list-title">
+                {tpl.name}
+                {tpl.category && <span className="badge badge-blue">{tpl.category}</span>}
+                <span className="badge badge-gray">{(tpl.formFields || []).length} 个字段</span>
+                <span className="badge badge-purple">{(tpl.approvers || []).length} 位审批人</span>
+              </div>
+              <div className="list-meta">
+                <span className="row">
+                  <Clock size={12} /> 更新于 {tpl.updatedAt}
+                </span>
+                {tpl.creator && <span>创建人：{tpl.creator}</span>}
+                <span>审批人：{(tpl.approvers || []).join('、')}</span>
+              </div>
+              {tpl.description && <div className="list-desc">{tpl.description}</div>}
+              <div className="list-desc">
+                字段：{(tpl.formFields || []).map((field) => field.label).join(' / ')}
+              </div>
+            </div>
+            <div className="list-actions">
+              <button className="btn btn-sm btn-primary" onClick={() => openSubmit(tpl)}>
+                <Send size={13} /> 发起
+              </button>
+              <button className="btn btn-sm" onClick={() => openEdit(tpl)}>
+                <Pencil size={13} /> 编辑
+              </button>
+              <button className="btn btn-sm btn-ghost" onClick={() => removeTemplate(tpl)}>
+                <Trash2 size={13} /> 删除
+              </button>
+            </div>
+          </div>
+        ))}
+      </div>
+    );
+  };
+
+  const renderRules = () => (
+    <div className="card-body stack">
+      <div className="card" style={{ marginBottom: 0 }}>
+        <div className="card-header">
+          <div className="card-title">
+            <Zap size={15} /> 新增自动审批规则
+          </div>
+          <span className="badge badge-gray">命中规则的申请提交后自动批准</span>
+        </div>
+        <div className="card-body stack">
+          <div className="row" style={{ gap: 8 }}>
+            <div className="field" style={{ flex: 1 }}>
+              <label className="field-label">规则名称</label>
+              <input className="input" placeholder="例如：小额报销自动批准" value={ruleName} onChange={(event) => setRuleName(event.target.value)} />
+            </div>
+            <div className="field" style={{ flex: 1 }}>
+              <label className="field-label">流程类型（可选，留空表示全部）</label>
+              <input className="input" placeholder="例如：费用报销" value={ruleType} onChange={(event) => setRuleType(event.target.value)} />
+            </div>
+          </div>
+          <div className="row" style={{ gap: 8 }}>
+            <div className="field" style={{ flex: 1 }}>
+              <label className="field-label">条件字段</label>
+              <select className="select" value={ruleField} onChange={(event) => setRuleField(event.target.value)}>
+                {CONDITION_FIELDS.map((item) => (
+                  <option key={item.value} value={item.value}>
+                    {item.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="field" style={{ flex: 1 }}>
+              <label className="field-label">运算符</label>
+              <select className="select" value={ruleOperator} onChange={(event) => setRuleOperator(event.target.value)}>
+                {OPERATORS.map((item) => (
+                  <option key={item.value} value={item.value}>
+                    {item.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="field" style={{ flex: 1 }}>
+              <label className="field-label">条件值</label>
+              <input className="input" placeholder="例如：500" value={ruleValue} onChange={(event) => setRuleValue(event.target.value)} />
+            </div>
+          </div>
+          <div className="field">
+            <label className="field-label">自动审批意见（可选）</label>
+            <input className="input" placeholder="例如：符合小额报销标准，系统自动批准" value={ruleAdvice} onChange={(event) => setRuleAdvice(event.target.value)} />
+          </div>
+          <div className="row">
+            <button className="btn btn-primary" onClick={createRule} disabled={ruleSaving}>
+              {ruleSaving ? <Loader2 size={14} className="spin" /> : <Plus size={14} />}
+              {ruleSaving ? '保存中...' : '保存规则'}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div className="card" style={{ marginBottom: 0 }}>
+        <div className="card-header">
+          <div className="card-title">已配置规则</div>
+          <span className="badge badge-gray">{rules.length} 条</span>
+        </div>
+        <div className="card-body">
+          {rules.length === 0 ? (
+            <div className="muted">还没有自动审批规则。例如：费用报销金额 ≤ 500 元自动批准、请假天数 ≤ 1 天自动批准。</div>
+          ) : (
+            <div className="stack" style={{ gap: 8 }}>
+              {rules.map((rule) => (
+                <div className="reminder-item reminder-info" key={rule.id} style={{ cursor: 'default' }}>
+                  <div>
+                    <div className="reminder-title">
+                      {rule.name}
+                      {rule.typeName && <span className="badge badge-blue">{rule.typeName}</span>}
+                      <span className="badge badge-green">自动批准</span>
+                    </div>
+                    <div className="reminder-desc">
+                      条件：{CONDITION_FIELDS.find((item) => item.value === rule.conditionField)?.label || rule.conditionField}{' '}
+                      {OPERATORS.find((item) => item.value === rule.operator)?.label || rule.operator} {rule.conditionValue}
+                      {rule.advice ? ` · 意见：${rule.advice}` : ''}
+                    </div>
+                  </div>
+                  <button className="btn btn-sm btn-ghost" onClick={() => removeRule(rule)}>
+                    <Trash2 size={13} /> 删除
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+
+  const renderEvidence = () => (
+    <div className="card-body stack">
+      <div className="card" style={{ marginBottom: 0 }}>
+        <div className="card-header">
+          <div className="card-title">
+            <ShieldCheck size={15} /> 存证链状态
+          </div>
+          {chain && (
+            <span className={`badge ${chain.valid ? 'badge-green' : 'badge-red'}`}>
+              {chain.valid ? '校验通过' : `校验失败（第 ${chain.brokenAt} 条）`}
+            </span>
+          )}
+        </div>
+        <div className="card-body stack">
+          <div className="muted" style={{ fontSize: 12 }}>
+            每次审批决定与撤回都会计算内容哈希并按链式结构写入存证表（chain_hash = SHA-256(prev_hash + content_hash)），任何篡改都会导致校验失败。
+          </div>
+          <div className="row">
+            <span className="badge badge-gray">共 {chain?.total ?? records.length} 条存证</span>
+            {chain?.checkedAt && <span className="muted" style={{ fontSize: 12 }}>最近校验：{chain.checkedAt}</span>}
+            <div style={{ flex: 1 }} />
+            <button className="btn btn-primary" onClick={verifyChain} disabled={verifying}>
+              {verifying ? <Loader2 size={14} className="spin" /> : <ShieldCheck size={14} />}
+              {verifying ? '校验中...' : '校验存证链'}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div className="card" style={{ marginBottom: 0 }}>
+        <div className="card-header">
+          <div className="card-title">最近存证记录</div>
+          <span className="badge badge-gray">{records.length} 条</span>
+        </div>
+        <div className="card-body">
+          {records.length === 0 ? (
+            <div className="muted">还没有存证记录。审批通过、驳回或撤回后会自动写入存证链。</div>
+          ) : (
+            <div className="stack" style={{ gap: 8 }}>
+              {records.map((record) => (
+                <div className="reminder-item reminder-info" key={record.id} style={{ cursor: 'default' }}>
+                  <div>
+                    <div className="reminder-title">
+                      #{record.id} {record.title || `${record.bizType} #${record.bizId}`}
+                      <span className="badge badge-gray">{record.bizType}</span>
+                    </div>
+                    <div className="reminder-desc">
+                      {record.createdAt} · 链哈希 {record.chainHash.slice(0, 16)}… · 内容哈希 {record.contentHash.slice(0, 16)}…
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+
+  return (
+    <div>
+      <div className="page-header">
+        <div>
+          <h1 className="page-title">流程设计</h1>
+          <div className="page-desc">低代码流程模板、自动审批规则与数据存证链</div>
+        </div>
+        <div className="row">
+          {tab === 'templates' && (
+            <button className="btn btn-primary" onClick={openCreate}>
+              <FilePlus2 size={14} /> 新建流程模板
+            </button>
+          )}
+          {tab === 'rules' && (
+            <button className="btn btn-primary" onClick={runRules} disabled={running}>
+              {running ? <Loader2 size={14} className="spin" /> : <Play size={14} />}
+              {running ? '执行中...' : '立即执行规则'}
+            </button>
+          )}
+          <button className="btn" onClick={load} disabled={loading}>
+            <Clock size={14} /> 刷新
+          </button>
+        </div>
+      </div>
+
+      <div className="tabs">
+        <button className={`tab ${tab === 'templates' ? 'active' : ''}`} onClick={() => setTab('templates')}>
+          <GitBranch size={13} /> 流程模板
+        </button>
+        <button className={`tab ${tab === 'rules' ? 'active' : ''}`} onClick={() => setTab('rules')}>
+          <Zap size={13} /> 自动审批规则
+        </button>
+        <button className={`tab ${tab === 'evidence' ? 'active' : ''}`} onClick={() => setTab('evidence')}>
+          <ShieldCheck size={13} /> 数据存证链
+        </button>
+      </div>
+
+      <div className="card">{tab === 'templates' ? renderTemplates() : tab === 'rules' ? renderRules() : renderEvidence()}</div>
+
+      {editorOpen && (
+        <Modal
+          title={editingId ? '编辑流程模板' : '新建流程模板'}
+          onClose={() => setEditorOpen(false)}
+          width={760}
+          footer={
+            <>
+              <button className="btn" onClick={() => setEditorOpen(false)} disabled={saving}>
+                取消
+              </button>
+              <button className="btn btn-primary" onClick={saveTemplate} disabled={saving}>
+                {saving ? '保存中...' : '保存模板'}
+              </button>
+            </>
+          }
+        >
+          <div className="stack">
+            <div className="row" style={{ gap: 8 }}>
+              <div className="field" style={{ flex: 2 }}>
+                <label className="field-label">流程名称</label>
+                <input className="input" placeholder="例如：用车申请" value={tplName} onChange={(event) => setTplName(event.target.value)} />
+              </div>
+              <div className="field" style={{ flex: 1 }}>
+                <label className="field-label">分类</label>
+                <input className="input" placeholder="例如：行政流程" value={tplCategory} onChange={(event) => setTplCategory(event.target.value)} />
+              </div>
+            </div>
+            <div className="field">
+              <label className="field-label">说明（可选）</label>
+              <input className="input" value={tplDescription} onChange={(event) => setTplDescription(event.target.value)} />
+            </div>
+            <div className="field">
+              <div className="row-between" style={{ marginBottom: 6 }}>
+                <label className="field-label" style={{ marginBottom: 0 }}>表单字段</label>
+                <button
+                  className="btn btn-sm btn-ghost"
+                  onClick={() => setTplFields((prev) => [...prev, { label: '', type: 'text', required: false, options: '' }])}
+                >
+                  <Plus size={13} /> 添加字段
+                </button>
+              </div>
+              <div className="stack" style={{ gap: 8 }}>
+                {tplFields.map((field, index) => (
+                  <div className="row" key={index} style={{ gap: 6, alignItems: 'center' }}>
+                    <input
+                      className="input"
+                      style={{ flex: 2 }}
+                      placeholder={`字段 ${index + 1} 名称`}
+                      value={field.label}
+                      onChange={(event) => updateField(index, { label: event.target.value })}
+                    />
+                    <select
+                      className="select"
+                      style={{ flex: 1 }}
+                      value={field.type}
+                      onChange={(event) => updateField(index, { type: event.target.value })}
+                    >
+                      {FIELD_TYPES.map((item) => (
+                        <option key={item.value} value={item.value}>
+                          {item.label}
+                        </option>
+                      ))}
+                    </select>
+                    {field.type === 'select' && (
+                      <input
+                        className="input"
+                        style={{ flex: 1 }}
+                        placeholder="选项，逗号分隔"
+                        value={field.options}
+                        onChange={(event) => updateField(index, { options: event.target.value })}
+                      />
+                    )}
+                    <label className="row" style={{ gap: 4, fontSize: 12, whiteSpace: 'nowrap' }}>
+                      <input
+                        type="checkbox"
+                        checked={field.required}
+                        onChange={(event) => updateField(index, { required: event.target.checked })}
+                      />
+                      必填
+                    </label>
+                    <button
+                      className="btn btn-sm btn-ghost"
+                      onClick={() => setTplFields((prev) => prev.filter((_, i) => i !== index))}
+                      disabled={tplFields.length <= 1}
+                      title="删除字段"
+                    >
+                      <Trash2 size={13} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+            <div className="field">
+              <label className="field-label">审批人（账号或姓名，多个用分号分隔，按顺序审批）</label>
+              <input
+                className="input"
+                placeholder="例如：soli;小李父斯基"
+                value={tplApprovers}
+                onChange={(event) => setTplApprovers(event.target.value)}
+              />
+            </div>
+          </div>
+        </Modal>
+      )}
+
+      {submitTarget && (
+        <Modal
+          title={`发起：${submitTarget.name}`}
+          onClose={() => setSubmitTarget(null)}
+          footer={
+            <>
+              <button className="btn" onClick={() => setSubmitTarget(null)} disabled={submitting}>
+                取消
+              </button>
+              <button className="btn btn-primary" onClick={submitTemplate} disabled={submitting}>
+                {submitting ? '提交中...' : '提交申请'}
+              </button>
+            </>
+          }
+        >
+          <div className="stack">
+            {submitTarget.description && <div className="muted" style={{ fontSize: 12 }}>{submitTarget.description}</div>}
+            <div className="field">
+              <label className="field-label">申请标题（可选，默认「{submitTarget.name}（姓名）」）</label>
+              <input className="input" value={submitTitle} onChange={(event) => setSubmitTitle(event.target.value)} />
+            </div>
+            {(submitTarget.formFields || []).map((field) => (
+              <div className="field" key={field.key}>
+                <label className="field-label">
+                  {field.label}
+                  {field.required && <span style={{ color: 'var(--danger)' }}> *</span>}
+                </label>
+                {field.type === 'textarea' ? (
+                  <textarea
+                    className="textarea"
+                    rows={3}
+                    value={submitValues[field.key] || ''}
+                    onChange={(event) => setSubmitValues({ ...submitValues, [field.key]: event.target.value })}
+                  />
+                ) : field.type === 'select' ? (
+                  <select
+                    className="select"
+                    value={submitValues[field.key] || ''}
+                    onChange={(event) => setSubmitValues({ ...submitValues, [field.key]: event.target.value })}
+                  >
+                    <option value="">请选择</option>
+                    {(field.options || '')
+                      .split(/[,，]/)
+                      .map((item) => item.trim())
+                      .filter(Boolean)
+                      .map((option) => (
+                        <option key={option} value={option}>
+                          {option}
+                        </option>
+                      ))}
+                  </select>
+                ) : (
+                  <input
+                    className="input"
+                    type={field.type === 'number' ? 'number' : 'text'}
+                    placeholder={field.type === 'date' ? 'yyyy-MM-dd' : ''}
+                    value={submitValues[field.key] || ''}
+                    onChange={(event) => setSubmitValues({ ...submitValues, [field.key]: event.target.value })}
+                  />
+                )}
+              </div>
+            ))}
+            <div className="muted" style={{ fontSize: 12 }}>
+              提交后会进入审批流程，审批人：{(submitTarget.approvers || []).join('、')}；若命中自动审批规则将自动批准。
+            </div>
+          </div>
+        </Modal>
+      )}
+    </div>
+  );
+}

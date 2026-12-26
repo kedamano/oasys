@@ -40,6 +40,7 @@ const APPS = [
   { name: '会议', desc: '会议室预定、冲突检测与 AI 纪要', to: '/meetings', icon: <CalendarClock size={18} /> },
   { name: '知识库', desc: '制度文档管理与 AI 检索测试', to: '/knowledge', icon: <BookOpen size={18} /> },
   { name: '公文与合同', desc: '公文拟稿、敏感词检测与合同审查', to: '/doc-assistant', icon: <Scale size={18} /> },
+  { name: '流程设计', desc: '低代码流程模板、自动审批规则与存证链', to: '/process-designer', icon: <GitBranch size={18} /> },
   { name: '考勤', desc: '考勤记录与统计', to: '/attendance', icon: <Clock size={18} /> },
   { name: '通知', desc: '通知公告与未读消息', to: '/notices', icon: <BellRing size={18} /> },
   { name: '通讯录', desc: '同事通讯录与地址簿', to: '/contacts', icon: <Contact size={18} /> },

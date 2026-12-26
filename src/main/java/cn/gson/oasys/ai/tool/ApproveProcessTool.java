@@ -10,6 +10,7 @@ import org.springframework.stereotype.Component;
 
 import com.alibaba.fastjson.JSONObject;
 
+import cn.gson.oasys.ai.service.EvidenceService;
 import cn.gson.oasys.model.dao.attendcedao.AttendceDao;
 import cn.gson.oasys.model.dao.processdao.BursementDao;
 import cn.gson.oasys.model.dao.processdao.EvectionDao;
@@ -50,6 +51,9 @@ public class ApproveProcessTool implements AiTool {
 
     @Autowired
     private JdbcTemplate jdbc;
+
+    @Autowired
+    private EvidenceService evidenceService;
 
     @Override
     public String name() {
@@ -139,6 +143,15 @@ public class ApproveProcessTool implements AiTool {
 
         User applicant = process.getUserId();
         String type = process.getTypeNmae() == null ? "" : process.getTypeNmae().trim();
+
+        try {
+            String payload = "process|" + processId + "|" + type + "|" + process.getProcessName() + "|"
+                    + (applicant == null ? "" : applicant.getRealName()) + "|" + decision + "|" + advice + "|"
+                    + me.getRealName() + "|" + now.getTime();
+            evidenceService.record("process", processId, process.getProcessName(), payload, context.getUserId());
+        } catch (Exception ignored) {
+            // evidence chain must never block approval
+        }
 
         if (statusId == 25L && ("请假申请".equals(type) || "出差申请".equals(type))) {
             Attends attend = new Attends();

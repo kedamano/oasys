@@ -20,6 +20,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.bind.annotation.SessionAttribute;
 
+import cn.gson.oasys.ai.service.EvidenceService;
 import cn.gson.oasys.model.dao.user.UserDao;
 import cn.gson.oasys.model.entity.user.User;
 
@@ -34,6 +35,9 @@ public class ApprovalFlowController {
 
     @Autowired
     private UserDao userDao;
+
+    @Autowired
+    private EvidenceService evidenceService;
 
     @PostMapping("/approvals/{processId}/withdraw")
     public Map<String, Object> withdraw(@SessionAttribute("userId") Long userId, @PathVariable("processId") Long processId) {
@@ -55,6 +59,13 @@ public class ApprovalFlowController {
                 + "WHERE pro_id = ? AND status_id = 23", processId);
         jdbc.update("INSERT INTO aoa_reviewed (pro_id, user_id, status_id, advice, reviewed_time, del) "
                 + "VALUES (?, ?, 30, '申请人撤回申请', NOW(), 0)", processId, userId);
+        try {
+            String payload = "process|" + processId + "|" + process.get("type_name") + "|" + process.get("process_name")
+                    + "|撤回|" + userId + "|" + System.currentTimeMillis();
+            evidenceService.record("process", processId, String.valueOf(process.get("process_name")), payload, userId);
+        } catch (Exception ignored) {
+            // evidence chain must never block withdrawal
+        }
         result.put("success", true);
         result.put("processId", processId);
         result.put("message", "已撤回申请「" + process.get("process_name") + "」");

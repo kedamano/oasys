@@ -13,7 +13,11 @@ import type {
   AiWriteResult,
   ApprovalAnalytics,
   ApprovalDelegation,
+  ApprovalRule,
   ContractReviewResult,
+  EvidenceChainStatus,
+  EvidenceRecord,
+  ProcessTemplate,
   KnowledgeDoc,
   KnowledgeHit,
   Meeting,
@@ -189,6 +193,36 @@ export const api = {
     request<SensitiveCheckResult>('/api/workspace/ai/sensitive-check', { method: 'POST', body: JSON.stringify({ text }) }),
   contractReview: (text: string) =>
     request<ContractReviewResult>('/api/workspace/ai/contract-review', { method: 'POST', body: JSON.stringify({ text }) }),
+  processTemplates: () => request<{ success: boolean; templates: ProcessTemplate[] }>('/api/workspace/process-templates'),
+  createProcessTemplate: (body: { name: string; category?: string; description?: string; formFields: any[]; approvers: string[] }) =>
+    request<{ success: boolean; id?: number; message?: string }>('/api/workspace/process-templates', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  updateProcessTemplate: (id: number, body: { name: string; category?: string; description?: string; formFields: any[]; approvers: string[] }) =>
+    request<{ success: boolean; message?: string }>(`/api/workspace/process-templates/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(body),
+    }),
+  deleteProcessTemplate: (id: number) =>
+    request<{ success: boolean; message?: string }>(`/api/workspace/process-templates/${id}`, { method: 'DELETE' }),
+  submitProcessTemplate: (id: number, body: { title?: string; values: Record<string, any> }) =>
+    request<{ success: boolean; processId?: number; autoApproved?: boolean; autoRule?: string; message?: string }>(
+      `/api/workspace/process-templates/${id}/submit`,
+      { method: 'POST', body: JSON.stringify(body) },
+    ),
+  approvalRules: () => request<{ success: boolean; rules: ApprovalRule[] }>('/api/workspace/approval-rules'),
+  createApprovalRule: (body: { name: string; typeName?: string; conditionField: string; operator: string; conditionValue: string; advice?: string }) =>
+    request<{ success: boolean; message?: string }>('/api/workspace/approval-rules', { method: 'POST', body: JSON.stringify(body) }),
+  deleteApprovalRule: (id: number) =>
+    request<{ success: boolean; message?: string }>(`/api/workspace/approval-rules/${id}`, { method: 'DELETE' }),
+  runApprovalRules: () =>
+    request<{ success: boolean; checked: number; approved: number; message?: string; details: any[] }>('/api/workspace/approval-rules/run', {
+      method: 'POST',
+    }),
+  evidence: (limit = 20) =>
+    request<{ success: boolean; records: EvidenceRecord[]; chain: EvidenceChainStatus }>(`/api/workspace/evidence?limit=${limit}`),
+  verifyEvidence: () => request<EvidenceChainStatus>('/api/workspace/evidence/verify', { method: 'POST' }),
   aiMetrics: () => request<AiMetrics>('/api/workspace/ai-metrics'),
   schedule: (start?: string, end?: string) =>
     request<ToolResponse<ScheduleData>>(

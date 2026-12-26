@@ -8,6 +8,7 @@ import org.springframework.stereotype.Component;
 
 import com.alibaba.fastjson.JSONObject;
 
+import cn.gson.oasys.ai.service.ApprovalRuleService;
 import cn.gson.oasys.model.dao.processdao.HolidayDao;
 import cn.gson.oasys.model.dao.processdao.ProcessListDao;
 import cn.gson.oasys.model.dao.processdao.ReviewedDao;
@@ -39,6 +40,9 @@ public class CreateLeaveTool implements AiTool {
 
     @Autowired
     private ReviewedDao reviewedDao;
+
+    @Autowired
+    private ApprovalRuleService approvalRuleService;
 
     @Override
     public String name() {
@@ -136,9 +140,13 @@ public class CreateLeaveTool implements AiTool {
         reviewed.setDel(false);
         reviewedDao.save(reviewed);
 
+        Map<String, Object> autoResult = approvalRuleService.evaluate(process.getProcessId());
+        boolean autoApproved = Boolean.TRUE.equals(autoResult.get("matched")) && Boolean.TRUE.equals(autoResult.get("success"));
+
         String summary = "已提交请假申请 #" + process.getProcessId() + "：" + leaveType + " " + days + " 天（"
                 + OaToolSupport.formatDateTime(start) + " ~ " + OaToolSupport.formatDateTime(end) + "），审批人："
-                + approver.getRealName();
+                + approver.getRealName()
+                + (autoApproved ? "；命中自动审批规则「" + autoResult.get("rule") + "」已自动批准" : "");
         Map<String, Object> data = OaToolSupport.map(
                 "processId", process.getProcessId(),
                 "type", "请假申请",
@@ -147,7 +155,9 @@ public class CreateLeaveTool implements AiTool {
                 "startTime", OaToolSupport.formatDateTime(start),
                 "endTime", OaToolSupport.formatDateTime(end),
                 "approver", approver.getRealName(),
-                "status", "未处理");
+                "status", autoApproved ? "已批准" : "未处理",
+                "autoApproved", autoApproved,
+                "autoRule", autoResult.get("rule"));
         return ToolResult.success(summary, data);
     }
 

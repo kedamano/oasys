@@ -1,0 +1,532 @@
+package cn.gson.oasys.controller.ai;
+
+import java.sql.Timestamp;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.Date;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.SessionAttribute;
+
+import com.alibaba.fastjson.JSON;
+import com.alibaba.fastjson.JSONArray;
+import com.alibaba.fastjson.JSONObject;
+
+import cn.gson.oasys.ai.service.ApprovalRuleService;
+import cn.gson.oasys.ai.service.EvidenceService;
+import cn.gson.oasys.model.dao.processdao.ProcessListDao;
+import cn.gson.oasys.model.dao.processdao.ReviewedDao;
+import cn.gson.oasys.model.dao.user.UserDao;
+import cn.gson.oasys.model.entity.process.ProcessList;
+import cn.gson.oasys.model.entity.process.Reviewed;
+import cn.gson.oasys.model.entity.user.User;
+
+@RestController
+@RequestMapping("/api/workspace")
+public class ProcessDesignerController {
+
+    private static final DateTimeFormatter DT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
+
+    @Autowired
+    private JdbcTemplate jdbc;
+
+    @Autowired
+    private UserDao userDao;
+
+    @Autowired
+    private ProcessListDao processListDao;
+
+    @Autowired
+    private ReviewedDao reviewedDao;
+
+    @Autowired
+    private ApprovalRuleService ruleService;
+
+    @Autowired
+    private EvidenceService evidenceService;
+
+    // ------------------------------------------------------------------
+    // Process templates (low-code designer)
+    // ------------------------------------------------------------------
+
+    @GetMapping("/process-templates")
+    public Map<String, Object> templates() {
+        Map<String, Object> result = new LinkedHashMap<>();
+        List<Map<String, Object>> items = new ArrayList<>();
+        for (Map<String, Object> row : jdbc.queryForList(
+                "SELECT t.id, t.name, t.category, t.description, t.form_fields, t.approvers, t.enabled, t.updated_at, "
+                        + "u.real_name AS creator_name FROM ai_process_template t LEFT JOIN aoa_user u ON u.user_id = t.created_by "
+                        + "ORDER BY t.id DESC")) {
+            items.add(templateItem(row));
+        }
+        result.put("success", true);
+        result.put("templates", items);
+        return result;
+    }
+
+    @GetMapping("/process-templates/{id}")
+    public Map<String, Object> templateDetail(@PathVariable("id") Long id) {
+        Map<String, Object> result = new LinkedHashMap<>();
+        List<Map<String, Object>> rows = jdbc.queryForList(
+                "SELECT t.id, t.name, t.category, t.description, t.form_fields, t.approvers, t.enabled, t.updated_at, "
+                        + "u.real_name AS creator_name FROM ai_process_template t LEFT JOIN aoa_user u ON u.user_id = t.created_by "
+                        + "WHERE t.id = ?", id);
+        if (rows.isEmpty()) {
+            result.put("success", false);
+            result.put("message", "流程模板不存在");
+            return result;
+        }
+        result.put("success", true);
+        result.put("template", templateItem(rows.get(0)));
+        return result;
+    }
+
+    @PostMapping("/process-templates")
+    public Map<String, Object> createTemplate(@SessionAttribute("userId") Long userId, @RequestBody Map<String, Object> body) {
+        Map<String, Object> result = new LinkedHashMap<>();
+        String name = optString(body, "name");
+        if (name.isEmpty()) {
+            return fail(result, "请填写流程名称");
+        }
+        String fieldsJson = normalizeFields(body == null ? null : body.get("formFields"));
+        if (fieldsJson == null) {
+            return fail(result, "请至少配置一个表单字段，并填写字段名称");
+        }
+        String approversJson = normalizeApprovers(body == null ? null : body.get("approvers"));
+        if (approversJson == null) {
+            return fail(result, "请至少配置一位审批人");
+        }
+        jdbc.update("INSERT INTO ai_process_template (name, category, description, form_fields, approvers, enabled, created_by, created_at, updated_at) "
+                + "VALUES (?, ?, ?, ?, ?, 1, ?, NOW(), NOW())",
+                name, optString(body, "category"), optString(body, "description"), fieldsJson, approversJson, userId);
+        Long id = jdbc.queryForObject("SELECT LAST_INSERT_ID()", Long.class);
+        result.put("success", true);
+        result.put("id", id);
+        result.put("message", "已创建流程模板「" + name + "」");
+        return result;
+    }
+
+    @PutMapping("/process-templates/{id}")
+    public Map<String, Object> updateTemplate(@PathVariable("id") Long id, @RequestBody Map<String, Object> body) {
+        Map<String, Object> result = new LinkedHashMap<>();
+        Integer exists = jdbc.queryForObject("SELECT COUNT(*) FROM ai_process_template WHERE id = ?", Integer.class, id);
+        if (exists == null || exists == 0) {
+            return fail(result, "流程模板不存在");
+        }
+        String name = optString(body, "name");
+        if (name.isEmpty()) {
+            return fail(result, "请填写流程名称");
+        }
+        String fieldsJson = normalizeFields(body == null ? null : body.get("formFields"));
+        if (fieldsJson == null) {
+            return fail(result, "请至少配置一个表单字段，并填写字段名称");
+        }
+        String approversJson = normalizeApprovers(body == null ? null : body.get("approvers"));
+        if (approversJson == null) {
+            return fail(result, "请至少配置一位审批人");
+        }
+        jdbc.update("UPDATE ai_process_template SET name = ?, category = ?, description = ?, form_fields = ?, approvers = ?, updated_at = NOW() WHERE id = ?",
+                name, optString(body, "category"), optString(body, "description"), fieldsJson, approversJson, id);
+        result.put("success", true);
+        result.put("message", "已更新流程模板「" + name + "」");
+        return result;
+    }
+
+    @DeleteMapping("/process-templates/{id}")
+    public Map<String, Object> deleteTemplate(@PathVariable("id") Long id) {
+        Map<String, Object> result = new LinkedHashMap<>();
+        int deleted = jdbc.update("DELETE FROM ai_process_template WHERE id = ?", id);
+        result.put("success", deleted > 0);
+        result.put("message", deleted > 0 ? "已删除流程模板" : "流程模板不存在");
+        return result;
+    }
+
+    @PostMapping("/process-templates/{id}/submit")
+    public Map<String, Object> submitTemplate(@SessionAttribute("userId") Long userId, @PathVariable("id") Long id,
+            @RequestBody Map<String, Object> body) {
+        Map<String, Object> result = new LinkedHashMap<>();
+        List<Map<String, Object>> rows = jdbc.queryForList(
+                "SELECT id, name, form_fields, approvers FROM ai_process_template WHERE id = ? AND enabled = 1", id);
+        if (rows.isEmpty()) {
+            return fail(result, "流程模板不存在或已停用");
+        }
+        Map<String, Object> template = rows.get(0);
+        User applicant = user(userId);
+        if (applicant == null) {
+            return fail(result, "用户不存在");
+        }
+        JSONArray fields = parseArray(template.get("form_fields"));
+        Map<String, Object> values = new LinkedHashMap<>();
+        if (body != null && body.get("values") instanceof Map) {
+            for (Map.Entry<?, ?> entry : ((Map<?, ?>) body.get("values")).entrySet()) {
+                values.put(String.valueOf(entry.getKey()), entry.getValue());
+            }
+        }
+        StringBuilder description = new StringBuilder();
+        for (int i = 0; i < fields.size(); i++) {
+            JSONObject field = fields.getJSONObject(i);
+            String key = field.getString("key");
+            String label = field.getString("label");
+            String value = values.get(key) == null ? "" : String.valueOf(values.get(key)).trim();
+            boolean required = Boolean.TRUE.equals(field.getBoolean("required"));
+            if (required && value.isEmpty()) {
+                return fail(result, "请填写必填项：" + label);
+            }
+            if (!value.isEmpty()) {
+                if (description.length() > 0) {
+                    description.append("；");
+                }
+                description.append(label).append("：").append(value);
+            }
+        }
+        List<User> approvers = resolveApprovers(template.get("approvers"), applicant);
+        if (approvers.isEmpty()) {
+            return fail(result, "未找到审批人，请先在模板中配置审批人或设置直属上级");
+        }
+        StringBuilder shenuser = new StringBuilder();
+        for (User approver : approvers) {
+            if (shenuser.length() > 0) {
+                shenuser.append(";");
+            }
+            shenuser.append(approver.getUserName());
+        }
+        String title = optString(body, "title");
+        if (title.isEmpty()) {
+            title = template.get("name") + "（" + applicant.getRealName() + "）";
+        }
+        ProcessList process = new ProcessList();
+        process.setTypeNmae(String.valueOf(template.get("name")));
+        process.setStatusId(23L);
+        process.setDeeply(22L);
+        process.setProcessName(title);
+        process.setProcessDescribe(description.toString());
+        process.setUserId(applicant);
+        process.setApplyTime(new Date());
+        process.setShenuser(shenuser.toString());
+        process.setRejected(false);
+        process = processListDao.save(process);
+        Long processId = process.getProcessId();
+
+        for (User approver : approvers) {
+            Reviewed reviewed = new Reviewed();
+            reviewed.setUserId(approver);
+            reviewed.setStatusId(23L);
+            reviewed.setProId(process);
+            reviewed.setDel(false);
+            reviewedDao.save(reviewed);
+        }
+        jdbc.update("INSERT INTO ai_process_form_data (process_id, template_id, values_json, created_at) VALUES (?, ?, ?, NOW())",
+                processId, id, JSON.toJSONString(values));
+
+        String noticeTitle = "【待审批】" + applicant.getRealName() + " 提交了「" + template.get("name") + "」";
+        String noticeContent = description.length() > 200 ? description.substring(0, 200) + "…" : description.toString();
+        for (User approver : approvers) {
+            if (!approver.getUserId().equals(userId)) {
+                notify(userId, approver.getUserId(), noticeTitle, noticeContent);
+            }
+        }
+
+        Map<String, Object> autoResult = ruleService.evaluate(processId);
+        boolean autoApproved = Boolean.TRUE.equals(autoResult.get("matched")) && Boolean.TRUE.equals(autoResult.get("success"));
+        result.put("success", true);
+        result.put("processId", processId);
+        result.put("autoApproved", autoApproved);
+        result.put("autoRule", autoResult.get("rule"));
+        result.put("message", autoApproved
+                ? "已提交「" + template.get("name") + "」，并命中自动审批规则「" + autoResult.get("rule") + "」自动批准"
+                : "已提交「" + template.get("name") + "」，等待 " + approvers.size() + " 位审批人处理");
+        return result;
+    }
+
+    // ------------------------------------------------------------------
+    // Auto-approval rules
+    // ------------------------------------------------------------------
+
+    @GetMapping("/approval-rules")
+    public Map<String, Object> rules() {
+        Map<String, Object> result = new LinkedHashMap<>();
+        List<Map<String, Object>> items = new ArrayList<>();
+        for (Map<String, Object> row : jdbc.queryForList(
+                "SELECT id, name, type_name, condition_field, operator, condition_value, action, advice, enabled, created_at "
+                        + "FROM ai_approval_rule ORDER BY id DESC")) {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("id", toLong(row.get("id")));
+            item.put("name", row.get("name"));
+            item.put("typeName", row.get("type_name") == null ? "" : row.get("type_name"));
+            item.put("conditionField", row.get("condition_field"));
+            item.put("operator", row.get("operator"));
+            item.put("conditionValue", row.get("condition_value"));
+            item.put("action", row.get("action"));
+            item.put("advice", row.get("advice") == null ? "" : row.get("advice"));
+            item.put("enabled", num(row.get("enabled")) == 1L);
+            item.put("createdAt", fmt(row.get("created_at")));
+            items.add(item);
+        }
+        result.put("success", true);
+        result.put("rules", items);
+        return result;
+    }
+
+    @PostMapping("/approval-rules")
+    public Map<String, Object> createRule(@RequestBody Map<String, Object> body) {
+        Map<String, Object> result = new LinkedHashMap<>();
+        String name = optString(body, "name");
+        String field = optString(body, "conditionField");
+        String operator = optString(body, "operator");
+        String value = optString(body, "conditionValue");
+        if (name.isEmpty()) {
+            return fail(result, "请填写规则名称");
+        }
+        if (!"amount".equals(field) && !"days".equals(field) && !"title".equals(field) && !"type".equals(field)) {
+            return fail(result, "条件字段只能是 amount / days / title / type");
+        }
+        if (!"<=".equals(operator) && !"<".equals(operator) && !">=".equals(operator) && !">".equals(operator)
+                && !"=".equals(operator) && !"contains".equals(operator)) {
+            return fail(result, "条件运算符不支持");
+        }
+        if (value.isEmpty()) {
+            return fail(result, "请填写条件值");
+        }
+        jdbc.update("INSERT INTO ai_approval_rule (name, type_name, condition_field, operator, condition_value, action, advice, enabled, created_at) "
+                + "VALUES (?, ?, ?, ?, ?, 'auto_approve', ?, 1, NOW())",
+                name, optString(body, "typeName"), field, operator, value, optString(body, "advice"));
+        result.put("success", true);
+        result.put("message", "已新增自动审批规则「" + name + "」");
+        return result;
+    }
+
+    @DeleteMapping("/approval-rules/{id}")
+    public Map<String, Object> deleteRule(@PathVariable("id") Long id) {
+        Map<String, Object> result = new LinkedHashMap<>();
+        int deleted = jdbc.update("DELETE FROM ai_approval_rule WHERE id = ?", id);
+        result.put("success", deleted > 0);
+        result.put("message", deleted > 0 ? "已删除规则" : "规则不存在");
+        return result;
+    }
+
+    @PostMapping("/approval-rules/run")
+    public Map<String, Object> runRules() {
+        return ruleService.runAll();
+    }
+
+    // ------------------------------------------------------------------
+    // Evidence chain
+    // ------------------------------------------------------------------
+
+    @GetMapping("/evidence")
+    public Map<String, Object> evidence(@RequestParam(required = false, defaultValue = "20") Integer limit) {
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("success", true);
+        result.put("records", evidenceService.list(limit));
+        result.put("chain", evidenceService.verify());
+        return result;
+    }
+
+    @PostMapping("/evidence/verify")
+    public Map<String, Object> verifyEvidence() {
+        return evidenceService.verify();
+    }
+
+    // ------------------------------------------------------------------
+    // Helpers
+    // ------------------------------------------------------------------
+
+    private Map<String, Object> templateItem(Map<String, Object> row) {
+        Map<String, Object> item = new LinkedHashMap<>();
+        item.put("id", toLong(row.get("id")));
+        item.put("name", row.get("name"));
+        item.put("category", row.get("category") == null ? "" : row.get("category"));
+        item.put("description", row.get("description") == null ? "" : row.get("description"));
+        item.put("formFields", parseArray(row.get("form_fields")));
+        item.put("approvers", parseArray(row.get("approvers")));
+        item.put("enabled", num(row.get("enabled")) == 1L);
+        item.put("creator", row.get("creator_name") == null ? "" : row.get("creator_name"));
+        item.put("updatedAt", fmt(row.get("updated_at")));
+        return item;
+    }
+
+    private JSONArray parseArray(Object raw) {
+        if (raw == null) {
+            return new JSONArray();
+        }
+        try {
+            JSONArray array = JSON.parseArray(String.valueOf(raw));
+            return array == null ? new JSONArray() : array;
+        } catch (Exception e) {
+            return new JSONArray();
+        }
+    }
+
+    private String normalizeFields(Object raw) {
+        if (raw == null) {
+            return null;
+        }
+        JSONArray fields = new JSONArray();
+        if (raw instanceof List) {
+            for (Object entry : (List<?>) raw) {
+                if (!(entry instanceof Map)) {
+                    continue;
+                }
+                Map<?, ?> map = (Map<?, ?>) entry;
+                String label = map.get("label") == null ? "" : String.valueOf(map.get("label")).trim();
+                if (label.isEmpty()) {
+                    continue;
+                }
+                String key = map.get("key") == null ? "" : String.valueOf(map.get("key")).trim();
+                if (key.isEmpty()) {
+                    key = "field_" + (fields.size() + 1);
+                }
+                String type = map.get("type") == null ? "text" : String.valueOf(map.get("type")).trim();
+                if (!"text".equals(type) && !"textarea".equals(type) && !"number".equals(type)
+                        && !"date".equals(type) && !"select".equals(type)) {
+                    type = "text";
+                }
+                JSONObject field = new JSONObject();
+                field.put("key", key);
+                field.put("label", label);
+                field.put("type", type);
+                field.put("required", Boolean.TRUE.equals(map.get("required")) || "true".equals(String.valueOf(map.get("required"))));
+                if ("select".equals(type)) {
+                    field.put("options", map.get("options") == null ? "" : String.valueOf(map.get("options")).trim());
+                }
+                fields.add(field);
+            }
+        }
+        return fields.isEmpty() ? null : fields.toJSONString();
+    }
+
+    private String normalizeApprovers(Object raw) {
+        if (raw == null) {
+            return null;
+        }
+        JSONArray approvers = new JSONArray();
+        if (raw instanceof List) {
+            for (Object entry : (List<?>) raw) {
+                String name = entry == null ? "" : String.valueOf(entry).trim();
+                if (!name.isEmpty() && !approvers.contains(name)) {
+                    approvers.add(name);
+                }
+            }
+        } else {
+            for (String part : String.valueOf(raw).split("[,;，；、\\s]+")) {
+                String name = part.trim();
+                if (!name.isEmpty() && !approvers.contains(name)) {
+                    approvers.add(name);
+                }
+            }
+        }
+        return approvers.isEmpty() ? null : approvers.toJSONString();
+    }
+
+    private List<User> resolveApprovers(Object raw, User applicant) {
+        List<User> users = new ArrayList<>();
+        JSONArray names = parseArray(raw);
+        for (int i = 0; i < names.size(); i++) {
+            String key = names.getString(i);
+            if (key == null || key.trim().isEmpty()) {
+                continue;
+            }
+            User user = userDao.findByUserName(key.trim());
+            if (user == null) {
+                List<User> matches = userDao.findbyUserNameLike(key.trim(), org.springframework.data.domain.PageRequest.of(0, 1)).getContent();
+                user = matches.isEmpty() ? null : matches.get(0);
+            }
+            if (user != null && !users.contains(user)) {
+                users.add(user);
+            }
+        }
+        if (users.isEmpty() && applicant.getFatherId() != null) {
+            userDao.findById(applicant.getFatherId()).ifPresent(users::add);
+        }
+        return users;
+    }
+
+    private void notify(Long fromUserId, Long toUserId, String title, String content) {
+        jdbc.update("INSERT INTO aoa_notice_list (title, content, notice_time, modify_time, user_id, status_id, type_id, is_top) "
+                + "VALUES (?, ?, NOW(), NOW(), ?, 1, 15, 0)", title, content, fromUserId);
+        Long noticeId = jdbc.queryForObject("SELECT LAST_INSERT_ID()", Long.class);
+        jdbc.update("INSERT INTO aoa_notice_user_relation (relatin_notice_id, relatin_user_id, is_read) VALUES (?, ?, 0)",
+                noticeId, toUserId);
+    }
+
+    private String fmt(Object value) {
+        if (value == null) {
+            return "";
+        }
+        if (value instanceof Timestamp) {
+            return ((Timestamp) value).toLocalDateTime().format(DT);
+        }
+        if (value instanceof LocalDateTime) {
+            return ((LocalDateTime) value).format(DT);
+        }
+        if (value instanceof java.util.Date) {
+            return new Timestamp(((java.util.Date) value).getTime()).toLocalDateTime().format(DT);
+        }
+        return String.valueOf(value);
+    }
+
+    private String optString(Map<String, Object> body, String key) {
+        if (body == null || body.get(key) == null) {
+            return "";
+        }
+        return String.valueOf(body.get(key)).trim();
+    }
+
+    private User user(Long userId) {
+        if (userId == null) {
+            return null;
+        }
+        return userDao.findById(userId).orElse(null);
+    }
+
+    private Long toLong(Object value) {
+        if (value == null) {
+            return null;
+        }
+        if (value instanceof Number) {
+            return ((Number) value).longValue();
+        }
+        try {
+            return Long.parseLong(String.valueOf(value).trim());
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    private long num(Object value) {
+        if (value == null) {
+            return 0L;
+        }
+        if (value instanceof Boolean) {
+            return ((Boolean) value) ? 1L : 0L;
+        }
+        if (value instanceof Number) {
+            return ((Number) value).longValue();
+        }
+        try {
+            return Long.parseLong(String.valueOf(value));
+        } catch (NumberFormatException e) {
+            return 0L;
+        }
+    }
+
+    private Map<String, Object> fail(Map<String, Object> result, String message) {
+        result.put("success", false);
+        result.put("message", message);
+        return result;
+    }
+}

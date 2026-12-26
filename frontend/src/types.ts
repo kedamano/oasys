@@ -779,3 +779,55 @@ export interface ContractReviewResult {
   recommendation?: string;
   message?: string;
 }
+
+export interface ProcessTemplateField {
+  key: string;
+  label: string;
+  type: string;
+  required: boolean;
+  options?: string;
+}
+
+export interface ProcessTemplate {
+  id: number;
+  name: string;
+  category: string;
+  description: string;
+  formFields: ProcessTemplateField[];
+  approvers: string[];
+  enabled: boolean;
+  creator: string;
+  updatedAt: string;
+}
+
+export interface ApprovalRule {
+  id: number;
+  name: string;
+  typeName: string;
+  conditionField: string;
+  operator: string;
+  conditionValue: string;
+  action: string;
+  advice: string;
+  enabled: boolean;
+  createdAt: string;
+}
+
+export interface EvidenceRecord {
+  id: number;
+  bizType: string;
+  bizId: number;
+  title: string;
+  contentHash: string;
+  prevHash: string;
+  chainHash: string;
+  createdAt: string;
+}
+
+export interface EvidenceChainStatus {
+  success: boolean;
+  valid: boolean;
+  total: number;
+  brokenAt: number | null;
+  checkedAt: string;
+}

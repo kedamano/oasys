@@ -28,6 +28,7 @@ const Admin = lazy(() => import('./pages/Admin').then((m) => ({ default: m.Admin
 const Meetings = lazy(() => import('./pages/Meetings').then((m) => ({ default: m.Meetings })));
 const Knowledge = lazy(() => import('./pages/Knowledge').then((m) => ({ default: m.Knowledge })));
 const DocAssistant = lazy(() => import('./pages/DocAssistant').then((m) => ({ default: m.DocAssistant })));
+const ProcessDesigner = lazy(() => import('./pages/ProcessDesigner').then((m) => ({ default: m.ProcessDesigner })));
 
 function PageFallback() {
   return (
@@ -250,6 +251,14 @@ export default function App() {
                 element={
                   <Suspense fallback={<PageFallback />}>
                     <DocAssistant />
+                  </Suspense>
+                }
+              />
+              <Route
+                path="process-designer"
+                element={
+                  <Suspense fallback={<PageFallback />}>
+                    <ProcessDesigner />
                   </Suspense>
                 }
               />
