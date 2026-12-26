@@ -26,6 +26,12 @@ public class SchemaMigration {
         addColumnIfMissing("ai_llm_usage", "cost", "DECIMAL(12,6) DEFAULT 0");
         addColumnIfMissing("ai_knowledge_doc", "role_id", "BIGINT DEFAULT NULL");
         addColumnIfMissing("ai_process_template", "workflow_json", "MEDIUMTEXT");
+        addColumnIfMissing("ai_process_template", "field_permissions_json", "MEDIUMTEXT");
+        addColumnIfMissing("ai_workflow_instance", "template_version", "INT DEFAULT NULL");
+        addColumnIfMissing("ai_workflow_instance", "parent_instance_id", "BIGINT DEFAULT NULL");
+        addColumnIfMissing("ai_workflow_instance", "parent_node_id", "VARCHAR(60) DEFAULT NULL");
+        addColumnIfMissing("ai_workflow_task", "reviewed_id", "BIGINT DEFAULT NULL");
+        addColumnIfMissing("ai_workflow_task", "due_at", "DATETIME DEFAULT NULL");
     }
 
     private void addColumnIfMissing(String table, String column, String definition) {

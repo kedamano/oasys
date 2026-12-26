@@ -5,6 +5,9 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -241,6 +244,170 @@ class WorkflowServiceTest {
         Map<String, Object> result = service.normalize(workflow(nodes, edges));
         assertEquals(false, result.get("success"));
         assertTrue(String.valueOf(result.get("message")).contains("还没有连线"));
+    }
+
+    private JSONObject parallelWorkflow() {
+        JSONArray nodes = new JSONArray();
+        nodes.add(node("s", "start", "开始"));
+        nodes.add(node("p", "parallel", "并行分支"));
+        JSONObject a1 = node("a1", "approve", "财务审批");
+        a1.put("approvers", JSON.parseArray("[\"soli\"]"));
+        nodes.add(a1);
+        JSONObject a2 = node("a2", "approve", "法务审批");
+        a2.put("approvers", JSON.parseArray("[\"无双\"]"));
+        nodes.add(a2);
+        nodes.add(node("j", "join", "汇聚"));
+        nodes.add(node("e", "end", "结束"));
+        JSONArray edges = new JSONArray();
+        edges.add(edge("s", "p"));
+        edges.add(edge("p", "a1"));
+        edges.add(edge("p", "a2"));
+        edges.add(edge("a1", "j"));
+        edges.add(edge("a2", "j"));
+        edges.add(edge("j", "e"));
+        return workflow(nodes, edges);
+    }
+
+    @Test
+    void normalizesParallelAndJoinWorkflow() {
+        Map<String, Object> result = service.normalize(parallelWorkflow());
+        assertEquals(true, result.get("success"), String.valueOf(result.get("message")));
+        JSONArray approvers = (JSONArray) result.get("approvers");
+        assertEquals(2, approvers.size());
+        assertTrue(approvers.contains("soli"));
+        assertTrue(approvers.contains("无双"));
+    }
+
+    @Test
+    void rejectsParallelWithSingleBranch() {
+        JSONArray nodes = new JSONArray();
+        nodes.add(node("s", "start", "开始"));
+        nodes.add(node("p", "parallel", "并行分支"));
+        JSONObject a1 = node("a1", "approve", "审批");
+        a1.put("approvers", JSON.parseArray("[\"soli\"]"));
+        nodes.add(a1);
+        nodes.add(node("e", "end", "结束"));
+        JSONArray edges = new JSONArray();
+        edges.add(edge("s", "p"));
+        edges.add(edge("p", "a1"));
+        edges.add(edge("a1", "e"));
+        Map<String, Object> result = service.normalize(workflow(nodes, edges));
+        assertEquals(false, result.get("success"));
+        assertTrue(String.valueOf(result.get("message")).contains("并行网关"));
+    }
+
+    @Test
+    void rejectsJoinWithSingleIncoming() {
+        JSONArray nodes = new JSONArray();
+        nodes.add(node("s", "start", "开始"));
+        JSONObject a1 = node("a1", "approve", "审批");
+        a1.put("approvers", JSON.parseArray("[\"soli\"]"));
+        nodes.add(a1);
+        nodes.add(node("j", "join", "汇聚"));
+        nodes.add(node("e", "end", "结束"));
+        JSONArray edges = new JSONArray();
+        edges.add(edge("s", "a1"));
+        edges.add(edge("a1", "j"));
+        edges.add(edge("j", "e"));
+        Map<String, Object> result = service.normalize(workflow(nodes, edges));
+        assertEquals(false, result.get("success"));
+        assertTrue(String.valueOf(result.get("message")).contains("汇聚网关"));
+    }
+
+    @Test
+    void simulatesParallelForkAndJoin() {
+        Map<String, Object> result = service.simulate(parallelWorkflow().toJSONString(), new HashMap<>(), new HashMap<>());
+        assertEquals(true, result.get("success"));
+        assertEquals(true, result.get("approved"));
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> steps = (List<Map<String, Object>>) result.get("steps");
+        List<String> actions = new ArrayList<>();
+        for (Map<String, Object> step : steps) {
+            actions.add(String.valueOf(step.get("action")));
+        }
+        assertTrue(actions.contains("fork"));
+        assertTrue(actions.contains("join"));
+        assertTrue(actions.contains("approve"));
+        assertTrue(actions.contains("end"));
+        @SuppressWarnings("unchecked")
+        List<String> approvers = (List<String>) result.get("approvers");
+        assertTrue(approvers.contains("soli"));
+        assertTrue(approvers.contains("无双"));
+    }
+
+    @Test
+    void simulatesConditionBranchAndReject() {
+        Map<String, Object> values = new HashMap<>();
+        values.put("amount", "8000");
+        Map<String, Object> result = service.simulate(validWorkflow().toJSONString(), values, new HashMap<>());
+        assertEquals(true, result.get("success"));
+        assertEquals(true, result.get("approved"));
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> steps = (List<Map<String, Object>>) result.get("steps");
+        boolean hitCondition = false;
+        boolean hitManager = false;
+        for (Map<String, Object> step : steps) {
+            String detail = String.valueOf(step.get("detail"));
+            if (detail.contains("命中条件 amount > 5000")) {
+                hitCondition = true;
+            }
+            if ("总经理审批".equals(step.get("nodeName"))) {
+                hitManager = true;
+            }
+        }
+        assertTrue(hitCondition);
+        assertTrue(hitManager);
+
+        Map<String, String> decisions = new HashMap<>();
+        decisions.put("a1", "驳回");
+        Map<String, Object> rejected = service.simulate(validWorkflow().toJSONString(), values, decisions);
+        assertEquals(true, rejected.get("rejected"));
+        assertEquals(false, rejected.get("approved"));
+    }
+
+    @Test
+    void normalizesFieldPermissions() {
+        JSONArray fields = JSON.parseArray("[{\"key\":\"amount\",\"label\":\"金额\"},{\"key\":\"reason\",\"label\":\"事由\"}]");
+        JSONObject wf = validWorkflow();
+        JSONObject raw = JSON.parseObject("{\"submit\":{\"amount\":\"required\",\"reason\":\"hidden\",\"ghost\":\"editable\"},"
+                + "\"node:a1\":{\"amount\":\"readonly\",\"reason\":\"editable\"},\"node:ghost\":{\"amount\":\"editable\"}}");
+        String normalized = service.normalizeFieldPermissions(raw, fields, wf);
+        assertNotNull(normalized);
+        JSONObject parsed = JSON.parseObject(normalized);
+        assertTrue(parsed.containsKey("submit"));
+        assertTrue(parsed.containsKey("node:a1"));
+        assertFalse(parsed.containsKey("node:ghost"));
+        assertEquals("required", parsed.getJSONObject("submit").getString("amount"));
+        assertEquals("hidden", parsed.getJSONObject("submit").getString("reason"));
+        assertFalse(parsed.getJSONObject("submit").containsKey("ghost"));
+        assertEquals("readonly", parsed.getJSONObject("node:a1").getString("amount"));
+        assertEquals("editable", parsed.getJSONObject("node:a1").getString("reason"));
+    }
+
+    @Test
+    void picksVersionByGrayPercent() {
+        List<Map<String, Object>> rows = new ArrayList<>();
+        Map<String, Object> v2 = new HashMap<>();
+        v2.put("version", 2);
+        v2.put("gray_percent", 30);
+        v2.put("workflow_json", "{}");
+        Map<String, Object> v1 = new HashMap<>();
+        v1.put("version", 1);
+        v1.put("gray_percent", 100);
+        v1.put("workflow_json", "{}");
+        rows.add(v2);
+        rows.add(v1);
+        assertEquals(2L, ((Number) service.pickVersionRow(rows, 10).get("version")).longValue());
+        assertEquals(1L, ((Number) service.pickVersionRow(rows, 50).get("version")).longValue());
+
+        v2.put("gray_percent", 100);
+        assertEquals(2L, ((Number) service.pickVersionRow(rows, 99).get("version")).longValue());
+        v2.put("gray_percent", 0);
+        assertEquals(1L, ((Number) service.pickVersionRow(rows, 0).get("version")).longValue());
+
+        List<Map<String, Object>> single = new ArrayList<>();
+        single.add(v2);
+        assertEquals(2L, ((Number) service.pickVersionRow(single, 0).get("version")).longValue());
     }
 
     @Test

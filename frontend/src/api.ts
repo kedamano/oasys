@@ -29,7 +29,12 @@ import type {
   InvoiceRecord,
   ProcessTemplate,
   WorkflowDef,
+  WorkflowFormData,
   WorkflowInstanceDetail,
+  WorkflowMonitorResult,
+  WorkflowReplayResult,
+  WorkflowSimulationResult,
+  WorkflowVersion,
   KnowledgeDoc,
   KnowledgeHit,
   Meeting,
@@ -227,6 +232,48 @@ export const api = {
       body: JSON.stringify(body),
     }),
   processWorkflow: (processId: number) => request<WorkflowInstanceDetail>(`/api/workspace/processes/${processId}/workflow`),
+  processForm: (processId: number) => request<WorkflowFormData>(`/api/workspace/processes/${processId}/form`),
+  saveProcessForm: (processId: number, values: Record<string, any>) =>
+    request<{ success: boolean; message?: string; values?: Record<string, any> }>(`/api/workspace/processes/${processId}/form`, {
+      method: 'POST',
+      body: JSON.stringify({ values }),
+    }),
+  replayProcess: (processId: number) => request<WorkflowReplayResult>(`/api/workspace/processes/${processId}/replay`),
+  templateVersions: (id: number) => request<{ success: boolean; versions: WorkflowVersion[] }>(`/api/workspace/process-templates/${id}/versions`),
+  publishTemplateVersion: (id: number, grayPercent: number) =>
+    request<{ success: boolean; version?: number; grayPercent?: number; message?: string }>(
+      `/api/workspace/process-templates/${id}/versions/publish`,
+      { method: 'POST', body: JSON.stringify({ grayPercent }) },
+    ),
+  rollbackTemplateVersion: (id: number, version: number) =>
+    request<{ success: boolean; message?: string }>(`/api/workspace/process-templates/${id}/versions/${version}/rollback`, {
+      method: 'POST',
+      body: JSON.stringify({}),
+    }),
+  simulateTemplate: (id: number, body: { values?: Record<string, any>; decisions?: Record<string, string> }) =>
+    request<WorkflowSimulationResult>(`/api/workspace/process-templates/${id}/simulate`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  workflowMonitor: (params: { status?: string; templateId?: number; keyword?: string; limit?: number } = {}) => {
+    const query = new URLSearchParams();
+    if (params.status) query.set('status', params.status);
+    if (params.templateId) query.set('templateId', String(params.templateId));
+    if (params.keyword) query.set('keyword', params.keyword);
+    if (params.limit) query.set('limit', String(params.limit));
+    const suffix = query.toString();
+    return request<WorkflowMonitorResult>(`/api/workspace/workflow/monitor${suffix ? `?${suffix}` : ''}`);
+  },
+  urgeWorkflowOverdue: () =>
+    request<{ success: boolean; urged: number; message?: string }>('/api/workspace/workflow/urge', {
+      method: 'POST',
+      body: JSON.stringify({}),
+    }),
+  runWorkflowTimeouts: () =>
+    request<{ success: boolean; processed: number; message?: string; details?: any[] }>('/api/workspace/workflow/timeouts/run', {
+      method: 'POST',
+      body: JSON.stringify({}),
+    }),
   deleteProcessTemplate: (id: number) =>
     request<{ success: boolean; message?: string }>(`/api/workspace/process-templates/${id}`, { method: 'DELETE' }),
   submitProcessTemplate: (id: number, body: { title?: string; values: Record<string, any> }) =>

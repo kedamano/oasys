@@ -10,6 +10,7 @@ import {
   Clock,
   FileText,
   GitBranch,
+  History,
   Loader2,
   Send,
   ShieldCheck,
@@ -27,6 +28,7 @@ import { useToast } from '../components/Toast';
 import { Drawer, Modal } from '../components/Modal';
 import { Markdown } from '../components/Markdown';
 import { FlowTimeline } from '../components/FlowTimeline';
+import { WorkflowReplay } from '../components/WorkflowReplay';
 import type {
   Approval,
   ApprovalAnalytics,
@@ -35,7 +37,9 @@ import type {
   FlowDetail,
   ReviewItem,
   SmartFormResult,
+  WorkflowFormData,
   WorkflowInstanceDetail,
+  WorkflowReplayResult,
 } from '../types';
 
 const STATUS_BADGE: Record<string, string> = {
@@ -85,6 +89,11 @@ export function Approvals() {
   const [flowLoading, setFlowLoading] = useState(false);
   const [flowDetail, setFlowDetail] = useState<FlowDetail | null>(null);
   const [workflowDetail, setWorkflowDetail] = useState<WorkflowInstanceDetail | null>(null);
+  const [flowForm, setFlowForm] = useState<WorkflowFormData | null>(null);
+  const [formValues, setFormValues] = useState<Record<string, string>>({});
+  const [formSaving, setFormSaving] = useState(false);
+  const [replayData, setReplayData] = useState<WorkflowReplayResult | null>(null);
+  const [replayLoading, setReplayLoading] = useState(false);
   const [flowReviews, setFlowReviews] = useState<ReviewItem[]>([]);
   const [actionTarget, setActionTarget] = useState<{ approval: Approval; mode: 'transfer' | 'add' } | null>(null);
   const [actionUserName, setActionUserName] = useState('');
@@ -342,6 +351,9 @@ export function Approvals() {
     setFlowDetail(null);
     setFlowReviews([]);
     setWorkflowDetail(null);
+    setFlowForm(null);
+    setFormValues({});
+    setReplayData(null);
     try {
       const response = await api.flowDetail(approval.processId);
       if (response.success && response.flow) {
@@ -356,10 +368,66 @@ export function Approvals() {
           if (wf.success) setWorkflowDetail(wf);
         })
         .catch(() => undefined);
+      api
+        .processForm(approval.processId)
+        .then((form) => {
+          if (form.success) {
+            setFlowForm(form);
+            const values: Record<string, string> = {};
+            (form.fields || []).forEach((field) => {
+              values[field.key] = field.value || '';
+            });
+            setFormValues(values);
+          }
+        })
+        .catch(() => undefined);
     } catch (error: any) {
       toast(error?.message || '加载流程失败', 'error');
     } finally {
       setFlowLoading(false);
+    }
+  };
+
+  const saveFlowForm = async (processId: number) => {
+    if (formSaving) return;
+    setFormSaving(true);
+    try {
+      const response = await api.saveProcessForm(processId, formValues);
+      if (!response.success) {
+        toast(response.message || '保存失败', 'error');
+        return;
+      }
+      toast(response.message || '已保存', 'success');
+      const form = await api.processForm(processId);
+      if (form.success) {
+        setFlowForm(form);
+        const values: Record<string, string> = {};
+        (form.fields || []).forEach((field) => {
+          values[field.key] = field.value || '';
+        });
+        setFormValues(values);
+      }
+    } catch (error: any) {
+      toast(error?.message || '保存失败', 'error');
+    } finally {
+      setFormSaving(false);
+    }
+  };
+
+  const openReplay = async (processId: number) => {
+    if (replayLoading) return;
+    setReplayLoading(true);
+    try {
+      const response = await api.replayProcess(processId);
+      if (!response.success) {
+        toast(response.message || '该流程没有可回放的记录', 'error');
+        return;
+      }
+      setReplayData(response);
+    } catch (error: any) {
+      toast(error?.message || '加载回放失败', 'error');
+    } finally {
+      setReplayLoading(false);
     }
   };
 
@@ -1296,6 +1364,13 @@ export function Approvals() {
                     <span>申请人：{flowDetail.applicant || '—'}</span>
                     <span>申请时间：{flowDetail.applyTime}</span>
                   </div>
+                  {workflowDetail?.success && (
+                    <div className="row" style={{ marginTop: 10 }}>
+                      <button className="btn btn-sm" onClick={() => openReplay(flowDetail.id)} disabled={replayLoading}>
+                        {replayLoading ? <Loader2 size={13} className="spin" /> : <History size={13} />} 回放流程
+                      </button>
+                    </div>
+                  )}
                   {flowDetail.reason && <div className="list-desc" style={{ marginTop: 8 }}>{flowDetail.reason}</div>}
                 </div>
               </div>
@@ -1381,6 +1456,90 @@ export function Approvals() {
                           <span className="badge badge-gray">{log.createdAt}</span> {log.detail}
                         </div>
                       ))}
+                    </div>
+                  </div>
+                </div>
+              )}
+              {flowForm?.success && !!flowForm.fields?.length && (
+                <div className="card">
+                  <div className="card-header">
+                    <div className="card-title">表单字段</div>
+                    <span className="badge badge-gray">
+                      {flowForm.scope === 'submit'
+                        ? '申请人提交'
+                        : flowForm.scope?.startsWith('node:')
+                          ? `当前节点：${flowForm.nodeName || ''}`
+                          : '只读查看'}
+                    </span>
+                  </div>
+                  <div className="card-body">
+                    <div className="stack" style={{ gap: 8 }}>
+                      {flowForm.fields
+                        .filter((field) => field.permission !== 'hidden')
+                        .map((field) => {
+                          const editable = flowForm.scope?.startsWith('node:') && (field.permission === 'editable' || field.permission === 'required');
+                          const permLabel: Record<string, string> = {
+                            editable: '可编辑',
+                            readonly: '只读',
+                            required: '必填',
+                            hidden: '隐藏',
+                          };
+                          return (
+                            <div className="field" key={field.key} style={{ marginBottom: 0 }}>
+                              <label className="field-label" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                                {field.label}
+                                <span className={`badge ${field.permission === 'required' ? 'badge-yellow' : field.permission === 'editable' ? 'badge-blue' : 'badge-gray'}`}>
+                                  {permLabel[field.permission] || field.permission}
+                                </span>
+                              </label>
+                              {editable ? (
+                                field.type === 'textarea' ? (
+                                  <textarea
+                                    className="textarea"
+                                    rows={2}
+                                    value={formValues[field.key] || ''}
+                                    onChange={(event) => setFormValues({ ...formValues, [field.key]: event.target.value })}
+                                  />
+                                ) : field.type === 'select' ? (
+                                  <select
+                                    className="select"
+                                    value={formValues[field.key] || ''}
+                                    onChange={(event) => setFormValues({ ...formValues, [field.key]: event.target.value })}
+                                  >
+                                    <option value="">请选择</option>
+                                    {(field.options || '')
+                                      .split(/[,，]/)
+                                      .map((item) => item.trim())
+                                      .filter(Boolean)
+                                      .map((option) => (
+                                        <option key={option} value={option}>
+                                          {option}
+                                        </option>
+                                      ))}
+                                  </select>
+                                ) : (
+                                  <input
+                                    className="input"
+                                    value={formValues[field.key] || ''}
+                                    onChange={(event) => setFormValues({ ...formValues, [field.key]: event.target.value })}
+                                  />
+                                )
+                              ) : (
+                                <div className="list-desc" style={{ marginTop: 0 }}>
+                                  {field.value || '—'}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      {flowForm.scope?.startsWith('node:') &&
+                        flowForm.fields.some((field) => field.permission === 'editable' || field.permission === 'required') && (
+                          <div className="row">
+                            <button className="btn btn-sm btn-primary" onClick={() => saveFlowForm(flowForm.processId || 0)} disabled={formSaving}>
+                              {formSaving ? <Loader2 size={13} className="spin" /> : null} 保存表单修改
+                            </button>
+                          </div>
+                        )}
                     </div>
                   </div>
                 </div>
@@ -1505,6 +1664,21 @@ export function Approvals() {
             )}
           </div>
         </Modal>
+      )}
+      {replayData && (
+        <WorkflowReplay
+          title={replayData.instance ? `流程 #${replayData.instance.id}` : '流程回放'}
+          workflow={replayData.workflow || null}
+          steps={(replayData.steps || []).map((step) => ({
+            nodeId: step.nodeId,
+            nodeName: step.nodeName,
+            action: step.action,
+            detail: step.detail,
+            operator: step.operator,
+            createdAt: step.createdAt,
+          }))}
+          onClose={() => setReplayData(null)}
+        />
       )}
     </div>
   );

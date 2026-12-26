@@ -797,7 +797,17 @@ export interface WorkflowCondition {
 
 export interface WorkflowNode {
   id: string;
-  type: 'start' | 'approve' | 'joint' | 'condition' | 'message' | 'cc' | 'end';
+  type:
+    | 'start'
+    | 'approve'
+    | 'joint'
+    | 'condition'
+    | 'message'
+    | 'cc'
+    | 'parallel'
+    | 'join'
+    | 'subprocess'
+    | 'end';
   name: string;
   x: number;
   y: number;
@@ -807,6 +817,11 @@ export interface WorkflowNode {
   defaultTarget?: string;
   recipients?: string[];
   content?: string;
+  timeoutHours?: number;
+  timeoutAction?: string;
+  timeoutUser?: string;
+  templateId?: number | null;
+  templateName?: string;
 }
 
 export interface WorkflowEdge {
@@ -859,6 +874,7 @@ export interface WorkflowInstanceDetail {
   instance?: {
     id: number;
     templateId: number;
+    templateVersion?: number | null;
     status: string;
     currentNodeIds: string;
     createdAt: string;
@@ -867,6 +883,104 @@ export interface WorkflowInstanceDetail {
   nodes?: WorkflowNodeState[];
   edges?: WorkflowEdge[];
   logs?: WorkflowLogItem[];
+  children?: number;
+}
+
+export interface WorkflowVersion {
+  id: number;
+  version: number;
+  status: string;
+  grayPercent: number;
+  creator: string;
+  createdAt: string;
+  publishedAt: string;
+  nodeCount: number;
+  edgeCount: number;
+}
+
+export interface WorkflowSimulationStep {
+  nodeId: string;
+  nodeName: string;
+  type: string;
+  action: string;
+  detail: string;
+}
+
+export interface WorkflowSimulationResult {
+  success: boolean;
+  message?: string;
+  approved?: boolean;
+  rejected?: boolean;
+  steps?: WorkflowSimulationStep[];
+  approvers?: string[];
+}
+
+export interface WorkflowReplayResult {
+  success: boolean;
+  message?: string;
+  instance?: WorkflowInstanceDetail['instance'];
+  workflow?: WorkflowDef | null;
+  steps?: WorkflowLogItem[];
+  nodes?: WorkflowNodeState[];
+}
+
+export interface WorkflowFormField {
+  key: string;
+  label: string;
+  type: string;
+  options: string;
+  required: boolean;
+  value: string;
+  permission: 'editable' | 'readonly' | 'hidden' | 'required' | string;
+}
+
+export interface WorkflowFormData {
+  success: boolean;
+  message?: string;
+  processId?: number;
+  scope?: string;
+  nodeId?: string | null;
+  nodeName?: string;
+  instanceId?: number | null;
+  fields?: WorkflowFormField[];
+  values?: Record<string, any>;
+}
+
+export interface WorkflowMonitorInstance {
+  instanceId: number;
+  processId: number;
+  templateId: number;
+  templateVersion?: number | null;
+  templateName: string;
+  title: string;
+  type: string;
+  applicant: string;
+  status: string;
+  currentNodes: string;
+  pendingTasks: number;
+  overdueTasks: number;
+  createdAt: string;
+  finishedAt: string;
+  durationMinutes: number;
+}
+
+export interface WorkflowMonitorStats {
+  total: number;
+  running: number;
+  approved: number;
+  rejected: number;
+  cancelled: number;
+  pendingTasks: number;
+  overdueTasks: number;
+  avgDurationMinutes: number;
+  byTemplate: { templateId: number; templateName: string; total: number; running: number; avgMinutes: number }[];
+  bottlenecks: { nodeName: string; pending: number; overdue: number }[];
+}
+
+export interface WorkflowMonitorResult {
+  success: boolean;
+  instances: WorkflowMonitorInstance[];
+  stats: WorkflowMonitorStats;
 }
 
 export interface ProcessTemplate {
@@ -877,6 +991,8 @@ export interface ProcessTemplate {
   formFields: ProcessTemplateField[];
   approvers: string[];
   workflow?: WorkflowDef | null;
+  fieldPermissions?: Record<string, Record<string, string>> | null;
+  publishedVersion?: number | null;
   enabled: boolean;
   creator: string;
   updatedAt: string;

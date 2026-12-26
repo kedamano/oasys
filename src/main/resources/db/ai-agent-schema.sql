@@ -266,6 +266,7 @@ CREATE TABLE IF NOT EXISTS ai_process_template (
   description VARCHAR(255) DEFAULT NULL,
   form_fields MEDIUMTEXT,
   approvers VARCHAR(500) DEFAULT NULL,
+  field_permissions_json MEDIUMTEXT,
   enabled TINYINT(1) NOT NULL DEFAULT 1,
   created_by BIGINT DEFAULT NULL,
   created_at DATETIME NOT NULL,
@@ -441,13 +442,17 @@ CREATE TABLE IF NOT EXISTS ai_workflow_instance (
   id BIGINT NOT NULL AUTO_INCREMENT,
   process_id BIGINT NOT NULL,
   template_id BIGINT NOT NULL,
+  template_version INT DEFAULT NULL,
   workflow_json MEDIUMTEXT NOT NULL,
   status VARCHAR(20) NOT NULL DEFAULT 'running',
   current_node_ids VARCHAR(255) DEFAULT NULL,
+  parent_instance_id BIGINT DEFAULT NULL,
+  parent_node_id VARCHAR(60) DEFAULT NULL,
   created_at DATETIME NOT NULL,
   finished_at DATETIME DEFAULT NULL,
   PRIMARY KEY (id),
-  KEY idx_ai_wf_instance_process (process_id)
+  KEY idx_ai_wf_instance_process (process_id),
+  KEY idx_ai_wf_instance_parent (parent_instance_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 CREATE TABLE IF NOT EXISTS ai_workflow_task (
@@ -458,13 +463,16 @@ CREATE TABLE IF NOT EXISTS ai_workflow_task (
   node_name VARCHAR(120) NOT NULL,
   node_type VARCHAR(20) NOT NULL,
   assignee_id BIGINT NOT NULL,
+  reviewed_id BIGINT DEFAULT NULL,
   status VARCHAR(20) NOT NULL DEFAULT 'pending',
   advice VARCHAR(500) DEFAULT NULL,
+  due_at DATETIME DEFAULT NULL,
   created_at DATETIME NOT NULL,
   acted_at DATETIME DEFAULT NULL,
   PRIMARY KEY (id),
   KEY idx_ai_wf_task_instance (instance_id),
-  KEY idx_ai_wf_task_assignee (assignee_id, status)
+  KEY idx_ai_wf_task_assignee (assignee_id, status),
+  KEY idx_ai_wf_task_due (status, due_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 CREATE TABLE IF NOT EXISTS ai_workflow_log (
@@ -479,4 +487,30 @@ CREATE TABLE IF NOT EXISTS ai_workflow_log (
   created_at DATETIME NOT NULL,
   PRIMARY KEY (id),
   KEY idx_ai_wf_log_instance (instance_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS ai_workflow_join (
+  id BIGINT NOT NULL AUTO_INCREMENT,
+  instance_id BIGINT NOT NULL,
+  node_id VARCHAR(60) NOT NULL,
+  branch_key VARCHAR(120) NOT NULL,
+  created_at DATETIME NOT NULL,
+  PRIMARY KEY (id),
+  UNIQUE KEY uk_ai_wf_join (instance_id, node_id, branch_key)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS ai_process_template_version (
+  id BIGINT NOT NULL AUTO_INCREMENT,
+  template_id BIGINT NOT NULL,
+  version INT NOT NULL,
+  workflow_json MEDIUMTEXT NOT NULL,
+  form_fields MEDIUMTEXT,
+  approvers VARCHAR(500) DEFAULT NULL,
+  status VARCHAR(20) NOT NULL DEFAULT 'published',
+  gray_percent INT NOT NULL DEFAULT 100,
+  created_by BIGINT DEFAULT NULL,
+  created_at DATETIME NOT NULL,
+  published_at DATETIME DEFAULT NULL,
+  PRIMARY KEY (id),
+  UNIQUE KEY uk_ai_tpl_version (template_id, version)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

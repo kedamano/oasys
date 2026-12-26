@@ -1,8 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Boxes,
   CheckCircle2,
+  FlaskConical,
   Flag,
   GitBranch,
+  GitMerge,
+  History,
+  Layers,
   LayoutGrid,
   Link2,
   MessageSquare,
@@ -11,12 +16,23 @@ import {
   Plus,
   Save,
   Send,
+  Timer,
   Trash2,
   Users,
   X,
 } from 'lucide-react';
+import { api } from '../api';
 import { useToast } from './Toast';
-import type { WorkflowCondition, WorkflowDef, WorkflowEdge, WorkflowNode } from '../types';
+import { WorkflowReplay } from './WorkflowReplay';
+import type {
+  ProcessTemplate,
+  ProcessTemplateField,
+  WorkflowCondition,
+  WorkflowDef,
+  WorkflowEdge,
+  WorkflowNode,
+  WorkflowSimulationResult,
+} from '../types';
 
 const NODE_W = 176;
 const NODE_H = 60;
@@ -30,10 +46,13 @@ const NODE_META: Record<string, { label: string; color: string; bg: string; desc
   condition: { label: '条件分支', color: '#9a6700', bg: 'var(--warning-subtle)', desc: '按表单字段分流' },
   message: { label: '消息', color: '#0d9488', bg: 'rgba(13, 148, 136, 0.12)', desc: '发送站内消息' },
   cc: { label: '抄送', color: '#59636e', bg: 'var(--bg-inset)', desc: '抄送知会相关人员' },
+  parallel: { label: '并行分支', color: '#0969da', bg: 'var(--accent-subtle)', desc: '同时进入多条分支' },
+  join: { label: '汇聚', color: '#0969da', bg: 'var(--accent-subtle)', desc: '等待所有分支到达' },
+  subprocess: { label: '子流程', color: '#8250df', bg: 'var(--purple-subtle)', desc: '嵌套调用其他流程' },
   end: { label: '结束', color: '#cf222e', bg: 'var(--danger-subtle)', desc: '流程终点' },
 };
 
-const PALETTE_TYPES = ['start', 'approve', 'joint', 'condition', 'message', 'cc', 'end'];
+const PALETTE_TYPES = ['start', 'approve', 'joint', 'condition', 'message', 'cc', 'parallel', 'join', 'subprocess', 'end'];
 
 const CONDITION_FIELDS = [
   { value: 'amount', label: '金额 amount' },
@@ -67,6 +86,12 @@ function nodeIcon(type: string, size = 14) {
       return <MessageSquare size={size} />;
     case 'cc':
       return <Send size={size} />;
+    case 'parallel':
+      return <GitMerge size={size} />;
+    case 'join':
+      return <Layers size={size} />;
+    case 'subprocess':
+      return <Boxes size={size} />;
     default:
       return <Flag size={size} />;
   }
@@ -94,6 +119,9 @@ function newNode(type: string, x: number, y: number, approversHint: string[]): W
   } else if (type === 'message' || type === 'cc') {
     node.recipients = ['applicant'];
     node.content = type === 'cc' ? '抄送：{applicant} 的「{title}」' : '您有一条流程消息：{title}';
+  } else if (type === 'subprocess') {
+    node.templateId = null;
+    node.templateName = '';
   }
   return node;
 }
@@ -123,12 +151,21 @@ interface Props {
   title: string;
   workflow: WorkflowDef | null;
   approversHint?: string[];
+  templateId?: number | null;
+  formFields?: ProcessTemplateField[];
   onSave: (workflow: WorkflowDef) => Promise<boolean>;
   onClose: () => void;
 }
 
-export function WorkflowDesigner({ title, workflow, approversHint = [], onSave, onClose }: Props) {
+export function WorkflowDesigner({ title, workflow, approversHint = [], templateId = null, formFields = [], onSave, onClose }: Props) {
   const { toast } = useToast();
+  const [templates, setTemplates] = useState<ProcessTemplate[]>([]);
+  const [simOpen, setSimOpen] = useState(false);
+  const [simValues, setSimValues] = useState<Record<string, string>>({});
+  const [simDecisions, setSimDecisions] = useState<Record<string, string>>({});
+  const [simResult, setSimResult] = useState<WorkflowSimulationResult | null>(null);
+  const [simRunning, setSimRunning] = useState(false);
+  const [replayOpen, setReplayOpen] = useState(false);
   const [nodes, setNodes] = useState<WorkflowNode[]>(() => {
     if (workflow && workflow.nodes && workflow.nodes.length > 0) {
       return workflow.nodes.map((node) => ({ ...node }));
@@ -161,6 +198,13 @@ export function WorkflowDesigner({ title, workflow, approversHint = [], onSave, 
       setRecipientText((selectedNode.recipients || []).join(', '));
     }
   }, [selectedNodeId]);
+
+  useEffect(() => {
+    api
+      .processTemplates()
+      .then((res) => setTemplates(res.templates || []))
+      .catch(() => undefined);
+  }, []);
 
   const toCanvasPoint = (clientX: number, clientY: number) => {
     const rect = innerRef.current?.getBoundingClientRect();
@@ -361,6 +405,31 @@ export function WorkflowDesigner({ title, workflow, approversHint = [], onSave, 
             return `条件分支「${node.name}」的目标节点不存在`;
           }
         }
+      } else if (node.type === 'parallel') {
+        if (edges.filter((edge) => edge.source === node.id).length < 2) {
+          return `并行分支「${node.name}」至少需要连接两条分支`;
+        }
+      } else if (node.type === 'join') {
+        const incoming =
+          edges.filter((edge) => edge.target === node.id).length +
+          nodes.filter(
+            (item) =>
+              item.type === 'condition' &&
+              ((item.conditions || []).some((cond) => cond.target === node.id) || item.defaultTarget === node.id),
+          ).length;
+        if (incoming < 2) {
+          return `汇聚节点「${node.name}」至少需要两条分支汇入`;
+        }
+        if (!edges.some((edge) => edge.source === node.id)) {
+          return `节点「${node.name}」还没有连线到下一个节点`;
+        }
+      } else if (node.type === 'subprocess') {
+        if (!node.templateId) {
+          return `子流程节点「${node.name}」需要选择子流程模板`;
+        }
+        if (!edges.some((edge) => edge.source === node.id)) {
+          return `节点「${node.name}」还没有连线到下一个节点`;
+        }
       } else if (node.type !== 'end') {
         if (!edges.some((edge) => edge.source === node.id)) {
           return `节点「${node.name}」还没有连线到下一个节点`;
@@ -425,6 +494,15 @@ export function WorkflowDesigner({ title, workflow, approversHint = [], onSave, 
     if (node.type === 'message' || node.type === 'cc') {
       return `收件人：${(node.recipients || []).join('、') || '未配置'}`;
     }
+    if (node.type === 'parallel') {
+      return `并行 ${edges.filter((edge) => edge.source === node.id).length} 条分支`;
+    }
+    if (node.type === 'join') {
+      return `汇聚 ${edges.filter((edge) => edge.target === node.id).length} 条分支`;
+    }
+    if (node.type === 'subprocess') {
+      return `子流程：${node.templateName || (node.templateId ? `模板 #${node.templateId}` : '未选择模板')}`;
+    }
     if (node.type === 'start') return '流程入口';
     return '流程终点';
   };
@@ -469,6 +547,11 @@ export function WorkflowDesigner({ title, workflow, approversHint = [], onSave, 
         <span className="muted" style={{ fontSize: 12 }}>
           {nodes.length} 个节点 · {edges.length} 条连线
         </span>
+        {templateId && (
+          <button className="btn btn-sm" onClick={() => { setSimOpen(true); setSimResult(null); }}>
+            <FlaskConical size={13} /> 模拟运行
+          </button>
+        )}
         <button className="btn btn-sm" onClick={autoLayout}>
           <LayoutGrid size={13} /> 自动布局
         </button>
@@ -837,7 +920,96 @@ export function WorkflowDesigner({ title, workflow, approversHint = [], onSave, 
                       )}
                     </select>
                   </div>
+                  <div className="field">
+                    <label className="field-label" style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                      <Timer size={12} /> 超时边界（小时，0 表示不启用）
+                    </label>
+                    <input
+                      className="input"
+                      type="number"
+                      min={0}
+                      step={1}
+                      placeholder="例如：24"
+                      value={selectedNode.timeoutHours || ''}
+                      onChange={(event) => {
+                        const hours = Number(event.target.value);
+                        updateNode(selectedNode.id, {
+                          timeoutHours: hours > 0 ? hours : 0,
+                          timeoutAction: hours > 0 ? selectedNode.timeoutAction || 'notify' : undefined,
+                        });
+                      }}
+                    />
+                  </div>
+                  {(selectedNode.timeoutHours || 0) > 0 && (
+                    <>
+                      <div className="field">
+                        <label className="field-label">超时动作</label>
+                        <select
+                          className="select"
+                          value={selectedNode.timeoutAction || 'notify'}
+                          onChange={(event) => updateNode(selectedNode.id, { timeoutAction: event.target.value })}
+                        >
+                          <option value="notify">提醒审批人</option>
+                          <option value="escalate">升级给指定审批人</option>
+                          <option value="approve">超时自动批准</option>
+                          <option value="reject">超时自动驳回</option>
+                        </select>
+                      </div>
+                      {selectedNode.timeoutAction === 'escalate' && (
+                        <div className="field">
+                          <label className="field-label">升级审批人（账号或姓名）</label>
+                          <input
+                            className="input"
+                            placeholder="例如：soli"
+                            value={selectedNode.timeoutUser || ''}
+                            onChange={(event) => updateNode(selectedNode.id, { timeoutUser: event.target.value })}
+                          />
+                        </div>
+                      )}
+                    </>
+                  )}
                 </>
+              )}
+
+              {selectedNode.type === 'subprocess' && (
+                <div className="field">
+                  <label className="field-label">子流程模板</label>
+                  <select
+                    className="select"
+                    value={selectedNode.templateId ? String(selectedNode.templateId) : ''}
+                    onChange={(event) => {
+                      const value = event.target.value;
+                      const tpl = templates.find((item) => String(item.id) === value);
+                      updateNode(selectedNode.id, {
+                        templateId: value ? Number(value) : null,
+                        templateName: tpl ? tpl.name : '',
+                      });
+                    }}
+                  >
+                    <option value="">请选择子流程模板</option>
+                    {templates
+                      .filter((item) => item.id !== templateId && item.workflow)
+                      .map((item) => (
+                        <option key={item.id} value={item.id}>
+                          {item.name}（{item.workflow?.nodes?.length || 0} 节点）
+                        </option>
+                      ))}
+                  </select>
+                  <div className="muted" style={{ fontSize: 11, marginTop: 4 }}>
+                    子流程完成后自动回到当前节点继续流转；子流程被驳回则主流程一并驳回
+                  </div>
+                </div>
+              )}
+
+              {selectedNode.type === 'parallel' && (
+                <div className="muted" style={{ fontSize: 12 }}>
+                  并行分支节点：从右侧圆点分别连线到至少两个节点，执行时会同时进入所有分支。
+                </div>
+              )}
+              {selectedNode.type === 'join' && (
+                <div className="muted" style={{ fontSize: 12 }}>
+                  汇聚节点：至少两条分支连入，所有分支到达后才会继续流转到下一节点。
+                </div>
               )}
 
               {selectedNode.type === 'condition' && (
@@ -1073,6 +1245,146 @@ export function WorkflowDesigner({ title, workflow, approversHint = [], onSave, 
         <span>选中节点或连线后按 Delete 删除</span>
         <span>条件分支在右侧面板配置目标节点</span>
       </div>
+
+      {simOpen && (
+        <div style={{ position: 'fixed', inset: 0, zIndex: 205, background: 'rgba(31, 35, 40, 0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
+          <div style={{ width: 'min(720px, 94vw)', maxHeight: '88vh', overflow: 'auto', background: 'var(--bg-elevated)', border: '1px solid var(--border)', borderRadius: 12, boxShadow: 'var(--shadow-lg)' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '12px 16px', borderBottom: '1px solid var(--border-muted)' }}>
+              <FlaskConical size={15} />
+              <div style={{ fontWeight: 700 }}>流程模拟运行</div>
+              <span className="badge badge-gray">不产生真实待办与通知</span>
+              <div style={{ flex: 1 }} />
+              <button className="btn btn-sm btn-ghost" onClick={() => setSimOpen(false)}>
+                <X size={14} /> 关闭
+              </button>
+            </div>
+            <div style={{ padding: 16 }} className="stack">
+              <div className="muted" style={{ fontSize: 12 }}>
+                填写模拟表单值并选择各审批节点的模拟决定，系统会按当前画布流程图推演完整路径。
+              </div>
+              {formFields.length > 0 && (
+                <div className="stack" style={{ gap: 8 }}>
+                  {formFields.map((field) => (
+                    <div className="field" key={field.key}>
+                      <label className="field-label">{field.label}</label>
+                      <input
+                        className="input"
+                        placeholder={field.type === 'number' ? '例如：8000' : ''}
+                        value={simValues[field.key] || ''}
+                        onChange={(event) => setSimValues({ ...simValues, [field.key]: event.target.value })}
+                      />
+                    </div>
+                  ))}
+                </div>
+              )}
+              <div className="field">
+                <label className="field-label">审批节点模拟决定</label>
+                <div className="stack" style={{ gap: 6 }}>
+                  {nodes
+                    .filter((node) => node.type === 'approve' || node.type === 'joint')
+                    .map((node) => (
+                      <div key={node.id} className="row" style={{ gap: 8, alignItems: 'center' }}>
+                        <span style={{ flex: 1, fontSize: 13 }}>{node.name}</span>
+                        <select
+                          className="select"
+                          style={{ width: 120 }}
+                          value={simDecisions[node.id] || '批准'}
+                          onChange={(event) => setSimDecisions({ ...simDecisions, [node.id]: event.target.value })}
+                        >
+                          <option value="批准">批准</option>
+                          <option value="驳回">驳回</option>
+                        </select>
+                      </div>
+                    ))}
+                </div>
+              </div>
+              <div className="row" style={{ gap: 8 }}>
+                <button
+                  className="btn btn-primary"
+                  disabled={simRunning || !templateId}
+                  onClick={async () => {
+                    if (!templateId || simRunning) return;
+                    setSimRunning(true);
+                    try {
+                      const res = await api.simulateTemplate(templateId, { values: simValues, decisions: simDecisions });
+                      setSimResult(res);
+                      if (!res.success) {
+                        toast(res.message || '模拟失败', 'error');
+                      }
+                    } catch (error: any) {
+                      toast(error?.message || '模拟失败', 'error');
+                    } finally {
+                      setSimRunning(false);
+                    }
+                  }}
+                >
+                  <FlaskConical size={14} /> {simRunning ? '模拟中...' : '开始模拟'}
+                </button>
+                {simResult?.success && (
+                  <button className="btn" onClick={() => setReplayOpen(true)}>
+                    <History size={14} /> 图形回放
+                  </button>
+                )}
+                <div className="muted" style={{ fontSize: 12, alignSelf: 'center' }}>
+                  模拟使用已保存的流程图，修改后请先点击「校验并保存」
+                </div>
+              </div>
+              {simResult && (
+                <div className="card" style={{ marginBottom: 0 }}>
+                  <div className="card-header">
+                    <div className="card-title">
+                      {simResult.success ? (simResult.rejected ? '模拟结果：流程被驳回' : simResult.approved ? '模拟结果：流程通过' : '模拟结果：流程等待处理') : '模拟失败'}
+                    </div>
+                    {simResult.success && (
+                      <span className={`badge ${simResult.rejected ? 'badge-red' : simResult.approved ? 'badge-green' : 'badge-yellow'}`}>
+                        {simResult.steps?.length || 0} 步
+                      </span>
+                    )}
+                  </div>
+                  <div className="card-body">
+                    {!simResult.success ? (
+                      <div className="muted">{simResult.message || '模拟失败'}</div>
+                    ) : (
+                      <div className="stack" style={{ gap: 6 }}>
+                        {(simResult.steps || []).map((step, index) => (
+                          <div key={index} className="reminder-item reminder-info" style={{ cursor: 'default' }}>
+                            <div>
+                              <div className="reminder-title">
+                                <span className="badge badge-gray">{index + 1}</span> {step.nodeName}
+                                <span className="badge badge-blue">{step.action}</span>
+                              </div>
+                              <div className="reminder-desc">{step.detail}</div>
+                            </div>
+                          </div>
+                        ))}
+                        {!!simResult.approvers?.length && (
+                          <div className="muted" style={{ fontSize: 12 }}>
+                            涉及审批人：{simResult.approvers.join('、')}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {replayOpen && simResult?.success && (
+        <WorkflowReplay
+          title={`${title} · 模拟回放`}
+          workflow={{ nodes, edges }}
+          steps={(simResult.steps || []).map((step) => ({
+            nodeId: step.nodeId,
+            nodeName: step.nodeName,
+            action: step.action,
+            detail: step.detail,
+          }))}
+          onClose={() => setReplayOpen(false)}
+        />
+      )}
     </div>
   );
 }
