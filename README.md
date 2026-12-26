@@ -65,6 +65,8 @@ OASYS 是一个面向 AI 时代的开源 OA 办公自动化系统。它不只是
 | ![系统管理](docs/screenshots/admin.png) | ![邮件](docs/screenshots/mail.png) |
 | **文件 · 个人云盘上传下载** | **全新登录页** |
 | ![文件](docs/screenshots/files.png) | ![登录页](docs/screenshots/login.png) |
+| **全局搜索 · ⌘K 跨模块实时检索** | **通知 · 未读提醒与一键已读** |
+| ![全局搜索](docs/screenshots/global-search.png) | ![通知](docs/screenshots/notices.png) |
 
 ## ✨ 功能特性
 
