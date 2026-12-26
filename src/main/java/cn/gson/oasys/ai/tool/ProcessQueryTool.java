@@ -41,7 +41,7 @@ public class ProcessQueryTool implements AiTool {
     @Override
     public JSONObject parameters() {
         JSONObject schema = OaToolSupport.schema("status", "string", "limit", "integer");
-        OaToolSupport.enumProp(schema, "status", "string", "审批状态筛选，不传表示全部", "全部", "未处理", "处理中", "已批准", "未通过");
+        OaToolSupport.enumProp(schema, "status", "string", "审批状态筛选，不传表示全部", "全部", "未处理", "处理中", "已批准", "未通过", "已撤回");
         OaToolSupport.prop(schema, "limit", "integer", "最多返回条数，默认 10");
         return schema;
     }

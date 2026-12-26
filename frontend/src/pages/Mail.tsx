@@ -10,6 +10,7 @@ import {
   RefreshCw,
   Search,
   Send,
+  Sparkles,
   Star,
   Trash2,
   X,
@@ -41,6 +42,7 @@ export function Mail() {
   const [composeReceiver, setComposeReceiver] = useState('');
   const [composeContent, setComposeContent] = useState('');
   const [sending, setSending] = useState(false);
+  const [aiDrafting, setAiDrafting] = useState(false);
   const [users, setUsers] = useState<{ id: number; username: string; name: string }[]>([]);
 
   const load = useCallback(
@@ -136,6 +138,34 @@ export function Mail() {
       toast(error?.message || '发送失败', 'error');
     } finally {
       setSending(false);
+    }
+  };
+
+  const draftMail = async () => {
+    if (aiDrafting) return;
+    const prompt = composeTitle.trim() || composeContent.trim();
+    if (!prompt) {
+      toast('请先填写邮件主题或正文要点，AI 再帮你起草', 'error');
+      return;
+    }
+    setAiDrafting(true);
+    try {
+      const response = await api.aiWrite({
+        scene: 'mail',
+        prompt,
+        context: composeReceiver.trim() ? `收件人：${composeReceiver.trim()}` : undefined,
+        tone: '正式',
+      });
+      if (!response.success || !response.text) {
+        toast(response.message || 'AI 起草失败', 'error');
+        return;
+      }
+      setComposeContent(response.text.trim());
+      toast(response.generatedBy === 'ai' ? 'AI 已起草邮件正文' : '已生成邮件模板', 'success');
+    } catch (error: any) {
+      toast(error?.message || 'AI 起草失败', 'error');
+    } finally {
+      setAiDrafting(false);
     }
   };
 
@@ -338,7 +368,13 @@ export function Mail() {
               <input className="input" value={composeTitle} onChange={(event) => setComposeTitle(event.target.value)} />
             </div>
             <div className="field">
-              <label className="field-label">正文</label>
+              <div className="row-between" style={{ marginBottom: 6 }}>
+                <label className="field-label" style={{ marginBottom: 0 }}>正文</label>
+                <button className="btn btn-sm btn-ghost" onClick={draftMail} disabled={aiDrafting}>
+                  {aiDrafting ? <Loader2 size={13} className="spin" /> : <Sparkles size={13} />}
+                  {aiDrafting ? '起草中...' : 'AI 起草'}
+                </button>
+              </div>
               <textarea
                 className="textarea"
                 rows={8}

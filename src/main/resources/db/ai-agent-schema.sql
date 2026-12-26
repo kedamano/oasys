@@ -167,3 +167,31 @@ CREATE TABLE IF NOT EXISTS ai_briefing_cache (
   created_at DATETIME NOT NULL,
   PRIMARY KEY (user_id, brief_date)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS ai_approval_delegation (
+  id BIGINT NOT NULL AUTO_INCREMENT,
+  user_id BIGINT NOT NULL,
+  delegate_user_id BIGINT NOT NULL,
+  start_time DATETIME NOT NULL,
+  end_time DATETIME NOT NULL,
+  type_name VARCHAR(60) DEFAULT NULL,
+  enabled TINYINT(1) NOT NULL DEFAULT 1,
+  created_at DATETIME NOT NULL,
+  PRIMARY KEY (id),
+  KEY idx_ai_delegation_user (user_id),
+  KEY idx_ai_delegation_delegate (delegate_user_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS ai_approval_urge (
+  id BIGINT NOT NULL AUTO_INCREMENT,
+  process_id BIGINT NOT NULL,
+  user_id BIGINT NOT NULL,
+  created_at DATETIME NOT NULL,
+  PRIMARY KEY (id),
+  KEY idx_ai_urge_process (process_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+INSERT IGNORE INTO aoa_status_list (status_id, status_color, status_model, status_name, sort_value) VALUES
+  (30, 'label-default', 'aoa_process_list', '已撤回', 4),
+  (31, 'label-info', 'aoa_process_list', '已转办', 5),
+  (32, 'label-default', 'aoa_process_list', '已关闭', 6);

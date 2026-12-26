@@ -6,6 +6,9 @@ const STATUS_BADGE: Record<number, string> = {
   24: 'badge-blue',
   25: 'badge-green',
   26: 'badge-red',
+  30: 'badge-gray',
+  31: 'badge-blue',
+  32: 'badge-gray',
 };
 
 interface TimelineStep {
@@ -28,15 +31,22 @@ export function FlowTimeline({ flow, reviews }: { flow: FlowDetail; reviews: Rev
     icon: 'send',
   });
   reviews.forEach((review, index) => {
+    const statusId = review.statusId;
     const state: TimelineStep['state'] =
-      review.statusId === 25 ? 'done' : review.statusId === 26 ? 'rejected' : 'active';
+      statusId === 25 || statusId === 31 || statusId === 32
+        ? 'done'
+        : statusId === 26 || statusId === 30
+          ? 'rejected'
+          : 'active';
+    const icon: TimelineStep['icon'] =
+      statusId === 25 || statusId === 32 ? 'check' : statusId === 26 || statusId === 30 ? 'x' : statusId === 31 ? 'user' : 'clock';
     steps.push({
       key: `review-${review.id ?? index}`,
       title: `${review.reviewer || '审批人'} · ${review.statusName || '待处理'}`,
       meta: review.time || '—',
       description: review.advice || undefined,
       state,
-      icon: review.statusId === 25 ? 'check' : review.statusId === 26 ? 'x' : 'clock',
+      icon,
     });
   });
   if (flow.statusId === 23 || flow.statusId === 24) {
@@ -48,9 +58,10 @@ export function FlowTimeline({ flow, reviews }: { flow: FlowDetail; reviews: Rev
       icon: 'clock',
     });
   } else {
+    const withdrawn = flow.statusId === 30;
     steps.push({
       key: 'final',
-      title: flow.statusId === 25 ? '审批通过' : '审批未通过',
+      title: withdrawn ? '申请已撤回' : flow.statusId === 25 ? '审批通过' : '审批未通过',
       meta: flow.approver ? `审批人：${flow.approver}` : '流程已结束',
       state: flow.statusId === 25 ? 'done' : 'rejected',
       icon: flow.statusId === 25 ? 'check' : 'x',

@@ -1,9 +1,11 @@
 package cn.gson.oasys.ai.tool;
 
 import java.util.Date;
+import java.util.List;
 import java.util.Map;
 
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
 import com.alibaba.fastjson.JSONObject;
@@ -45,6 +47,9 @@ public class ApproveProcessTool implements AiTool {
 
     @Autowired
     private AttendceDao attendceDao;
+
+    @Autowired
+    private JdbcTemplate jdbc;
 
     @Override
     public String name() {
@@ -91,9 +96,31 @@ public class ApproveProcessTool implements AiTool {
         if (process == null) {
             return ToolResult.error("流程申请不存在: " + processId);
         }
+        if (process.getStatusId() != null && process.getStatusId() != 23L && process.getStatusId() != 24L) {
+            return ToolResult.error("该申请已处理或已撤回，无法再次审批");
+        }
         Reviewed reviewed = reviewedDao.findByProIdAndUserId(processId, me);
+        String delegatedFrom = null;
+        if (reviewed == null || reviewed.getStatusId() == null || reviewed.getStatusId() != 23L) {
+            List<Map<String, Object>> delegated = jdbc.queryForList(
+                    "SELECT r.reviewed_id, u.real_name FROM aoa_reviewed r JOIN aoa_user u ON u.user_id = r.user_id "
+                            + "JOIN ai_approval_delegation d ON d.user_id = r.user_id AND d.delegate_user_id = ? "
+                            + "AND d.enabled = 1 AND d.start_time <= NOW() AND d.end_time >= NOW() "
+                            + "WHERE r.pro_id = ? AND r.status_id = 23 "
+                            + "AND (d.type_name IS NULL OR d.type_name = '' OR d.type_name = ?) "
+                            + "ORDER BY r.reviewed_id DESC LIMIT 1",
+                    context.getUserId(), processId, process.getTypeNmae() == null ? "" : process.getTypeNmae().trim());
+            if (!delegated.isEmpty()) {
+                Long reviewedId = toLong(delegated.get(0).get("reviewed_id"));
+                reviewed = reviewedId == null ? null : reviewedDao.findById(reviewedId).orElse(null);
+                delegatedFrom = delegated.get(0).get("real_name") == null ? "委托人" : String.valueOf(delegated.get(0).get("real_name"));
+            }
+        }
         if (reviewed == null || reviewed.getStatusId() == null || reviewed.getStatusId() != 23L) {
             return ToolResult.error("该申请不在你的待审批列表中，或你已经处理过");
+        }
+        if (delegatedFrom != null) {
+            advice = "代 " + delegatedFrom + " 审批：" + advice;
         }
 
         long statusId = "批准".equals(decision) ? 25L : 26L;
@@ -105,6 +132,10 @@ public class ApproveProcessTool implements AiTool {
 
         process.setStatusId(statusId);
         processListDao.save(process);
+
+        jdbc.update("UPDATE aoa_reviewed SET status_id = 32, advice = ?, reviewed_time = NOW() "
+                + "WHERE pro_id = ? AND status_id = 23 AND reviewed_id <> ?",
+                "流程已由 " + me.getRealName() + " 处理", processId, reviewed.getReviewedId());
 
         User applicant = process.getUserId();
         String type = process.getTypeNmae() == null ? "" : process.getTypeNmae().trim();
@@ -169,6 +200,23 @@ public class ApproveProcessTool implements AiTool {
                 "decision", decision,
                 "advice", advice,
                 "status", decision);
+        if (delegatedFrom != null) {
+            data.put("delegatedFrom", delegatedFrom);
+        }
         return ToolResult.success(summary, data);
+    }
+
+    private Long toLong(Object value) {
+        if (value == null) {
+            return null;
+        }
+        if (value instanceof Number) {
+            return ((Number) value).longValue();
+        }
+        try {
+            return Long.parseLong(String.valueOf(value).trim());
+        } catch (NumberFormatException e) {
+            return null;
+        }
     }
 }

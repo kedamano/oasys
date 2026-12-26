@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   AlertTriangle,
+  BarChart3,
+  BellRing,
   BookOpen,
   Check,
   CheckSquare,
@@ -9,10 +11,14 @@ import {
   FileText,
   GitBranch,
   Loader2,
+  Send,
   ShieldCheck,
   Sparkles,
   Square,
+  Undo2,
   User,
+  UserCog,
+  UserPlus,
   X,
 } from 'lucide-react';
 import { api } from '../api';
@@ -21,13 +27,24 @@ import { useToast } from '../components/Toast';
 import { Drawer, Modal } from '../components/Modal';
 import { Markdown } from '../components/Markdown';
 import { FlowTimeline } from '../components/FlowTimeline';
-import type { Approval, CopilotResult, FlowDetail, ReviewItem, SmartFormResult } from '../types';
+import type {
+  Approval,
+  ApprovalAnalytics,
+  ApprovalDelegation,
+  CopilotResult,
+  FlowDetail,
+  ReviewItem,
+  SmartFormResult,
+} from '../types';
 
 const STATUS_BADGE: Record<string, string> = {
   未处理: 'badge-yellow',
   处理中: 'badge-blue',
   已批准: 'badge-green',
   未通过: 'badge-red',
+  已撤回: 'badge-gray',
+  已转办: 'badge-blue',
+  已关闭: 'badge-gray',
 };
 
 const RISK_BADGE: Record<string, string> = {
@@ -39,7 +56,7 @@ const RISK_BADGE: Record<string, string> = {
 export function Approvals() {
   const { refreshMe } = useWorkspace();
   const { toast } = useToast();
-  const [tab, setTab] = useState<'pending' | 'mine'>('pending');
+  const [tab, setTab] = useState<'pending' | 'mine' | 'analytics'>('pending');
   const [pending, setPending] = useState<Approval[]>([]);
   const [mine, setMine] = useState<Approval[]>([]);
   const [loading, setLoading] = useState(true);
@@ -67,6 +84,22 @@ export function Approvals() {
   const [flowLoading, setFlowLoading] = useState(false);
   const [flowDetail, setFlowDetail] = useState<FlowDetail | null>(null);
   const [flowReviews, setFlowReviews] = useState<ReviewItem[]>([]);
+  const [actionTarget, setActionTarget] = useState<{ approval: Approval; mode: 'transfer' | 'add' } | null>(null);
+  const [actionUserName, setActionUserName] = useState('');
+  const [actionAdvice, setActionAdvice] = useState('');
+  const [actionSubmitting, setActionSubmitting] = useState(false);
+  const [delegationOpen, setDelegationOpen] = useState(false);
+  const [delegations, setDelegations] = useState<ApprovalDelegation[]>([]);
+  const [delegationsToMe, setDelegationsToMe] = useState<ApprovalDelegation[]>([]);
+  const [delegationLoading, setDelegationLoading] = useState(false);
+  const [delegationSaving, setDelegationSaving] = useState(false);
+  const [delegationName, setDelegationName] = useState('');
+  const [delegationStart, setDelegationStart] = useState('');
+  const [delegationEnd, setDelegationEnd] = useState('');
+  const [delegationType, setDelegationType] = useState('');
+  const [analytics, setAnalytics] = useState<ApprovalAnalytics | null>(null);
+  const [analyticsLoading, setAnalyticsLoading] = useState(false);
+  const [aiDraftLoading, setAiDraftLoading] = useState(false);
 
   const openSmartForm = () => {
     setSmartOpen(true);
@@ -321,6 +354,193 @@ export function Approvals() {
     }
   };
 
+  const withdrawApproval = async (approval: Approval) => {
+    if (!window.confirm(`确定撤回「${approval.title}」吗？撤回后审批人将不再看到这条待办。`)) {
+      return;
+    }
+    try {
+      const response = await api.withdrawApproval(approval.processId);
+      if (!response.success) {
+        toast(response.message || '撤回失败', 'error');
+        return;
+      }
+      toast(response.message || '已撤回申请', 'success');
+      await load();
+      refreshMe();
+    } catch (error: any) {
+      toast(error?.message || '撤回失败', 'error');
+    }
+  };
+
+  const urgeApproval = async (approval: Approval) => {
+    try {
+      const response = await api.urgeApproval(approval.processId);
+      if (!response.success) {
+        toast(response.message || '催办失败', 'error');
+        return;
+      }
+      toast(response.message || '已催办', 'success');
+    } catch (error: any) {
+      toast(error?.message || '催办失败', 'error');
+    }
+  };
+
+  const openAction = (approval: Approval, mode: 'transfer' | 'add') => {
+    setActionTarget({ approval, mode });
+    setActionUserName('');
+    setActionAdvice('');
+  };
+
+  const submitAction = async () => {
+    if (!actionTarget || actionSubmitting) {
+      return;
+    }
+    if (!actionUserName.trim()) {
+      toast(actionTarget.mode === 'transfer' ? '请填写转办对象' : '请填写加签对象', 'error');
+      return;
+    }
+    setActionSubmitting(true);
+    try {
+      const response =
+        actionTarget.mode === 'transfer'
+          ? await api.transferApproval(actionTarget.approval.processId, {
+              toUserName: actionUserName.trim(),
+              advice: actionAdvice.trim(),
+            })
+          : await api.addApprover(actionTarget.approval.processId, {
+              userName: actionUserName.trim(),
+              advice: actionAdvice.trim(),
+            });
+      if (!response.success) {
+        toast(response.message || '操作失败', 'error');
+        return;
+      }
+      toast(response.message || '操作成功', 'success');
+      setActionTarget(null);
+      await load();
+      refreshMe();
+    } catch (error: any) {
+      toast(error?.message || '操作失败', 'error');
+    } finally {
+      setActionSubmitting(false);
+    }
+  };
+
+  const loadDelegations = useCallback(async () => {
+    setDelegationLoading(true);
+    try {
+      const response = await api.delegations();
+      setDelegations(response.delegations || []);
+      setDelegationsToMe(response.toMe || []);
+    } catch (error: any) {
+      toast(error?.message || '加载审批委托失败', 'error');
+    } finally {
+      setDelegationLoading(false);
+    }
+  }, [toast]);
+
+  const openDelegations = () => {
+    setDelegationOpen(true);
+    const now = new Date();
+    const pad = (value: number) => String(value).padStart(2, '0');
+    const fmt = (date: Date) =>
+      `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+    setDelegationStart(fmt(now));
+    const end = new Date(now.getTime() + 7 * 24 * 3600 * 1000);
+    setDelegationEnd(fmt(end));
+    setDelegationName('');
+    setDelegationType('');
+    loadDelegations();
+  };
+
+  const submitDelegation = async () => {
+    if (delegationSaving) {
+      return;
+    }
+    if (!delegationName.trim()) {
+      toast('请填写代理人账号或姓名', 'error');
+      return;
+    }
+    setDelegationSaving(true);
+    try {
+      const response = await api.createDelegation({
+        delegateUserName: delegationName.trim(),
+        startTime: delegationStart,
+        endTime: delegationEnd,
+        typeName: delegationType.trim() || undefined,
+      });
+      if (!response.success) {
+        toast(response.message || '设置委托失败', 'error');
+        return;
+      }
+      toast(response.message || '已设置审批委托', 'success');
+      setDelegationName('');
+      await loadDelegations();
+      await load();
+    } catch (error: any) {
+      toast(error?.message || '设置委托失败', 'error');
+    } finally {
+      setDelegationSaving(false);
+    }
+  };
+
+  const removeDelegation = async (id: number) => {
+    try {
+      const response = await api.deleteDelegation(id);
+      if (!response.success) {
+        toast(response.message || '取消委托失败', 'error');
+        return;
+      }
+      toast(response.message || '已取消委托', 'success');
+      await loadDelegations();
+      await load();
+    } catch (error: any) {
+      toast(error?.message || '取消委托失败', 'error');
+    }
+  };
+
+  const loadAnalytics = useCallback(async () => {
+    setAnalyticsLoading(true);
+    try {
+      const response = await api.approvalAnalytics();
+      setAnalytics(response);
+    } catch (error: any) {
+      toast(error?.message || '加载效率分析失败', 'error');
+    } finally {
+      setAnalyticsLoading(false);
+    }
+  }, [toast]);
+
+  useEffect(() => {
+    if (tab === 'analytics') {
+      loadAnalytics();
+    }
+  }, [tab, loadAnalytics]);
+
+  const draftAdvice = async () => {
+    if (!decisionTarget || aiDraftLoading) {
+      return;
+    }
+    setAiDraftLoading(true);
+    try {
+      const response = await api.aiWrite({
+        scene: 'advice',
+        prompt: `申请类型：${decisionTarget.type}；申请人：${decisionTarget.applicant}；事由：${decisionTarget.reason || '无'}；审批决定：${decision}。请写一条 30 字以内的审批意见。`,
+        tone: '正式',
+      });
+      if (!response.success || !response.text) {
+        toast(response.message || 'AI 起草失败', 'error');
+        return;
+      }
+      setAdvice(response.text.trim());
+      toast(response.generatedBy === 'ai' ? 'AI 已起草审批意见' : '已生成审批意见模板', 'success');
+    } catch (error: any) {
+      toast(error?.message || 'AI 起草失败', 'error');
+    } finally {
+      setAiDraftLoading(false);
+    }
+  };
+
   const renderPending = () => {
     if (loading) {
       return (
@@ -375,6 +595,7 @@ export function Approvals() {
                 {approval.title}
                 <span className="badge badge-blue">{approval.type}</span>
                 {approval.urgency && <span className="badge badge-gray">{approval.urgency}</span>}
+                {approval.delegatedFrom && <span className="badge badge-purple">代 {approval.delegatedFrom} 审批</span>}
               </div>
               <div className="list-meta">
                 <span className="row">
@@ -397,6 +618,12 @@ export function Approvals() {
               </button>
               <button className="btn btn-sm" onClick={() => openDecision(approval, '驳回')}>
                 <X size={13} /> 驳回
+              </button>
+              <button className="btn btn-sm btn-ghost" onClick={() => openAction(approval, 'transfer')} title="转办给其他人审批">
+                <Send size={13} /> 转办
+              </button>
+              <button className="btn btn-sm btn-ghost" onClick={() => openAction(approval, 'add')} title="加签协办审批人">
+                <UserPlus size={13} /> 加签
               </button>
             </div>
           </div>
@@ -446,6 +673,28 @@ export function Approvals() {
               {approval.reason && <div className="list-desc">{approval.reason}</div>}
             </div>
             <div className="list-actions">
+              {(approval.status === '未处理' || approval.status === '处理中') && (
+                <button
+                  className="btn btn-sm"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    urgeApproval(approval);
+                  }}
+                >
+                  <BellRing size={13} /> 催办
+                </button>
+              )}
+              {approval.status === '未处理' && (
+                <button
+                  className="btn btn-sm btn-ghost"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    withdrawApproval(approval);
+                  }}
+                >
+                  <Undo2 size={13} /> 撤回
+                </button>
+              )}
               <button
                 className="btn btn-sm"
                 onClick={(event) => {
@@ -462,6 +711,154 @@ export function Approvals() {
     );
   };
 
+  const renderAnalytics = () => {
+    if (analyticsLoading && !analytics) {
+      return (
+        <div className="card-body stack">
+          <div className="skeleton" style={{ height: 72 }} />
+          <div className="skeleton" style={{ height: 160 }} />
+        </div>
+      );
+    }
+    if (!analytics || !analytics.success) {
+      return <div className="card-body muted">{analytics?.message || '暂无流程效率数据'}</div>;
+    }
+    const maxTrend = Math.max(1, ...analytics.trend.map((item) => item.count));
+    const maxType = Math.max(1, ...analytics.byType.map((item) => item.total));
+    return (
+      <div className="card-body stack">
+        <div className="stat-grid" style={{ marginBottom: 0 }}>
+          <div className="stat-card">
+            <div className="stat-label">
+              <FileText size={13} /> 流程申请总数
+            </div>
+            <div className="stat-value">{analytics.totals.total}</div>
+            <div className="stat-hint">已批准 {analytics.totals.approved} · 未通过 {analytics.totals.rejected} · 已撤回 {analytics.totals.withdrawn}</div>
+          </div>
+          <div className="stat-card">
+            <div className="stat-label">
+              <Clock size={13} /> 待处理
+            </div>
+            <div className="stat-value">{analytics.totals.pending + analytics.totals.processing}</div>
+            <div className="stat-hint">其中超 24 小时未处理 {analytics.overduePending} 条</div>
+          </div>
+          <div className="stat-card">
+            <div className="stat-label">
+              <BarChart3 size={13} /> 平均审批时长
+            </div>
+            <div className="stat-value">{analytics.avgApprovalHours}<span style={{ fontSize: 14, fontWeight: 500 }}> 小时</span></div>
+            <div className="stat-hint">从提交到最终审批完成</div>
+          </div>
+          <div className="stat-card">
+            <div className="stat-label">
+              <AlertTriangle size={13} /> 积压瓶颈
+            </div>
+            <div className="stat-value">{analytics.bottlenecks.length}</div>
+            <div className="stat-hint">等待超过 24 小时的申请</div>
+          </div>
+        </div>
+
+        <div className="card">
+          <div className="card-header">
+            <div className="card-title">近 7 天申请趋势</div>
+            <span className="badge badge-gray">共 {analytics.trend.reduce((sum, item) => sum + item.count, 0)} 条</span>
+          </div>
+          <div className="card-body">
+            <div className="bar-chart">
+              {analytics.trend.map((item) => (
+                <div className="bar-row" key={item.day}>
+                  <span className="bar-label">{item.day}</span>
+                  <div className="bar-track">
+                    <div className="bar-fill" style={{ width: `${Math.round((item.count / maxTrend) * 100)}%` }} />
+                  </div>
+                  <span className="bar-value">{item.count} 条</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        <div className="card">
+          <div className="card-header">
+            <div className="card-title">按流程类型</div>
+          </div>
+          <div className="card-body">
+            <div className="bar-chart">
+              {analytics.byType.map((item) => (
+                <div className="bar-row" key={item.type}>
+                  <span className="bar-label" title={item.type}>{item.type}</span>
+                  <div className="bar-track">
+                    <div className="bar-fill" style={{ width: `${Math.round((item.total / maxType) * 100)}%` }} />
+                  </div>
+                  <span className="bar-value">
+                    {item.total} 条 · 均 {item.avgHours} 小时
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        <div className="card">
+          <div className="card-header">
+            <div className="card-title">审批人处理效率</div>
+            <span className="badge badge-gray">已处理 Top 10</span>
+          </div>
+          <div className="card-body">
+            {analytics.byApprover.length === 0 ? (
+              <div className="muted">暂无审批记录</div>
+            ) : (
+              <div className="bar-chart">
+                {analytics.byApprover.map((item) => (
+                  <div className="bar-row" key={item.name}>
+                    <span className="bar-label" title={item.name}>{item.name}</span>
+                    <div className="bar-track">
+                      <div
+                        className="bar-fill"
+                        style={{ width: `${Math.round((item.handled / Math.max(1, analytics.byApprover[0].handled)) * 100)}%` }}
+                      />
+                    </div>
+                    <span className="bar-value">
+                      {item.handled} 条 · 均 {item.avgHours} 小时
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+
+        <div className="card">
+          <div className="card-header">
+            <div className="card-title">待办积压（超 24 小时）</div>
+            <span className="badge badge-yellow">{analytics.bottlenecks.length} 条</span>
+          </div>
+          <div className="card-body">
+            {analytics.bottlenecks.length === 0 ? (
+              <div className="muted">没有积压的申请，审批流转顺畅</div>
+            ) : (
+              <div className="stack" style={{ gap: 8 }}>
+                {analytics.bottlenecks.map((item) => (
+                  <div className="reminder-item reminder-warning" key={item.id} style={{ cursor: 'default' }}>
+                    <div>
+                      <div className="reminder-title">
+                        {item.title} <span className="badge badge-blue">{item.type}</span>
+                      </div>
+                      <div className="reminder-desc">
+                        申请人 {item.applicant || '—'} · 提交于 {item.applyTime} · 已等待 {item.hours} 小时
+                        {item.approver ? ` · 当前审批人：${item.approver}` : ''}
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  };
+
   return (
     <div>
       <div className="page-header">
@@ -472,6 +869,9 @@ export function Approvals() {
         <div className="row">
           <button className="btn btn-primary" onClick={openSmartForm}>
             <Sparkles size={14} /> 智能填单
+          </button>
+          <button className="btn" onClick={openDelegations}>
+            <UserCog size={14} /> 审批委托
           </button>
           <button className="btn" onClick={load} disabled={loading}>
             <Clock size={14} /> 刷新
@@ -486,9 +886,12 @@ export function Approvals() {
         <button className={`tab ${tab === 'mine' ? 'active' : ''}`} onClick={() => setTab('mine')}>
           我发起的
         </button>
+        <button className={`tab ${tab === 'analytics' ? 'active' : ''}`} onClick={() => setTab('analytics')}>
+          <BarChart3 size={13} /> 效率分析
+        </button>
       </div>
 
-      <div className="card">{tab === 'pending' ? renderPending() : renderMine()}</div>
+      <div className="card">{tab === 'pending' ? renderPending() : tab === 'mine' ? renderMine() : renderAnalytics()}</div>
 
       {copilotOpen && copilotTarget && (
         <Drawer title="AI 审批预审" onClose={() => setCopilotOpen(false)}>
@@ -641,8 +1044,190 @@ export function Approvals() {
             </div>
           </div>
           <div className="field">
-            <label className="field-label">审批意见</label>
+            <div className="row-between" style={{ marginBottom: 6 }}>
+              <label className="field-label" style={{ marginBottom: 0 }}>审批意见</label>
+              <button className="btn btn-sm btn-ghost" onClick={draftAdvice} disabled={aiDraftLoading}>
+                {aiDraftLoading ? <Loader2 size={13} className="spin" /> : <Sparkles size={13} />}
+                {aiDraftLoading ? '起草中...' : 'AI 起草'}
+              </button>
+            </div>
             <textarea className="textarea" value={advice} onChange={(event) => setAdvice(event.target.value)} />
+          </div>
+        </Modal>
+      )}
+
+      {actionTarget && (
+        <Modal
+          title={actionTarget.mode === 'transfer' ? '转办审批' : '加签协办审批人'}
+          onClose={() => setActionTarget(null)}
+          footer={
+            <>
+              <button className="btn" onClick={() => setActionTarget(null)} disabled={actionSubmitting}>
+                取消
+              </button>
+              <button className="btn btn-primary" onClick={submitAction} disabled={actionSubmitting}>
+                {actionSubmitting ? '提交中...' : actionTarget.mode === 'transfer' ? '确认转办' : '确认加签'}
+              </button>
+            </>
+          }
+        >
+          <div className="stack">
+            <div className="card" style={{ marginBottom: 0 }}>
+              <div className="card-body">
+                <div className="list-title">{actionTarget.approval.title}</div>
+                <div className="list-meta">
+                  {actionTarget.approval.type} · 申请人 {actionTarget.approval.applicant} · {actionTarget.approval.applyTime}
+                </div>
+              </div>
+            </div>
+            <div className="muted" style={{ fontSize: 12 }}>
+              {actionTarget.mode === 'transfer'
+                ? '转办后该申请会从你的待办移到对方待办，由对方处理；你的转办记录会保留在流程进度中。'
+                : '加签后对方也会收到该申请的待办，任一人处理即完成流程，其余待办自动关闭。'}
+            </div>
+            <div className="field">
+              <label className="field-label">{actionTarget.mode === 'transfer' ? '转办给（账号或姓名）' : '加签给（账号或姓名）'}</label>
+              <input
+                className="input"
+                placeholder="例如：soli 或 小罗"
+                value={actionUserName}
+                onChange={(event) => setActionUserName(event.target.value)}
+              />
+            </div>
+            <div className="field">
+              <label className="field-label">说明（可选）</label>
+              <textarea
+                className="textarea"
+                rows={2}
+                placeholder={actionTarget.mode === 'transfer' ? '例如：我出差中，请代为审批' : '例如：请财务同事一起把关'}
+                value={actionAdvice}
+                onChange={(event) => setActionAdvice(event.target.value)}
+              />
+            </div>
+          </div>
+        </Modal>
+      )}
+
+      {delegationOpen && (
+        <Modal
+          title="审批委托"
+          onClose={() => setDelegationOpen(false)}
+          footer={
+            <button className="btn" onClick={() => setDelegationOpen(false)}>
+              关闭
+            </button>
+          }
+        >
+          <div className="stack">
+            <div className="muted" style={{ fontSize: 12 }}>
+              设置委托后，在生效时间段内对方会在「待我审批」中看到并处理你的待审批申请，审批意见自动标注「代 XX 审批」。适合出差、休假期间使用。
+            </div>
+            <div className="card" style={{ marginBottom: 0 }}>
+              <div className="card-body stack">
+                <div className="card-title">新增委托</div>
+                <div className="field">
+                  <label className="field-label">代理人（账号或姓名）</label>
+                  <input
+                    className="input"
+                    placeholder="例如：soli 或 小罗"
+                    value={delegationName}
+                    onChange={(event) => setDelegationName(event.target.value)}
+                  />
+                </div>
+                <div className="row" style={{ gap: 8 }}>
+                  <div className="field" style={{ flex: 1 }}>
+                    <label className="field-label">开始时间</label>
+                    <input
+                      className="input"
+                      placeholder="yyyy-MM-dd HH:mm"
+                      value={delegationStart}
+                      onChange={(event) => setDelegationStart(event.target.value)}
+                    />
+                  </div>
+                  <div className="field" style={{ flex: 1 }}>
+                    <label className="field-label">结束时间</label>
+                    <input
+                      className="input"
+                      placeholder="yyyy-MM-dd HH:mm"
+                      value={delegationEnd}
+                      onChange={(event) => setDelegationEnd(event.target.value)}
+                    />
+                  </div>
+                </div>
+                <div className="field">
+                  <label className="field-label">流程类型（可选，留空表示全部）</label>
+                  <input
+                    className="input"
+                    placeholder="例如：费用报销 / 请假申请"
+                    value={delegationType}
+                    onChange={(event) => setDelegationType(event.target.value)}
+                  />
+                </div>
+                <div className="row">
+                  <button className="btn btn-primary" onClick={submitDelegation} disabled={delegationSaving}>
+                    {delegationSaving ? <Loader2 size={14} className="spin" /> : <UserCog size={14} />}
+                    {delegationSaving ? '保存中...' : '保存委托'}
+                  </button>
+                </div>
+              </div>
+            </div>
+            <div className="card" style={{ marginBottom: 0 }}>
+              <div className="card-header">
+                <div className="card-title">我设置的委托</div>
+                <span className="badge badge-gray">{delegations.length} 条</span>
+              </div>
+              <div className="card-body">
+                {delegationLoading ? (
+                  <div className="muted">加载中...</div>
+                ) : delegations.length === 0 ? (
+                  <div className="muted">还没有设置审批委托</div>
+                ) : (
+                  <div className="stack" style={{ gap: 8 }}>
+                    {delegations.map((item) => (
+                      <div className="reminder-item reminder-info" key={item.id} style={{ cursor: 'default' }}>
+                        <div>
+                          <div className="reminder-title">
+                            {item.name}（{item.username}）
+                            {item.active ? <span className="badge badge-green">生效中</span> : <span className="badge badge-gray">未生效</span>}
+                          </div>
+                          <div className="reminder-desc">
+                            {item.startTime} ~ {item.endTime} · {item.typeName || '全部流程类型'}
+                          </div>
+                        </div>
+                        <button className="btn btn-sm btn-ghost" onClick={() => removeDelegation(item.id)}>
+                          取消委托
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+            {delegationsToMe.length > 0 && (
+              <div className="card" style={{ marginBottom: 0 }}>
+                <div className="card-header">
+                  <div className="card-title">委托给我的</div>
+                  <span className="badge badge-gray">{delegationsToMe.length} 条</span>
+                </div>
+                <div className="card-body">
+                  <div className="stack" style={{ gap: 8 }}>
+                    {delegationsToMe.map((item) => (
+                      <div className="reminder-item reminder-info" key={item.id} style={{ cursor: 'default' }}>
+                        <div>
+                          <div className="reminder-title">
+                            {item.name}（{item.username}）
+                            {item.active ? <span className="badge badge-green">生效中</span> : <span className="badge badge-gray">未生效</span>}
+                          </div>
+                          <div className="reminder-desc">
+                            {item.startTime} ~ {item.endTime} · {item.typeName || '全部流程类型'}
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
         </Modal>
       )}

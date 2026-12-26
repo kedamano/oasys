@@ -10,6 +10,9 @@ import type {
   AdminUser,
   AiMetrics,
   AiUsage,
+  AiWriteResult,
+  ApprovalAnalytics,
+  ApprovalDelegation,
   AttendanceData,
   AuditRow,
   BatchDecisionResult,
@@ -100,6 +103,36 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ processIds, decision, advice }),
     }),
+  withdrawApproval: (processId: number) =>
+    request<{ success: boolean; message?: string }>(`/api/workspace/approvals/${processId}/withdraw`, { method: 'POST' }),
+  transferApproval: (processId: number, body: { toUserName?: string; toUserId?: number; advice?: string }) =>
+    request<{ success: boolean; message?: string }>(`/api/workspace/approvals/${processId}/transfer`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  addApprover: (processId: number, body: { userName?: string; userId?: number; advice?: string }) =>
+    request<{ success: boolean; message?: string }>(`/api/workspace/approvals/${processId}/add-approver`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  urgeApproval: (processId: number) =>
+    request<{ success: boolean; message?: string; urged?: number }>(`/api/workspace/approvals/${processId}/urge`, {
+      method: 'POST',
+    }),
+  delegations: () =>
+    request<{ success: boolean; delegations: ApprovalDelegation[]; toMe: ApprovalDelegation[] }>(
+      '/api/workspace/approval-delegations',
+    ),
+  createDelegation: (body: { delegateUserName?: string; delegateUserId?: number; startTime: string; endTime: string; typeName?: string }) =>
+    request<{ success: boolean; message?: string }>('/api/workspace/approval-delegations', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  deleteDelegation: (id: number) =>
+    request<{ success: boolean; message?: string }>(`/api/workspace/approval-delegations/${id}`, { method: 'DELETE' }),
+  approvalAnalytics: () => request<ApprovalAnalytics>('/api/workspace/approval-analytics'),
+  aiWrite: (body: { scene: string; prompt: string; tone?: string; context?: string }) =>
+    request<AiWriteResult>('/api/workspace/ai/write', { method: 'POST', body: JSON.stringify(body) }),
   aiMetrics: () => request<AiMetrics>('/api/workspace/ai-metrics'),
   schedule: (start?: string, end?: string) =>
     request<ToolResponse<ScheduleData>>(

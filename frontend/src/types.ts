@@ -91,6 +91,42 @@ export interface Approval {
   days?: number;
   status?: string;
   approver?: string;
+  delegatedFrom?: string;
+}
+
+export interface ApprovalDelegation {
+  id: number;
+  userId: number;
+  name: string;
+  username: string;
+  startTime: string;
+  endTime: string;
+  typeName: string;
+  enabled: boolean;
+  active: boolean;
+  createdAt: string;
+}
+
+export interface ApprovalAnalytics {
+  success: boolean;
+  totals: { total: number; pending: number; processing: number; approved: number; rejected: number; withdrawn: number };
+  avgApprovalHours: number;
+  overduePending: number;
+  byType: { type: string; total: number; pending: number; approved: number; rejected: number; avgHours: number }[];
+  byApprover: { name: string; handled: number; approved: number; rejected: number; avgHours: number }[];
+  pendingByApprover: { name: string; pending: number; overdue: number }[];
+  trend: { day: string; count: number }[];
+  bottlenecks: { id: number; title: string; type: string; applicant: string; applyTime: string; approver: string; hours: number }[];
+  message?: string;
+}
+
+export interface AiWriteResult {
+  success: boolean;
+  scene?: string;
+  sceneLabel?: string;
+  text?: string;
+  generatedBy?: string;
+  message?: string;
 }
 
 export interface Notice {

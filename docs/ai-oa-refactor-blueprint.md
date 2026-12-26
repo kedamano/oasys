@@ -275,6 +275,20 @@ src/main/resources/static/css/ai-assistant.css                        # 增强
 - **工程化**：新增多阶段 `Dockerfile`（Node 构建前端 → Maven 打包 → JRE 运行）、`docker-compose.yml`（MySQL 8.0 + 应用 + 数据卷）、`.dockerignore` 与 `.github/workflows/ci.yml`（后端测试 + 前端 typecheck/build）。
 - **验证**：后端 36 个单元测试全部通过；真实环境验证 `/api/health` 返回 UP、搜索「报销」返回审批/通知/邮件分组、简报首次 `cached:false` 二次 `cached:true`、通知单条/全部已读与角标同步、连续 5 次错误密码后第 6 次正确密码被锁定提示；浏览器验证 ⌘K 搜索结果分组与通知已读交互并截图。
 
+### 4.14 对标头部 OA 差距落地：审批流程闭环、流程效率分析与 AI 写作（本次追加）
+
+> 调研详见 [docs/oa-vendor-research.md](oa-vendor-research.md)（泛微 e-cology 10 / Xiaoe.AI、蓝凌 EKP V17 / 蓝博士 LanBots 产品拆解、真实痛点与差距矩阵）。
+
+- **审批撤回**：`POST /api/workspace/approvals/{id}/withdraw`，申请人可撤回未处理申请（状态 → 30 已撤回），审批人待办同步关闭，流程时间线保留撤回记录。
+- **审批转办**：`POST /api/workspace/approvals/{id}/transfer`，审批人将待审批申请转给他人，原审批记录标记「已转办」（31），新审批人进入待办，`shenuser` 同步更新。
+- **审批加签**：`POST /api/workspace/approvals/{id}/add-approver`，审批人添加协办审批人，任一人处理即完成流程。
+- **审批催办**：`POST /api/workspace/approvals/{id}/urge`，申请人一键催办，给当前审批人发站内通知；`ai_approval_urge` 表记录催办，同一申请 1 小时内限催一次。
+- **审批委托**：新增 `ai_approval_delegation` 表与 `/api/workspace/approval-delegations`（GET/POST/DELETE）；委托生效时间段内代理人可在待办中看到并处理，审批意见自动标注「代 XX 审批」；`PendingApprovalTool` 与 `ApproveProcessTool` 均支持委托校验。
+- **待办自动关闭**：任一审批人批准/驳回后，同一流程其余待办自动置为「已关闭」（32），修复「一人处理完其他人待办仍挂着」的问题；`PendingApprovalTool` 过滤已结束流程的残留待办。
+- **流程效率分析**：新增 `GET /api/workspace/approval-analytics`，输出总量与状态分布、平均审批时长、超 24 小时积压、按流程类型/审批人统计、近 7 天趋势与瓶颈清单；审批页新增「效率分析」标签页。
+- **AI 写作助手**：新增 `AiWritingService` 与 `POST /api/workspace/ai/write`，支持审批意见、邮件、通知公告、工作总结、会议纪要、发言稿 6 类场景，LLM 生成 + 规则模板降级；审批意见弹窗与邮件撰写弹窗新增「AI 起草」按钮。
+- **验证**：后端 36 个单元测试全部通过；真实环境验证转办（李明收到待办、原审批记录标记已转办）、加签（小红进入待办）、催办（通知送达 + 1 小时限流）、撤回（状态 30、待办关闭）、委托（李明待办出现「代 小罗 审批」并成功代批，意见带前缀、协办待办自动关闭）、效率分析接口与页面、AI 写作（审批意见与邮件均 `generatedBy: ai`）；浏览器验证审批页新按钮、效率分析、审批委托弹窗、AI 起草交互并截图。
+
 ---
 
 ## 5. 后续路线图
