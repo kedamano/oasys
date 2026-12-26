@@ -21,19 +21,25 @@ public class AiWritingService {
     @Autowired
     private LlmClient llmClient;
 
+    @Autowired
+    private PromptService promptService;
+
     public Map<String, Object> write(String scene, String prompt, String tone, String context) {
         String normalized = scene == null || scene.trim().isEmpty() ? "notice" : scene.trim().toLowerCase();
         String label = sceneLabel(normalized);
         String toneText = tone == null || tone.trim().isEmpty() ? "正式" : tone.trim();
         String text = null;
         String generatedBy = "rule";
+        PromptService.Choice promptChoice = null;
         if (llmClient.isConfigured()) {
             try {
                 List<Map<String, Object>> messages = new ArrayList<>();
-                String systemPrompt = "official".equals(normalized)
-                        ? "你是 OASYS 的公文写作助手。请按中国党政机关公文格式规范起草公文，包含标题、主送机关、正文、落款（发文单位与日期）；语言庄重规范、结构清晰；不要输出 markdown 代码块或解释；语气：" + toneText + "。"
-                        : "你是 OASYS 的办公写作助手。请根据用户提供的信息起草一份" + label
-                                + "。要求：语言简洁专业、结构清晰、可直接使用；不要输出 markdown 代码块或解释；语气：" + toneText + "。";
+                String defaultPrompt = "official".equals(normalized)
+                        ? "你是 OASYS 的公文写作助手。请按中国党政机关公文格式规范起草公文，包含标题、主送机关、正文、落款（发文单位与日期）；语言庄重规范、结构清晰；不要输出 markdown 代码块或解释；语气：{tone}。"
+                        : "你是 OASYS 的办公写作助手。请根据用户提供的信息起草一份{label}。要求：语言简洁专业、结构清晰、可直接使用；不要输出 markdown 代码块或解释；语气：{tone}。";
+                promptChoice = promptService == null ? null : promptService.choose("writing", defaultPrompt);
+                String systemPrompt = (promptChoice == null ? defaultPrompt : promptChoice.getContent())
+                        .replace("{label}", label).replace("{tone}", toneText);
                 messages.add(message("system", systemPrompt));
                 StringBuilder user = new StringBuilder();
                 user.append("写作场景：").append(label).append("\n");
@@ -55,6 +61,9 @@ public class AiWritingService {
             } catch (Exception e) {
                 logger.warn("AI writing LLM call failed, falling back to template: {}", e.getMessage());
             }
+        }
+        if (promptChoice != null && promptService != null) {
+            promptService.record("writing", promptChoice.getVersion(), null, text != null);
         }
         if (text == null) {
             text = fallback(normalized, prompt == null ? "" : prompt.trim(), context == null ? "" : context.trim());
@@ -117,13 +126,16 @@ public class AiWritingService {
         Map<String, Object> result = new LinkedHashMap<>();
         Map<String, Object> review = null;
         String generatedBy = "rule";
+        PromptService.Choice promptChoice = null;
         if (llmClient.isConfigured() && !content.isEmpty()) {
             try {
                 List<Map<String, Object>> messages = new ArrayList<>();
-                messages.add(message("system", "你是 OASYS 的合同审查助手。请审查用户提供的合同文本，严格输出 JSON（不要 markdown 代码块），字段："
+                String defaultPrompt = "你是 OASYS 的合同审查助手。请审查用户提供的合同文本，严格输出 JSON（不要 markdown 代码块），字段："
                         + "summary（一句话总体评价）、elements（对象：partyA 甲方、partyB 乙方、subject 标的、amount 金额、term 期限、signingDate 签订日期，缺失填空字符串）、"
                         + "risks（数组，最多 6 条，每条：clause 条款原文摘录、level 高/中/低、issue 风险说明、suggestion 修改建议）、"
-                        + "recommendation（建议签署/建议修改后签署/建议不签署）。"));
+                        + "recommendation（建议签署/建议修改后签署/建议不签署）。";
+                promptChoice = promptService == null ? null : promptService.choose("contract", defaultPrompt);
+                messages.add(message("system", promptChoice == null ? defaultPrompt : promptChoice.getContent()));
                 messages.add(message("user", "请审查以下合同：\n" + content));
                 LlmResponse response = llmClient.chat(messages, null, null);
                 String raw = response.getContent() == null ? "" : response.getContent().trim();
@@ -143,6 +155,9 @@ public class AiWritingService {
             } catch (Exception e) {
                 logger.warn("Contract review LLM call failed, falling back to rules: {}", e.getMessage());
             }
+        }
+        if (promptChoice != null && promptService != null) {
+            promptService.record("contract", promptChoice.getVersion(), null, review != null);
         }
         if (review == null) {
             review = ruleContractReview(content);

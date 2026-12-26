@@ -56,6 +56,9 @@ public class ApprovalCopilotService {
     private ExpenseControlService expenseControlService;
 
     @Autowired
+    private PromptService promptService;
+
+    @Autowired
     private LlmClient llmClient;
 
     @Autowired
@@ -201,13 +204,16 @@ public class ApprovalCopilotService {
 
         Map<String, Object> analysis = null;
         String generatedBy = "rule";
+        PromptService.Choice promptChoice = null;
         if (llmClient.isConfigured()) {
             try {
                 List<Map<String, Object>> messages = new ArrayList<>();
-                messages.add(message("system", "你是 OASYS 的审批助手。请基于申请信息、申请人历史、风险信号和制度依据，给出专业、审慎的审批建议。"
+                String defaultPrompt = "你是 OASYS 的审批助手。请基于申请信息、申请人历史、风险信号和制度依据，给出专业、审慎的审批建议。"
                         + "严格输出 JSON（不要 markdown 代码块），字段：summary（一句话摘要）、riskLevel（低/中/高）、"
                         + "risks（字符串数组，最多 4 条）、policyBasis（字符串数组，只能引用 policies 中出现的标题和要点，禁止编造条款编号）、"
-                        + "recommendation（建议批准/建议补充材料/建议驳回）、adviceDraft（可直接填入审批意见的草稿，30 字以内）。"));
+                        + "recommendation（建议批准/建议补充材料/建议驳回）、adviceDraft（可直接填入审批意见的草稿，30 字以内）。";
+                promptChoice = promptService == null ? null : promptService.choose("copilot", defaultPrompt);
+                messages.add(message("system", promptChoice == null ? defaultPrompt : promptChoice.getContent()));
                 messages.add(message("user", "请分析以下申请：\n" + JSON.toJSONString(context)));
                 LlmResponse response = llmClient.chat(messages, null, null);
                 JSONObject parsed = parseJson(response.getContent());
@@ -225,6 +231,9 @@ public class ApprovalCopilotService {
             } catch (Exception e) {
                 logger.warn("Approval copilot LLM call failed, falling back to rules: {}", e.getMessage());
             }
+        }
+        if (promptChoice != null && promptService != null) {
+            promptService.record("copilot", promptChoice.getVersion(), userId, analysis != null);
         }
         if (analysis == null) {
             analysis = ruleBasedAnalysis(process, applicant, type, title, reason, amount, leaveDays, rejected, total, policies, riskLevel);

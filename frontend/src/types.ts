@@ -933,6 +933,28 @@ export interface CollectSource {
   createdAt: string;
 }
 
+export interface PromptVersion {
+  id: number;
+  key: string;
+  name: string;
+  version: number;
+  content: string;
+  weight: number;
+  enabled: boolean;
+  uses: number;
+  successes: number;
+  successRate: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PromptGroup {
+  key: string;
+  label: string;
+  description: string;
+  versions: PromptVersion[];
+}
+
 export interface CollectItem {
   id: number;
   sourceId: number;

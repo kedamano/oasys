@@ -309,6 +309,11 @@ public class ProcessDesignerController {
         return result;
     }
 
+    @PostMapping("/approval-rules/ai-generate")
+    public Map<String, Object> generateRule(@RequestBody Map<String, Object> body) {
+        return ruleService.suggestRule(optString(body, "text"));
+    }
+
     @DeleteMapping("/approval-rules/{id}")
     public Map<String, Object> deleteRule(@PathVariable("id") Long id) {
         Map<String, Object> result = new LinkedHashMap<>();

@@ -5,6 +5,7 @@ import {
   Ban,
   Check,
   Clock,
+  Download,
   Loader2,
   MessageSquare,
   Pencil,
@@ -523,8 +524,21 @@ export function Assistant() {
               {aiConfigured ? '在线' : '未配置模型'}
             </span>
           </div>
-          <div className="muted" style={{ fontSize: 12 }}>
-            写操作会先请你确认
+          <div className="row" style={{ gap: 8 }}>
+            {conversationId && (
+              <button
+                className="btn btn-sm"
+                title="导出当前会话为 Markdown"
+                onClick={() => {
+                  window.location.href = `/ai/conversations/${conversationId}/export?format=md`;
+                }}
+              >
+                <Download size={13} /> 导出
+              </button>
+            )}
+            <div className="muted" style={{ fontSize: 12 }}>
+              写操作会先请你确认
+            </div>
           </div>
         </div>
 

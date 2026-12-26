@@ -81,6 +81,8 @@ OASYS 是一个面向 AI 时代的开源 OA 办公自动化系统。它不只是
 | ![数据存证链](docs/screenshots/process-evidence.png) | ![按模板发起](docs/screenshots/process-submit.png) |
 | ![电子签章](docs/screenshots/esign.png) | ![发票识别与费控校验](docs/screenshots/expense-ocr.png) |
 | ![费用统计](docs/screenshots/expense-stats.png) | ![智能采集](docs/screenshots/collect.png) |
+| ![提示词版本与 A/B 评测](docs/screenshots/prompts.png) | ![会话导出](docs/screenshots/assistant-export.png) |
+| ![自然语言生成审批规则](docs/screenshots/process-ai-rule.png) | ![智能采集源](docs/screenshots/collect-sources.png) |
 
 ## ✨ 功能特性
 
@@ -120,6 +122,10 @@ OASYS 是一个面向 AI 时代的开源 OA 办公自动化系统。它不只是
 - **智能审批规则**：按流程类型 + 条件（金额/天数/标题/类型 + 比较/包含）配置自动审批规则，命中规则的申请提交后自动批准（复用审批工具，考勤/意见等副作用一致）；支持「立即执行规则」批量处理待办。
 - **数据存证链**：审批决定与撤回自动写入哈希存证链（`chain_hash = SHA-256(prev_hash + content_hash)`），提供存证记录列表与一键校验，任何篡改都会导致校验失败。
 - **AI 评测体系**：AI 助理回答支持 👍/👎 反馈；AI 审计页展示工具调用成功率、AI 预审采纳率、任务闭环率、用户满意度与工具调用排行。
+- **提示词版本管理与 A/B 评测**：AI 审计页可管理各场景（AI 助理 / AI 写作 / 合同审查 / 审批 Copilot / 数据洞察 / 智能填单 / 审批规则生成）的提示词版本，按权重随机分流并记录每个版本的调用次数与成功率。
+- **敏感字段脱敏**：身份证号、银行卡号、手机号、薪资与密码在进入模型上下文、工具返回与审计记录前自动脱敏（如 `138****5678`、`110101********1234`）。
+- **会话导出**：AI 助理会话支持一键导出 Markdown（`/ai/conversations/{id}/export?format=md`，也支持 `format=json`）。
+- **自然语言生成审批规则**：在「流程设计 → 自动审批规则」输入一句话（如「500 元以下的费用报销自动批准」）即可生成规则草稿并填入表单；AI 助理也可通过 `create_approval_rule` 工具创建规则（需确认）。
 - **移动端 PWA**：支持安装到桌面/主屏幕，Service Worker 缓存离线壳与静态资源，响应式布局适配手机。
 - **性能优化**：前端路由级懒加载（主包从 550KB 降至 300KB）、移除旧版静态资源与拦截器冗余查询、修复验证码会话偶发丢失问题。
 - **全新登录页**：`/app/login.html`，品牌渐变面板 + 登录卡片 + 验证码 + 错误提示。
@@ -142,7 +148,7 @@ OASYS 是一个面向 AI 时代的开源 OA 办公自动化系统。它不只是
 
 ## 🧠 AI 能力
 
-### 工具清单（16 个）
+### 工具清单（17 个）
 
 | 只读工具 | 写工具（需确认） |
 | --- | --- |
@@ -151,7 +157,7 @@ OASYS 是一个面向 AI 时代的开源 OA 办公自动化系统。它不只是
 | `get_my_schedule` 我的日程 | `create_task` 创建任务 |
 | `get_my_attendance` 我的考勤 | `create_schedule` 创建日程 |
 | `get_my_processes` 我的申请 | `approve_process` 审批流程 |
-| `get_pending_approvals` 待我审批 | |
+| `get_pending_approvals` 待我审批 | `create_approval_rule` 创建自动审批规则 |
 | `search_contacts` 通讯录 | |
 | `search_notices` 通知公告 | |
 | `get_today_briefing` 今日简报 | |

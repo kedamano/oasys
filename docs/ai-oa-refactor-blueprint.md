@@ -312,6 +312,14 @@ src/main/resources/static/css/ai-assistant.css                        # 增强
 - **信创适配**：新增 [docs/xinchuang-adaptation.md](xinchuang-adaptation.md)，覆盖国产 CPU/OS/JDK、达梦/金仓数据库适配点、TongWeb/宝兰德外置容器、国产浏览器与前端离线化、离线部署、等保 2.0 对照、生态合作对接点（CA/OCR/私有化模型/统一认证）与验证清单。
 - **验证**：后端 42 个单元测试全部通过（新增 `ExpenseControlServiceTest` 6 个用例）；真实环境验证电子签章签署/验签/篡改检测（修改正文后验签失败，恢复后通过）、发票文本识别、费控校验（6000 元触发单笔上限 + 大额整数、重复发票拦截）、发票台账与月度统计、审批 Copilot 费控信号（6000 元报销出现「费控：超过单笔报销上限」信号）、智能采集（少数派 RSS 抓取 10 条、去重、推送 29 位用户通知）；浏览器验证三个新页面并截图；测试数据已清理并恢复演示数据。
 
+### 4.18 路线图第五批（P5）：提示词版本管理与 A/B 评测、敏感字段脱敏、会话导出、自然语言生成审批规则（本次追加）
+
+- **提示词版本管理与 A/B 评测**：新增 `ai_prompt_template`（场景 key、名称、版本号、内容、权重、启用状态）与 `ai_prompt_usage`（场景、版本、用户、成功标记）表；`PromptService` 按权重随机选择启用版本，无配置时回退内置默认提示词，并记录每次调用的版本与成功状态；已接入 AI 助理系统提示词（`agent`）、AI 写作（`writing`，支持 `{label}`/`{tone}` 占位符）、合同审查（`contract`）、审批 Copilot（`copilot`）、数据洞察（`insights`）、智能填单（`smart_form`）与审批规则生成（`rule_gen`）；`PromptController` 提供 `/prompts` 列表、新增版本、更新（内容/权重/启停）、删除；AI 审计页新增「提示词版本与 A/B 评测」卡片展示各场景版本、权重、调用次数与成功率，支持新增/编辑/启停/删除。
+- **敏感字段脱敏**：新增 `SensitiveMasker`，支持身份证号（保留前 6 后 4）、银行卡号（保留后 4）、手机号（保留前 3 后 4）、薪资/密码（`***`）以及任意文本中的敏感数字识别与递归 Map/List 脱敏；已接入 AI 助理工具结果（写入会话与模型上下文前）、确认执行结果、工具审计参数与摘要、`get_my_profile` 手机号字段。
+- **会话导出**：`AiAgentService.exportConversation` 支持 Markdown 与 JSON 导出；`GET /ai/conversations/{id}/export?format=md|json` 返回附件下载（校验会话归属）；AI 助理页顶部新增「导出」按钮。
+- **自然语言生成审批规则**：`ApprovalRuleService.suggestRule` 使用 LLM 将一句话需求解析为规则 JSON（名称、流程类型、条件字段、运算符、条件值、审批意见），模型不可用时按关键词 + 数字/单位规则降级解析；`POST /api/workspace/approval-rules/ai-generate` 返回规则草稿；新增写工具 `create_approval_rule`（需确认）可直接创建规则；「流程设计 → 自动审批规则」新增「用一句话生成规则」输入框，生成结果自动填入规则表单。
+- **验证**：后端 52 个单元测试全部通过（新增 `SensitiveMaskerTest` 5 个、`ApprovalRuleServiceTest` 5 个）；真实环境验证提示词版本创建与 A/B 调用统计（writing v1 调用 2 次、成功率 100%）、AI 写作使用自定义提示词、规则生成接口（LLM 返回「费用报销 金额 <= 500」）、AI 助理工具调用创建规则（`create_approval_rule` 确认后写入规则表）、会话导出 Markdown（含标题、导出时间、对话内容）、敏感字段脱敏（AI 助理回答手机号为 `181****8976`，未出现完整号码）；浏览器验证 AI 审计提示词卡片、AI 助理导出按钮、流程设计 AI 生成规则并截图；测试数据已清理并恢复演示数据。
+
 ---
 
 ## 5. 后续路线图

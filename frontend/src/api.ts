@@ -17,6 +17,7 @@ import type {
   ContractReviewResult,
   CollectItem,
   CollectSource,
+  PromptGroup,
   EsignRecord,
   EsignSeal,
   EsignVerifyResult,
@@ -311,6 +312,26 @@ export const api = {
   },
   collectPush: (id: number) =>
     request<{ success: boolean; message?: string; pushed?: number }>(`/api/workspace/collect/items/${id}/push`, { method: 'POST' }),
+  prompts: () => request<{ success: boolean; prompts: PromptGroup[] }>('/api/workspace/prompts'),
+  createPrompt: (body: { key: string; name?: string; content: string; weight?: number; enabled?: boolean }) =>
+    request<{ success: boolean; message?: string; prompts?: PromptGroup[] }>('/api/workspace/prompts', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  updatePrompt: (id: number, body: { name?: string; content?: string; weight?: number; enabled?: boolean }) =>
+    request<{ success: boolean; message?: string; prompts?: PromptGroup[] }>(`/api/workspace/prompts/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(body),
+    }),
+  deletePrompt: (id: number) =>
+    request<{ success: boolean; message?: string; prompts?: PromptGroup[] }>(`/api/workspace/prompts/${id}`, { method: 'DELETE' }),
+  generateApprovalRule: (text: string) =>
+    request<{
+      success: boolean;
+      message?: string;
+      generatedBy?: string;
+      rule?: { name: string; typeName: string; conditionField: string; operator: string; conditionValue: string; advice: string };
+    }>('/api/workspace/approval-rules/ai-generate', { method: 'POST', body: JSON.stringify({ text }) }),
   aiMetrics: () => request<AiMetrics>('/api/workspace/ai-metrics'),
   schedule: (start?: string, end?: string) =>
     request<ToolResponse<ScheduleData>>(

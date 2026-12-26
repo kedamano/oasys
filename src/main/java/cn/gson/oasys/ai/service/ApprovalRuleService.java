@@ -5,13 +5,18 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
+import com.alibaba.fastjson.JSON;
 import com.alibaba.fastjson.JSONObject;
 
+import cn.gson.oasys.ai.llm.LlmClient;
+import cn.gson.oasys.ai.llm.LlmResponse;
 import cn.gson.oasys.ai.tool.AiToolRegistry;
 import cn.gson.oasys.ai.tool.OaToolSupport;
 import cn.gson.oasys.ai.tool.ToolContext;
@@ -27,8 +32,16 @@ import cn.gson.oasys.model.entity.user.User;
 @Service
 public class ApprovalRuleService {
 
+    private static final Logger logger = LoggerFactory.getLogger(ApprovalRuleService.class);
+
     @Autowired
     private JdbcTemplate jdbc;
+
+    @Autowired(required = false)
+    private LlmClient llmClient;
+
+    @Autowired(required = false)
+    private PromptService promptService;
 
     @Autowired
     private UserDao userDao;
@@ -120,6 +133,174 @@ public class ApprovalRuleService {
         result.put("details", details);
         result.put("message", "已检查 " + ids.size() + " 条待处理申请，自动批准 " + approved + " 条");
         return result;
+    }
+
+    public Map<String, Object> suggestRule(String text) {
+        Map<String, Object> result = new LinkedHashMap<>();
+        String input = text == null ? "" : text.trim();
+        if (input.isEmpty()) {
+            result.put("success", false);
+            result.put("message", "请描述规则内容，例如：500 元以下的费用报销自动批准");
+            return result;
+        }
+        Map<String, Object> rule = null;
+        String generatedBy = "rule";
+        PromptService.Choice promptChoice = null;
+        if (llmClient != null && llmClient.isConfigured()) {
+            try {
+                String defaultPrompt = "你是 OASYS 的流程规则助手。请把用户的一句话需求转换为自动审批规则，严格输出 JSON（不要 markdown 代码块），字段："
+                        + "name（规则名称，20 字以内）、typeName（流程类型，可选：费用报销/请假申请/出差申请/加班申请/转正申请/离职申请，留空表示全部）、"
+                        + "conditionField（只能是 amount/days/title/type）、operator（只能是 <=、<、>=、>、=、contains）、"
+                        + "conditionValue（条件值，数字或文本）、advice（自动审批意见，30 字以内）。"
+                        + "说明：当前系统只支持命中规则后自动批准，不支持加签或转办。";
+                promptChoice = promptService == null ? null : promptService.choose("rule_gen", defaultPrompt);
+                List<Map<String, Object>> messages = new ArrayList<>();
+                Map<String, Object> system = new LinkedHashMap<>();
+                system.put("role", "system");
+                system.put("content", promptChoice == null ? defaultPrompt : promptChoice.getContent());
+                messages.add(system);
+                Map<String, Object> user = new LinkedHashMap<>();
+                user.put("role", "user");
+                user.put("content", input);
+                messages.add(user);
+                LlmResponse response = llmClient.chat(messages, null, null);
+                JSONObject parsed = parseJsonObject(response.getContent());
+                if (parsed != null) {
+                    rule = normalizeRule(parsed.getString("name"), parsed.getString("typeName"),
+                            parsed.getString("conditionField"), parsed.getString("operator"),
+                            parsed.getString("conditionValue"), parsed.getString("advice"), input);
+                    if (rule != null) {
+                        generatedBy = "ai";
+                    }
+                }
+            } catch (Exception e) {
+                logger.warn("Rule suggestion LLM call failed, falling back to rules: {}", e.getMessage());
+            }
+        }
+        if (promptChoice != null && promptService != null) {
+            promptService.record("rule_gen", promptChoice.getVersion(), null, rule != null);
+        }
+        if (rule == null) {
+            rule = ruleBasedRule(input);
+        }
+        result.put("success", rule != null);
+        result.put("rule", rule);
+        result.put("generatedBy", generatedBy);
+        if (rule == null) {
+            result.put("message", "无法从描述中识别条件，请补充金额、天数或标题等条件");
+        }
+        return result;
+    }
+
+    private Map<String, Object> ruleBasedRule(String input) {
+        String typeName = "";
+        if (input.contains("报销") || input.contains("费用")) {
+            typeName = "费用报销";
+        } else if (input.contains("请假") || input.contains("休假")) {
+            typeName = "请假申请";
+        } else if (input.contains("出差")) {
+            typeName = "出差申请";
+        } else if (input.contains("加班")) {
+            typeName = "加班申请";
+        } else if (input.contains("转正")) {
+            typeName = "转正申请";
+        } else if (input.contains("离职")) {
+            typeName = "离职申请";
+        }
+        String field = null;
+        String operator = null;
+        String value = null;
+        java.util.regex.Matcher num = java.util.regex.Pattern.compile("(\\d+(?:\\.\\d+)?)").matcher(input);
+        String number = num.find() ? num.group(1) : null;
+        if (number != null) {
+            if (input.contains("天")) {
+                field = "days";
+            } else if (input.contains("标题") || input.contains("主题") || input.contains("包含")) {
+                field = "title";
+            } else {
+                field = "amount";
+            }
+            value = number.endsWith(".0") ? number.substring(0, number.length() - 2) : number;
+            if (input.contains("以下") || input.contains("以内") || input.contains("不超过") || input.contains("不高于")
+                    || input.contains("小于等于") || input.contains("<=") || input.contains("最多")) {
+                operator = "<=";
+            } else if (input.contains("以上") || input.contains("超过") || input.contains("大于") || input.contains("高于")
+                    || input.contains(">=")) {
+                operator = ">=";
+            } else if (input.contains("低于") || input.contains("小于") || input.contains("<")) {
+                operator = "<";
+            } else if (input.contains("大于") || input.contains(">")) {
+                operator = ">";
+            } else if (input.contains("等于") || input.contains("=")) {
+                operator = "=";
+            } else {
+                operator = "<=";
+            }
+        } else if (input.contains("包含")) {
+            field = "title";
+            operator = "contains";
+            String tail = input.substring(input.indexOf("包含") + 2).trim();
+            tail = tail.replaceAll("^[「『\"']|[」』\"']$", "");
+            if (!tail.isEmpty()) {
+                value = tail.length() > 20 ? tail.substring(0, 20) : tail;
+            }
+        }
+        if (field == null || operator == null || value == null || value.isEmpty()) {
+            return null;
+        }
+        String name = input.length() > 40 ? input.substring(0, 40) : input;
+        String advice = "符合自动审批规则「" + name + "」，系统自动批准";
+        return normalizeRule(name, typeName, field, operator, value, advice, input);
+    }
+
+    private Map<String, Object> normalizeRule(String name, String typeName, String field, String operator,
+            String value, String advice, String fallbackName) {
+        String f = field == null ? "" : field.trim();
+        if (!"amount".equals(f) && !"days".equals(f) && !"title".equals(f) && !"type".equals(f)) {
+            return null;
+        }
+        String op = operator == null ? "" : operator.trim();
+        if (!"<=".equals(op) && !"<".equals(op) && !">=".equals(op) && !">".equals(op) && !"=".equals(op) && !"contains".equals(op)) {
+            return null;
+        }
+        String v = value == null ? "" : value.trim();
+        if (v.isEmpty()) {
+            return null;
+        }
+        String n = name == null || name.trim().isEmpty() ? (fallbackName.length() > 40 ? fallbackName.substring(0, 40) : fallbackName) : name.trim();
+        if (n.length() > 60) {
+            n = n.substring(0, 60);
+        }
+        String t = typeName == null ? "" : typeName.trim();
+        String a = advice == null || advice.trim().isEmpty() ? "符合自动审批规则「" + n + "」，系统自动批准" : advice.trim();
+        if (a.length() > 200) {
+            a = a.substring(0, 200);
+        }
+        Map<String, Object> rule = new LinkedHashMap<>();
+        rule.put("name", n);
+        rule.put("typeName", t);
+        rule.put("conditionField", f);
+        rule.put("operator", op);
+        rule.put("conditionValue", v);
+        rule.put("advice", a);
+        return rule;
+    }
+
+    private JSONObject parseJsonObject(String content) {
+        if (content == null) {
+            return null;
+        }
+        String raw = content.trim();
+        int start = raw.indexOf('{');
+        int end = raw.lastIndexOf('}');
+        if (start < 0 || end <= start) {
+            return null;
+        }
+        try {
+            return JSON.parseObject(raw.substring(start, end + 1));
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     private boolean matches(Map<String, Object> rule, Map<String, Object> process, Double amount) {

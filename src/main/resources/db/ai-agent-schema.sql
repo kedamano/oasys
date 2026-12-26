@@ -411,3 +411,28 @@ CREATE TABLE IF NOT EXISTS ai_collect_item (
   KEY idx_ai_collect_source (source_id),
   UNIQUE KEY uk_ai_collect_link (link)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS ai_prompt_template (
+  id BIGINT NOT NULL AUTO_INCREMENT,
+  prompt_key VARCHAR(60) NOT NULL,
+  name VARCHAR(120) NOT NULL,
+  version INT NOT NULL DEFAULT 1,
+  content MEDIUMTEXT NOT NULL,
+  weight INT NOT NULL DEFAULT 50,
+  enabled TINYINT(1) NOT NULL DEFAULT 1,
+  created_at DATETIME NOT NULL,
+  updated_at DATETIME NOT NULL,
+  PRIMARY KEY (id),
+  KEY idx_ai_prompt_key (prompt_key)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS ai_prompt_usage (
+  id BIGINT NOT NULL AUTO_INCREMENT,
+  prompt_key VARCHAR(60) NOT NULL,
+  version INT NOT NULL,
+  user_id BIGINT DEFAULT NULL,
+  success TINYINT(1) NOT NULL DEFAULT 1,
+  created_at DATETIME NOT NULL,
+  PRIMARY KEY (id),
+  KEY idx_ai_prompt_usage_key (prompt_key, version)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

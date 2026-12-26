@@ -32,6 +32,9 @@ public class InsightsService {
     @Autowired
     private LlmClient llmClient;
 
+    @Autowired
+    private PromptService promptService;
+
     public Map<String, Object> overview(Long userId) {
         Map<String, Object> kpis = new LinkedHashMap<>();
         kpis.put("totalProcesses", queryInt("SELECT COUNT(*) FROM aoa_process_list"));
@@ -131,12 +134,15 @@ public class InsightsService {
         String ruleSummary = ruleSummary(intent, title, chart, kpis);
         String summary = ruleSummary;
         String generatedBy = "rule";
+        PromptService.Choice promptChoice = null;
         if (llmClient.isConfigured()) {
             try {
                 List<Map<String, Object>> messages = new ArrayList<>();
-                messages.add(message("system", "你是 OASYS 的数据分析助手。请根据提供的统计数据，用简体中文回答用户的问题。"
+                String defaultPrompt = "你是 OASYS 的数据分析助手。请根据提供的统计数据，用简体中文回答用户的问题。"
                         + "要求：1) 先给出一句话结论；2) 用 2-4 个要点列出关键数字；3) 只能使用数据中出现的数字，不要编造；"
-                        + "4) 不要输出 JSON 或表格代码，使用简洁的 Markdown。"));
+                        + "4) 不要输出 JSON 或表格代码，使用简洁的 Markdown。";
+                promptChoice = promptService == null ? null : promptService.choose("insights", defaultPrompt);
+                messages.add(message("system", promptChoice == null ? defaultPrompt : promptChoice.getContent()));
                 messages.add(message("user", "用户问题：" + q + "\n统计数据：" + JSON.toJSONString(OaToolSupport.map(
                         "kpis", kpis, "chartTitle", title, "chart", chart))));
                 LlmResponse response = llmClient.chat(messages, null, null);
@@ -147,6 +153,9 @@ public class InsightsService {
             } catch (Exception e) {
                 logger.warn("AI insight summary failed, falling back to rule summary: {}", e.getMessage());
             }
+        }
+        if (promptChoice != null && promptService != null) {
+            promptService.record("insights", promptChoice.getVersion(), userId, "ai".equals(generatedBy));
         }
 
         Map<String, Object> result = new LinkedHashMap<>();

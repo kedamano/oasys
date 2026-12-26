@@ -9,6 +9,8 @@ import javax.servlet.http.HttpSession;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -171,6 +173,25 @@ public class AIAssistantController {
         result.put("success", true);
         result.put("messages", agentService.messages(userId, id));
         return ResponseEntity.ok(result);
+    }
+
+    @GetMapping("/conversations/{id}/export")
+    public ResponseEntity<String> exportConversation(@PathVariable("id") Long id,
+            @RequestParam(required = false, defaultValue = "md") String format, HttpSession session) {
+        Long userId = currentUserId(session);
+        if (userId == null) {
+            return ResponseEntity.status(401).body("请先登录");
+        }
+        String content = agentService.exportConversation(userId, id, format);
+        if (content == null) {
+            return ResponseEntity.status(404).body("会话不存在");
+        }
+        boolean json = "json".equalsIgnoreCase(format);
+        String filename = "conversation-" + id + (json ? ".json" : ".md");
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + filename + "\"")
+                .contentType(json ? MediaType.APPLICATION_JSON : MediaType.parseMediaType("text/markdown;charset=UTF-8"))
+                .body(content);
     }
 
     @DeleteMapping("/conversations/{id}")

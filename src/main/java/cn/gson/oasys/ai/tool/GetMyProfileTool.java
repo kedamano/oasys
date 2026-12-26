@@ -45,7 +45,7 @@ public class GetMyProfileTool implements AiTool {
                 "position", user.getPosition() == null ? "" : user.getPosition().getName(),
                 "role", user.getRole() == null ? "" : user.getRole().getRoleName(),
                 "leader", user.getFatherId() == null ? "" : support.userName(user.getFatherId()),
-                "phone", user.getUserTel(),
+                "phone", SensitiveMasker.maskPhone(user.getUserTel()),
                 "email", user.getEamil(),
                 "hireDate", OaToolSupport.formatDate(user.getHireTime()),
                 "holidayBalance", user.getHoliday());

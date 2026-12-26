@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Activity, BellRing, Check, Cpu, Gauge, RefreshCw, Send, ShieldCheck, Target, Wallet, X, Zap } from 'lucide-react';
+import { Activity, BellRing, Check, Cpu, Gauge, Pencil, Plus, RefreshCw, Send, ShieldCheck, Sparkles, Target, Trash2, Wallet, X, Zap } from 'lucide-react';
 import { api } from '../api';
 import { useToast } from '../components/Toast';
-import type { AiMetrics, AiUsage, AuditRow, PushLog, PushSettings } from '../types';
+import type { AiMetrics, AiUsage, AuditRow, PromptGroup, PromptVersion, PushLog, PushSettings } from '../types';
 
 const TOOL_LABELS: Record<string, string> = {
   get_my_profile: '读取个人档案',
@@ -65,6 +65,13 @@ export function Audit() {
   const [loading, setLoading] = useState(true);
   const [pushing, setPushing] = useState('');
   const [savingSettings, setSavingSettings] = useState(false);
+  const [prompts, setPrompts] = useState<PromptGroup[]>([]);
+  const [promptKey, setPromptKey] = useState('writing');
+  const [promptName, setPromptName] = useState('');
+  const [promptContent, setPromptContent] = useState('');
+  const [promptWeight, setPromptWeight] = useState('50');
+  const [promptSaving, setPromptSaving] = useState(false);
+  const [editingPrompt, setEditingPrompt] = useState<PromptVersion | null>(null);
 
   const loadAudits = useCallback(async (filter: string) => {
     const roleId = filter && filter !== 'all' ? Number(filter) : null;
@@ -79,11 +86,12 @@ export function Audit() {
     async (filter: string) => {
       setLoading(true);
       try {
-        const [usageResponse, settingsResponse, logsResponse, metricsResponse] = await Promise.all([
+        const [usageResponse, settingsResponse, logsResponse, metricsResponse, promptResponse] = await Promise.all([
           api.aiUsage(),
           api.pushSettings(),
           api.pushLogs(),
           api.aiMetrics(),
+          api.prompts(),
           loadAudits(filter),
         ]);
         setUsage(usageResponse);
@@ -92,6 +100,7 @@ export function Audit() {
         setWebhookConfigured(settingsResponse.webhookConfigured);
         setWebhookType(settingsResponse.webhookType || 'generic');
         setPushLogs(logsResponse.logs || []);
+        setPrompts(promptResponse.prompts || []);
       } catch (error: any) {
         toast(error?.message || '加载审计记录失败', 'error');
       } finally {
@@ -153,6 +162,87 @@ export function Audit() {
     } finally {
       setPushing('');
     }
+  };
+
+  const savePrompt = async () => {
+    if (promptSaving) return;
+    if (!promptContent.trim()) {
+      toast('请填写提示词内容', 'error');
+      return;
+    }
+    setPromptSaving(true);
+    try {
+      const weight = Number(promptWeight) || 50;
+      const response = editingPrompt
+        ? await api.updatePrompt(editingPrompt.id, {
+            name: promptName.trim() || undefined,
+            content: promptContent.trim(),
+            weight,
+          })
+        : await api.createPrompt({
+            key: promptKey,
+            name: promptName.trim(),
+            content: promptContent.trim(),
+            weight,
+            enabled: true,
+          });
+      if (!response.success) {
+        toast(response.message || '保存失败', 'error');
+        return;
+      }
+      toast(response.message || '提示词已保存', 'success');
+      setPrompts(response.prompts || []);
+      setEditingPrompt(null);
+      setPromptName('');
+      setPromptContent('');
+      setPromptWeight('50');
+    } catch (error: any) {
+      toast(error?.message || '保存失败', 'error');
+    } finally {
+      setPromptSaving(false);
+    }
+  };
+
+  const togglePrompt = async (item: PromptVersion) => {
+    try {
+      const response = await api.updatePrompt(item.id, { enabled: !item.enabled });
+      if (!response.success) {
+        toast(response.message || '操作失败', 'error');
+        return;
+      }
+      setPrompts(response.prompts || []);
+    } catch (error: any) {
+      toast(error?.message || '操作失败', 'error');
+    }
+  };
+
+  const removePrompt = async (item: PromptVersion) => {
+    if (!window.confirm(`确定删除「${item.name}」v${item.version} 吗？`)) return;
+    try {
+      const response = await api.deletePrompt(item.id);
+      if (!response.success) {
+        toast(response.message || '删除失败', 'error');
+        return;
+      }
+      toast('提示词版本已删除', 'success');
+      setPrompts(response.prompts || []);
+      if (editingPrompt?.id === item.id) {
+        setEditingPrompt(null);
+        setPromptName('');
+        setPromptContent('');
+        setPromptWeight('50');
+      }
+    } catch (error: any) {
+      toast(error?.message || '删除失败', 'error');
+    }
+  };
+
+  const startEditPrompt = (item: PromptVersion) => {
+    setEditingPrompt(item);
+    setPromptKey(item.key);
+    setPromptName(item.name);
+    setPromptContent(item.content);
+    setPromptWeight(String(item.weight));
   };
 
   const maxTokens = Math.max(1, ...(usage?.models || []).map((model) => model.tokens));
@@ -505,6 +595,127 @@ export function Audit() {
             ))}
           </div>
         )}
+      </div>
+
+      <div className="card">
+        <div className="card-header">
+          <div className="card-title">
+            <Sparkles size={15} /> 提示词版本与 A/B 评测
+          </div>
+          <span className="badge badge-gray">按权重随机分流 · 记录调用与成功率</span>
+        </div>
+        <div className="card-body stack">
+          {prompts.map((group) => (
+            <div key={group.key} style={{ padding: '10px 0', borderBottom: '1px solid var(--border-muted)' }}>
+              <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+                <span style={{ fontWeight: 600 }}>{group.label}</span>
+                <span className="badge badge-blue mono">{group.key}</span>
+                <span className="muted" style={{ fontSize: 12 }}>
+                  {group.description}
+                </span>
+              </div>
+              {group.versions.length === 0 ? (
+                <div className="muted" style={{ fontSize: 12, marginTop: 6 }}>
+                  当前使用内置默认提示词，可在下方为该场景新增版本进行 A/B 测试。
+                </div>
+              ) : (
+                <div className="stack" style={{ gap: 8, marginTop: 8 }}>
+                  {group.versions.map((item) => (
+                    <div key={item.id} className="row" style={{ justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 }}>
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+                          <span style={{ fontWeight: 600 }}>v{item.version}</span>
+                          <span>{item.name}</span>
+                          <span className={`badge ${item.enabled ? 'badge-green' : 'badge-gray'}`}>{item.enabled ? '启用中' : '已停用'}</span>
+                          <span className="badge badge-purple">权重 {item.weight}</span>
+                          <span className="badge badge-gray">
+                            调用 {item.uses} 次 · 成功率 {item.successRate}%
+                          </span>
+                        </div>
+                        <div className="muted" style={{ fontSize: 12, marginTop: 4, whiteSpace: 'pre-wrap', maxHeight: 54, overflow: 'hidden' }}>
+                          {item.content}
+                        </div>
+                      </div>
+                      <div className="row">
+                        <button className="btn btn-sm" onClick={() => startEditPrompt(item)}>
+                          <Pencil size={13} /> 编辑
+                        </button>
+                        <button className="btn btn-sm" onClick={() => togglePrompt(item)}>
+                          {item.enabled ? '停用' : '启用'}
+                        </button>
+                        <button className="btn btn-sm btn-ghost" onClick={() => removePrompt(item)}>
+                          <Trash2 size={13} />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          ))}
+
+          <div className="card" style={{ marginBottom: 0 }}>
+            <div className="card-header">
+              <div className="card-title">
+                <Plus size={15} /> {editingPrompt ? `编辑提示词 v${editingPrompt.version}` : '新增提示词版本'}
+              </div>
+              {editingPrompt && (
+                <button
+                  className="btn btn-ghost btn-sm"
+                  onClick={() => {
+                    setEditingPrompt(null);
+                    setPromptName('');
+                    setPromptContent('');
+                    setPromptWeight('50');
+                  }}
+                >
+                  <X size={13} /> 取消编辑
+                </button>
+              )}
+            </div>
+            <div className="card-body stack">
+              <div className="row" style={{ gap: 8 }}>
+                <div className="field" style={{ flex: 1 }}>
+                  <label className="field-label">场景</label>
+                  <select className="select" value={promptKey} onChange={(event) => setPromptKey(event.target.value)} disabled={!!editingPrompt}>
+                    {prompts.map((group) => (
+                      <option key={group.key} value={group.key}>
+                        {group.label}（{group.key}）
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="field" style={{ flex: 1 }}>
+                  <label className="field-label">版本名称（可选）</label>
+                  <input className="input" placeholder="例如：简洁版 / 严谨版" value={promptName} onChange={(event) => setPromptName(event.target.value)} />
+                </div>
+                <div className="field" style={{ width: 120 }}>
+                  <label className="field-label">权重（1-100）</label>
+                  <input className="input" type="number" value={promptWeight} onChange={(event) => setPromptWeight(event.target.value)} />
+                </div>
+              </div>
+              <div className="field">
+                <label className="field-label">提示词内容</label>
+                <textarea
+                  className="textarea"
+                  rows={5}
+                  placeholder="输入该版本的 System Prompt；writing 场景支持 {label} 与 {tone} 占位符"
+                  value={promptContent}
+                  onChange={(event) => setPromptContent(event.target.value)}
+                />
+              </div>
+              <div className="row">
+                <button className="btn btn-primary" onClick={savePrompt} disabled={promptSaving}>
+                  {promptSaving ? <RefreshCw size={14} className="spin" /> : <Plus size={14} />}
+                  {editingPrompt ? '保存修改' : '新增版本'}
+                </button>
+                <span className="muted" style={{ fontSize: 12 }}>
+                  同一场景存在多个启用版本时按权重随机选择，调用结果记录在版本上用于对比。
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
     </div>
   );

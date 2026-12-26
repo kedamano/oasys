@@ -41,9 +41,11 @@ import cn.gson.oasys.ai.llm.LlmException;
 import cn.gson.oasys.ai.llm.LlmResponse;
 import cn.gson.oasys.ai.llm.LlmToolCall;
 import cn.gson.oasys.ai.service.BriefingService;
+import cn.gson.oasys.ai.service.PromptService;
 import cn.gson.oasys.ai.tool.AiTool;
 import cn.gson.oasys.ai.tool.AiToolRegistry;
 import cn.gson.oasys.ai.tool.OaToolSupport;
+import cn.gson.oasys.ai.tool.SensitiveMasker;
 import cn.gson.oasys.ai.tool.ToolContext;
 import cn.gson.oasys.ai.tool.ToolResult;
 import cn.gson.oasys.model.entity.user.User;
@@ -72,6 +74,9 @@ public class AiAgentService {
 
     @Autowired(required = false)
     private JdbcTemplate jdbc;
+
+    @Autowired(required = false)
+    private PromptService promptService;
 
     private final ExecutorService executor = Executors.newFixedThreadPool(4, r -> {
         Thread t = new Thread(r, "ai-agent");
@@ -169,10 +174,11 @@ public class AiAgentService {
         if (confirmed && tool != null) {
             ToolResult tr = toolRegistry.execute(tool.name(), context, args);
             action.setStatus(tr.isSuccess() ? AiPendingAction.EXECUTED : AiPendingAction.FAILED);
-            action.setResultJson(tr.toLlmContent());
-            toolContent = tr.toLlmContent();
-            resultData = OaToolSupport.map("success", tr.isSuccess(), "summary", tr.getSummary(),
-                    "data", tr.getData(), "error", tr.getError());
+            String maskedContent = SensitiveMasker.maskText(tr.toLlmContent());
+            action.setResultJson(maskedContent);
+            toolContent = maskedContent;
+            resultData = OaToolSupport.map("success", tr.isSuccess(), "summary", SensitiveMasker.maskText(tr.getSummary()),
+                    "data", SensitiveMasker.maskValue("data", tr.getData()), "error", tr.getError());
         } else {
             action.setStatus(AiPendingAction.CANCELLED);
             toolContent = JSON.toJSONString(OaToolSupport.map("status", "cancelled", "message", "用户取消了该操作"));
@@ -379,6 +385,32 @@ public class AiAgentService {
         return rows;
     }
 
+    public String exportConversation(Long userId, Long conversationId, String format) {
+        AiConversation conversation = conversationRepository.findByIdAndUserId(conversationId, userId);
+        if (conversation == null) {
+            return null;
+        }
+        List<Map<String, Object>> rows = messages(userId, conversationId);
+        if ("json".equalsIgnoreCase(format)) {
+            Map<String, Object> data = new LinkedHashMap<>();
+            data.put("id", conversation.getId());
+            data.put("title", conversation.getTitle());
+            data.put("exportedAt", OaToolSupport.formatDateTime(new Date()));
+            data.put("messages", rows);
+            return JSON.toJSONString(data, true);
+        }
+        StringBuilder sb = new StringBuilder();
+        sb.append("# ").append(conversation.getTitle() == null || conversation.getTitle().trim().isEmpty()
+                ? "AI 对话" : conversation.getTitle()).append("\n\n");
+        sb.append("> 导出时间：").append(OaToolSupport.formatDateTime(new Date())).append("\n\n");
+        for (Map<String, Object> row : rows) {
+            boolean isUser = "user".equals(row.get("role"));
+            sb.append("## ").append(isUser ? "我" : "AI 助理").append("\n\n");
+            sb.append(row.get("content") == null ? "" : row.get("content")).append("\n\n");
+        }
+        return sb.toString();
+    }
+
     public boolean feedback(Long userId, Long messageId, int rating, String comment) {
         if (jdbc == null || messageId == null || (rating != 1 && rating != -1)) {
             return false;
@@ -429,8 +461,11 @@ public class AiAgentService {
         User user = support.user(userId);
         Long roleId = roleId(user);
         ToolContext context = new ToolContext(userId, conversation.getId(), user.getRealName(), roleId);
+        String defaultPrompt = defaultSystemPrompt(user);
+        PromptService.Choice agentPrompt = promptService == null ? null : promptService.choose("agent", defaultPrompt);
+        String systemPrompt = agentPrompt == null ? defaultPrompt : agentPrompt.getContent();
         for (int step = 0; step < MAX_STEPS; step++) {
-            List<Map<String, Object>> messages = buildLlmMessages(conversation, user);
+            List<Map<String, Object>> messages = buildLlmMessages(conversation, user, systemPrompt);
             sink.emit("status", OaToolSupport.map("stage", "thinking",
                     "text", step == 0 ? "正在理解你的问题..." : "正在整理结果..."));
             LlmResponse response;
@@ -439,6 +474,9 @@ public class AiAgentService {
                         delta -> sink.emit("delta", OaToolSupport.map("content", delta)));
             } catch (LlmException e) {
                 logger.warn("LLM call failed for user {}: {}", userId, e.getMessage());
+                if (agentPrompt != null) {
+                    promptService.record("agent", agentPrompt.getVersion(), userId, false);
+                }
                 sink.emit("error", OaToolSupport.map("message", e.getMessage()));
                 return "";
             }
@@ -467,7 +505,7 @@ public class AiAgentService {
                         pending = true;
                     } else {
                         ToolResult result = toolRegistry.execute(tool.name(), context, args);
-                        saveToolMessage(conversation, call.getId(), tool.name(), result.toLlmContent());
+                        saveToolMessage(conversation, call.getId(), tool.name(), SensitiveMasker.maskText(result.toLlmContent()));
                         sink.emit("tool_result", OaToolSupport.map("id", call.getId(), "name", tool.name(),
                                 "label", tool.label(), "success", result.isSuccess(), "summary", result.getSummary()));
                     }
@@ -483,6 +521,9 @@ public class AiAgentService {
                 content = "抱歉，我没有生成有效回复，请换个说法再试一次。";
             }
             AiMessage saved = saveAssistantMessage(conversation, content);
+            if (agentPrompt != null) {
+                promptService.record("agent", agentPrompt.getVersion(), userId, true);
+            }
             sink.emit("message", OaToolSupport.map("content", content, "messageId", saved == null ? null : saved.getId()));
             return content;
         }
@@ -492,9 +533,9 @@ public class AiAgentService {
         return fallback;
     }
 
-    private List<Map<String, Object>> buildLlmMessages(AiConversation conversation, User user) {
+    private List<Map<String, Object>> buildLlmMessages(AiConversation conversation, User user, String systemPrompt) {
         List<Map<String, Object>> messages = new ArrayList<>();
-        messages.add(message("system", systemPrompt(user)));
+        messages.add(message("system", systemPrompt));
 
         List<AiMessage> history = messageRepository.findByConversationIdOrderByIdAsc(conversation.getId());
         int start = Math.max(0, history.size() - HISTORY_LIMIT);
@@ -524,7 +565,7 @@ public class AiAgentService {
         return messages;
     }
 
-    private String systemPrompt(User user) {
+    private String defaultSystemPrompt(User user) {
         ZonedDateTime now = Instant.now().atZone(OaToolSupport.ZONE);
         String weekday = now.getDayOfWeek().getDisplayName(TextStyle.FULL, Locale.CHINA);
         String leader = user.getFatherId() == null ? "未设置" : support.userName(user.getFatherId());

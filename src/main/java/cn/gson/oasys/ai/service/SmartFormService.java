@@ -50,6 +50,9 @@ public class SmartFormService {
     private LlmClient llmClient;
 
     @Autowired
+    private PromptService promptService;
+
+    @Autowired
     private UserDao userDao;
 
     public Map<String, Object> extract(Long userId, String text, String type) {
@@ -379,13 +382,18 @@ public class SmartFormService {
         }
         LocalDateTime now = Instant.now().atZone(OaToolSupport.ZONE).toLocalDateTime();
         List<Map<String, Object>> messages = new ArrayList<>();
-        messages.add(message("system", "你是 OASYS 的智能填单助手。请从用户输入中提取结构化字段，只输出一个 JSON 对象，不要输出解释或 Markdown。"
+        String defaultPrompt = "你是 OASYS 的智能填单助手。请从用户输入中提取结构化字段，只输出一个 JSON 对象，不要输出解释或 Markdown。"
                 + "当前时间：" + DATETIME.format(now) + "（Asia/Shanghai）。字段格式：" + schema
-                + "。无法确定的字段留空或省略，不要编造。"));
+                + "。无法确定的字段留空或省略，不要编造。";
+        PromptService.Choice promptChoice = promptService == null ? null : promptService.choose("smart_form", defaultPrompt);
+        messages.add(message("system", promptChoice == null ? defaultPrompt : promptChoice.getContent()));
         messages.add(message("user", text));
         LlmResponse response = llmClient.chat(messages, null, null);
         String content = response.getContent();
         if (content == null || content.trim().isEmpty()) {
+            if (promptChoice != null && promptService != null) {
+                promptService.record("smart_form", promptChoice.getVersion(), null, false);
+            }
             return null;
         }
         String json = content.trim();
@@ -399,6 +407,9 @@ public class SmartFormService {
         Map<String, Object> fields = new LinkedHashMap<>();
         for (String key : parsed.keySet()) {
             fields.put(key, parsed.get(key));
+        }
+        if (promptChoice != null && promptService != null) {
+            promptService.record("smart_form", promptChoice.getVersion(), null, !fields.isEmpty());
         }
         return fields;
     }

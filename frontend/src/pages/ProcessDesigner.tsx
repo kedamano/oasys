@@ -10,6 +10,7 @@ import {
   Plus,
   Send,
   ShieldCheck,
+  Sparkles,
   Trash2,
   XCircle,
   Zap,
@@ -73,6 +74,8 @@ export function ProcessDesigner() {
   const [submitValues, setSubmitValues] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
 
+  const [ruleText, setRuleText] = useState('');
+  const [ruleGenerating, setRuleGenerating] = useState(false);
   const [ruleName, setRuleName] = useState('');
   const [ruleType, setRuleType] = useState('');
   const [ruleField, setRuleField] = useState('amount');
@@ -371,8 +374,66 @@ export function ProcessDesigner() {
     );
   };
 
+  const generateRule = async () => {
+    if (ruleGenerating) return;
+    if (!ruleText.trim()) {
+      toast('请用一句话描述规则，例如：500 元以下的费用报销自动批准', 'error');
+      return;
+    }
+    setRuleGenerating(true);
+    try {
+      const response = await api.generateApprovalRule(ruleText.trim());
+      if (!response.success || !response.rule) {
+        toast(response.message || '未能识别规则条件', 'error');
+        return;
+      }
+      setRuleName(response.rule.name);
+      setRuleType(response.rule.typeName || '');
+      setRuleField(response.rule.conditionField);
+      setRuleOperator(response.rule.operator);
+      setRuleValue(response.rule.conditionValue);
+      setRuleAdvice(response.rule.advice || '');
+      toast(response.generatedBy === 'ai' ? 'AI 已生成规则草稿，请确认后保存' : '已生成规则草稿，请确认后保存', 'success');
+    } catch (error: any) {
+      toast(error?.message || '生成规则失败', 'error');
+    } finally {
+      setRuleGenerating(false);
+    }
+  };
+
   const renderRules = () => (
     <div className="card-body stack">
+      <div className="card" style={{ marginBottom: 0 }}>
+        <div className="card-header">
+          <div className="card-title">
+            <Sparkles size={15} /> 用一句话生成规则
+          </div>
+          <span className="badge badge-gray">自然语言 → 规则草稿</span>
+        </div>
+        <div className="card-body stack">
+          <div className="row" style={{ gap: 8 }}>
+            <input
+              className="input"
+              style={{ flex: 1 }}
+              placeholder="例如：500 元以下的费用报销自动批准 / 请假 1 天以内自动批准"
+              value={ruleText}
+              onChange={(event) => setRuleText(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') {
+                  generateRule();
+                }
+              }}
+            />
+            <button className="btn btn-primary" onClick={generateRule} disabled={ruleGenerating}>
+              {ruleGenerating ? <Loader2 size={14} className="spin" /> : <Sparkles size={14} />} AI 生成规则
+            </button>
+          </div>
+          <div className="muted" style={{ fontSize: 12 }}>
+            生成结果会填入下方表单，确认无误后点击「保存规则」生效。
+          </div>
+        </div>
+      </div>
+
       <div className="card" style={{ marginBottom: 0 }}>
         <div className="card-header">
           <div className="card-title">

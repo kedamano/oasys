@@ -105,8 +105,8 @@ public class AiToolRegistry {
             audit.setUserId(context.getUserId());
             audit.setConversationId(context.getConversationId());
             audit.setToolName(name);
-            audit.setArgumentsJson(arguments == null ? "{}" : JSON.toJSONString(arguments));
-            audit.setResultSummary(result.getSummary());
+            audit.setArgumentsJson(arguments == null ? "{}" : SensitiveMasker.maskText(JSON.toJSONString(arguments)));
+            audit.setResultSummary(SensitiveMasker.maskText(result.getSummary()));
             audit.setSuccess(result.isSuccess());
             audit.setDurationMs((int) durationMs);
             audit.setCreatedAt(new Date());
