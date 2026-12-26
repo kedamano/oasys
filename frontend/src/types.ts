@@ -692,3 +692,90 @@ export interface SearchResult {
   groups: SearchGroup[];
   message?: string;
 }
+
+export interface MeetingRoom {
+  id: number;
+  name: string;
+  location: string;
+  capacity: number | null;
+  equipment: string;
+  enabled: boolean;
+}
+
+export interface Meeting {
+  id: number;
+  title: string;
+  roomId: number | null;
+  roomName: string;
+  roomLocation: string;
+  organizerId: number;
+  organizer: string;
+  startTime: string;
+  endTime: string;
+  attendees: string;
+  agenda: string;
+  status: string;
+  hasMinutes: boolean;
+  minutes: string;
+  createdAt: string;
+}
+
+export interface MeetingMinutesResult {
+  success: boolean;
+  minutes?: string;
+  generatedBy?: string;
+  message?: string;
+  task?: { success: boolean; summary?: string; error?: string } | null;
+}
+
+export interface KnowledgeDoc {
+  id: number;
+  title: string;
+  category: string;
+  source: string;
+  roleId: number | null;
+  roleName: string;
+  updatedAt: string;
+  preview?: string;
+  content?: string;
+}
+
+export interface KnowledgeHit {
+  id: string;
+  title: string;
+  category: string;
+  source: string;
+  snippet: string;
+  score: number;
+}
+
+export interface SensitiveHit {
+  word: string;
+  category: string;
+  count: number;
+  contexts: string[];
+}
+
+export interface SensitiveCheckResult {
+  success: boolean;
+  total: number;
+  hits: SensitiveHit[];
+  message?: string;
+}
+
+export interface ContractRisk {
+  clause: string;
+  level: string;
+  issue: string;
+  suggestion: string;
+}
+
+export interface ContractReviewResult {
+  success: boolean;
+  generatedBy?: string;
+  summary?: string;
+  elements?: Record<string, string>;
+  risks?: ContractRisk[];
+  recommendation?: string;
+  message?: string;
+}

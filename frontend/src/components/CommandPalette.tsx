@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Bell,
+  BookOpen,
+  CalendarClock,
   CalendarDays,
   CheckSquare,
   ClipboardCheck,
@@ -9,6 +11,7 @@ import {
   Grid3X3,
   LayoutDashboard,
   LogOut,
+  Scale,
   Search,
   ShieldCheck,
   Sparkles,
@@ -77,6 +80,9 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
       { id: 'tasks', label: '任务', description: '我的待办与已发布任务', icon: <CheckSquare size={15} />, keywords: 'task todo 任务 待办', run: go('/tasks') },
       { id: 'approvals', label: '审批', description: '待我审批与我发起的申请', icon: <ClipboardCheck size={15} />, keywords: 'approval process 审批 流程', run: go('/approvals') },
       { id: 'schedule', label: '日程', description: '近期日程安排', icon: <CalendarDays size={15} />, keywords: 'schedule calendar 日程 日历', run: go('/schedule') },
+      { id: 'meetings', label: '会议', description: '会议室预定、冲突检测与 AI 纪要', icon: <CalendarClock size={15} />, keywords: 'meeting room 会议 会议室 纪要', run: go('/meetings') },
+      { id: 'knowledge', label: '知识库', description: '制度文档管理与 AI 检索测试', icon: <BookOpen size={15} />, keywords: 'knowledge 知识库 制度 文档', run: go('/knowledge') },
+      { id: 'doc-assistant', label: '公文与合同', description: '公文拟稿、敏感词检测与合同审查', icon: <Scale size={15} />, keywords: 'official contract 公文 合同 敏感词', run: go('/doc-assistant') },
       { id: 'attendance', label: '考勤', description: '考勤记录与统计', icon: <Clock size={15} />, keywords: 'attendance 考勤 打卡', run: go('/attendance') },
       { id: 'notices', label: '通知', description: '通知公告与未读消息', icon: <Bell size={15} />, keywords: 'notice 通知 公告', run: go('/notices') },
       { id: 'contacts', label: '通讯录', description: '搜索同事联系方式', icon: <Users size={15} />, keywords: 'contact 通讯录 同事', run: go('/contacts') },

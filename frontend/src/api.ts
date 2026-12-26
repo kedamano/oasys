@@ -13,6 +13,13 @@ import type {
   AiWriteResult,
   ApprovalAnalytics,
   ApprovalDelegation,
+  ContractReviewResult,
+  KnowledgeDoc,
+  KnowledgeHit,
+  Meeting,
+  MeetingMinutesResult,
+  MeetingRoom,
+  SensitiveCheckResult,
   AttendanceData,
   AuditRow,
   BatchDecisionResult,
@@ -133,6 +140,55 @@ export const api = {
   approvalAnalytics: () => request<ApprovalAnalytics>('/api/workspace/approval-analytics'),
   aiWrite: (body: { scene: string; prompt: string; tone?: string; context?: string }) =>
     request<AiWriteResult>('/api/workspace/ai/write', { method: 'POST', body: JSON.stringify(body) }),
+  meetingRooms: () => request<{ success: boolean; rooms: MeetingRoom[] }>('/api/workspace/meetings/rooms'),
+  createMeetingRoom: (body: { name: string; location?: string; capacity?: number | string; equipment?: string }) =>
+    request<{ success: boolean; message?: string }>('/api/workspace/meetings/rooms', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  meetings: (scope = 'upcoming') =>
+    request<{ success: boolean; meetings: Meeting[] }>(`/api/workspace/meetings?scope=${scope}`),
+  createMeeting: (body: { title: string; roomId?: number | null; startTime: string; endTime: string; attendees?: string; agenda?: string }) =>
+    request<{ success: boolean; meetingId?: number; message?: string }>('/api/workspace/meetings', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  cancelMeeting: (id: number) =>
+    request<{ success: boolean; message?: string }>(`/api/workspace/meetings/${id}/cancel`, { method: 'POST' }),
+  deleteMeeting: (id: number) =>
+    request<{ success: boolean; message?: string }>(`/api/workspace/meetings/${id}`, { method: 'DELETE' }),
+  meetingMinutes: (id: number, body: { notes: string; createTasks?: boolean }) =>
+    request<MeetingMinutesResult>(`/api/workspace/meetings/${id}/minutes`, { method: 'POST', body: JSON.stringify(body) }),
+  knowledge: (keyword?: string) =>
+    request<{ success: boolean; docs: KnowledgeDoc[] }>(`/api/workspace/knowledge/docs${keyword ? `?keyword=${encodeURIComponent(keyword)}` : ''}`),
+  knowledgeDetail: (id: number) => request<{ success: boolean; doc?: KnowledgeDoc; message?: string }>(`/api/workspace/knowledge/${id}`),
+  createKnowledge: (body: { title: string; category?: string; source?: string; content: string; roleId?: number | null }) =>
+    request<{ success: boolean; id?: number; message?: string }>('/api/workspace/knowledge', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  updateKnowledge: (id: number, body: { title: string; category?: string; source?: string; content: string; roleId?: number | null }) =>
+    request<{ success: boolean; message?: string }>(`/api/workspace/knowledge/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(body),
+    }),
+  deleteKnowledge: (id: number) =>
+    request<{ success: boolean; message?: string }>(`/api/workspace/knowledge/${id}`, { method: 'DELETE' }),
+  knowledgeSearch: (query: string) =>
+    request<{ success: boolean; query?: string; hits: KnowledgeHit[]; message?: string }>('/api/workspace/knowledge/search', {
+      method: 'POST',
+      body: JSON.stringify({ query }),
+    }),
+  knowledgeRoles: () => request<{ success: boolean; roles: { id: number; name: string }[] }>('/api/workspace/knowledge/roles'),
+  sensitiveWords: () => request<{ success: boolean; words: { id: number; word: string; category: string }[] }>('/api/workspace/ai/sensitive-words'),
+  addSensitiveWord: (body: { word: string; category?: string }) =>
+    request<{ success: boolean; message?: string }>('/api/workspace/ai/sensitive-words', { method: 'POST', body: JSON.stringify(body) }),
+  deleteSensitiveWord: (id: number) =>
+    request<{ success: boolean; message?: string }>(`/api/workspace/ai/sensitive-words/${id}`, { method: 'DELETE' }),
+  sensitiveCheck: (text: string) =>
+    request<SensitiveCheckResult>('/api/workspace/ai/sensitive-check', { method: 'POST', body: JSON.stringify({ text }) }),
+  contractReview: (text: string) =>
+    request<ContractReviewResult>('/api/workspace/ai/contract-review', { method: 'POST', body: JSON.stringify({ text }) }),
   aiMetrics: () => request<AiMetrics>('/api/workspace/ai-metrics'),
   schedule: (start?: string, end?: string) =>
     request<ToolResponse<ScheduleData>>(
@@ -150,8 +206,6 @@ export const api = {
     request<ToolResponse<Contact[]>>(`/api/workspace/contacts?keyword=${encodeURIComponent(keyword || '')}`),
   leave: (body: any) => request<ToolResponse>('/api/workspace/leave', { method: 'POST', body: JSON.stringify(body) }),
   expense: (body: any) => request<ToolResponse>('/api/workspace/expense', { method: 'POST', body: JSON.stringify(body) }),
-  knowledge: (q: string) =>
-    request<{ success: boolean; matches: any[] }>(`/api/workspace/knowledge?q=${encodeURIComponent(q)}`),
   audit: (roleId?: number | null, scope?: string) => {
     const query = new URLSearchParams();
     if (roleId) query.set('roleId', String(roleId));

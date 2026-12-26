@@ -1,0 +1,341 @@
+import { useCallback, useEffect, useState } from 'react';
+import { BookOpen, Clock, Loader2, Pencil, Plus, Search, ShieldCheck, Trash2 } from 'lucide-react';
+import { api } from '../api';
+import { useToast } from '../components/Toast';
+import { Modal } from '../components/Modal';
+import type { KnowledgeDoc, KnowledgeHit } from '../types';
+
+export function Knowledge() {
+  const { toast } = useToast();
+  const [docs, setDocs] = useState<KnowledgeDoc[]>([]);
+  const [roles, setRoles] = useState<{ id: number; name: string }[]>([]);
+  const [keyword, setKeyword] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [editorOpen, setEditorOpen] = useState(false);
+  const [editingId, setEditingId] = useState<number | null>(null);
+  const [form, setForm] = useState({ title: '', category: '', source: '', roleId: '', content: '' });
+  const [saving, setSaving] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searching, setSearching] = useState(false);
+  const [hits, setHits] = useState<KnowledgeHit[] | null>(null);
+
+  const load = useCallback(
+    async (kw = keyword) => {
+      setLoading(true);
+      try {
+        const [docResponse, roleResponse] = await Promise.all([api.knowledge(kw.trim() || undefined), api.knowledgeRoles()]);
+        setDocs(docResponse.docs || []);
+        setRoles(roleResponse.roles || []);
+      } catch (error: any) {
+        toast(error?.message || '加载知识库失败', 'error');
+      } finally {
+        setLoading(false);
+      }
+    },
+    [keyword, toast],
+  );
+
+  useEffect(() => {
+    load('');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const openCreate = () => {
+    setEditingId(null);
+    setForm({ title: '', category: '', source: '', roleId: '', content: '' });
+    setEditorOpen(true);
+  };
+
+  const openEdit = async (doc: KnowledgeDoc) => {
+    try {
+      const response = await api.knowledgeDetail(doc.id);
+      if (!response.success || !response.doc) {
+        toast(response.message || '加载文档失败', 'error');
+        return;
+      }
+      setEditingId(doc.id);
+      setForm({
+        title: response.doc.title,
+        category: response.doc.category || '',
+        source: response.doc.source || '',
+        roleId: response.doc.roleId ? String(response.doc.roleId) : '',
+        content: response.doc.content || '',
+      });
+      setEditorOpen(true);
+    } catch (error: any) {
+      toast(error?.message || '加载文档失败', 'error');
+    }
+  };
+
+  const save = async () => {
+    if (saving) return;
+    if (!form.title.trim() || !form.content.trim()) {
+      toast('请填写文档标题和内容', 'error');
+      return;
+    }
+    setSaving(true);
+    try {
+      const payload = {
+        title: form.title.trim(),
+        category: form.category.trim(),
+        source: form.source.trim(),
+        content: form.content.trim(),
+        roleId: form.roleId ? Number(form.roleId) : null,
+      };
+      const response = editingId ? await api.updateKnowledge(editingId, payload) : await api.createKnowledge(payload);
+      if (!response.success) {
+        toast(response.message || '保存失败', 'error');
+        return;
+      }
+      toast(response.message || '已保存', 'success');
+      setEditorOpen(false);
+      await load(keyword);
+    } catch (error: any) {
+      toast(error?.message || '保存失败', 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const remove = async (doc: KnowledgeDoc) => {
+    if (!window.confirm(`确定删除知识文档「${doc.title}」吗？删除后 AI 将无法检索到该文档。`)) {
+      return;
+    }
+    try {
+      const response = await api.deleteKnowledge(doc.id);
+      if (!response.success) {
+        toast(response.message || '删除失败', 'error');
+        return;
+      }
+      toast(response.message || '已删除', 'success');
+      await load(keyword);
+    } catch (error: any) {
+      toast(error?.message || '删除失败', 'error');
+    }
+  };
+
+  const runSearch = async () => {
+    if (searching) return;
+    if (!searchQuery.trim()) {
+      toast('请输入检索关键词', 'error');
+      return;
+    }
+    setSearching(true);
+    try {
+      const response = await api.knowledgeSearch(searchQuery.trim());
+      if (!response.success) {
+        toast(response.message || '检索失败', 'error');
+        return;
+      }
+      setHits(response.hits || []);
+    } catch (error: any) {
+      toast(error?.message || '检索失败', 'error');
+    } finally {
+      setSearching(false);
+    }
+  };
+
+  return (
+    <div>
+      <div className="page-header">
+        <div>
+          <h1 className="page-title">知识库</h1>
+          <div className="page-desc">制度文档管理、角色可见范围与 AI 检索测试</div>
+        </div>
+        <div className="row">
+          <button className="btn btn-primary" onClick={openCreate}>
+            <Plus size={14} /> 新增文档
+          </button>
+          <button className="btn" onClick={() => load(keyword)} disabled={loading}>
+            <Clock size={14} /> 刷新
+          </button>
+        </div>
+      </div>
+
+      <div className="toolbar">
+        <div className="row" style={{ flex: 1 }}>
+          <Search size={15} className="muted" />
+          <input
+            className="input"
+            placeholder="搜索文档标题、分类或内容..."
+            value={keyword}
+            onChange={(event) => setKeyword(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') {
+                load(keyword);
+              }
+            }}
+          />
+        </div>
+        <button className="btn" onClick={() => load(keyword)} disabled={loading}>
+          搜索
+        </button>
+        {keyword && (
+          <button
+            className="btn btn-ghost"
+            onClick={() => {
+              setKeyword('');
+              load('');
+            }}
+          >
+            清除
+          </button>
+        )}
+      </div>
+
+      <div className="card mb-16">
+        <div className="card-header">
+          <div className="card-title">
+            <ShieldCheck size={15} /> AI 检索测试
+          </div>
+          <span className="badge badge-gray">RAG-lite 关键词/二元组检索</span>
+        </div>
+        <div className="card-body stack">
+          <div className="row">
+            <input
+              className="input"
+              style={{ flex: 1 }}
+              placeholder="输入问题或关键词，例如：请假最多几天？"
+              value={searchQuery}
+              onChange={(event) => setSearchQuery(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') {
+                  runSearch();
+                }
+              }}
+            />
+            <button className="btn btn-primary" onClick={runSearch} disabled={searching}>
+              {searching ? <Loader2 size={14} className="spin" /> : <Search size={14} />}
+              {searching ? '检索中...' : '测试检索'}
+            </button>
+          </div>
+          {hits !== null && (
+            <div className="stack" style={{ gap: 8 }}>
+              {hits.length === 0 ? (
+                <div className="muted">没有命中任何知识文档，换个关键词试试</div>
+              ) : (
+                hits.map((hit) => (
+                  <div className="reminder-item reminder-info" key={hit.id} style={{ cursor: 'default' }}>
+                    <div>
+                      <div className="reminder-title">
+                        {hit.title}
+                        <span className="badge badge-blue">{hit.category}</span>
+                        <span className="badge badge-gray">相关度 {hit.score}</span>
+                      </div>
+                      <div className="reminder-desc">{hit.snippet}</div>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+
+      <div className="card">
+        {loading ? (
+          <div className="card-body stack">
+            <div className="skeleton" style={{ height: 64 }} />
+            <div className="skeleton" style={{ height: 64 }} />
+          </div>
+        ) : docs.length === 0 ? (
+          <div className="empty">
+            <div className="empty-icon">
+              <BookOpen size={20} />
+            </div>
+            <div className="empty-title">没有找到知识文档</div>
+            <div className="empty-desc">点击「新增文档」添加制度、流程说明或操作手册</div>
+          </div>
+        ) : (
+          <div className="list">
+            {docs.map((doc) => (
+              <div className="list-item" key={doc.id}>
+                <div className="list-main">
+                  <div className="list-title">
+                    {doc.title}
+                    {doc.category && <span className="badge badge-blue">{doc.category}</span>}
+                    {doc.roleName ? (
+                      <span className="badge badge-purple">仅 {doc.roleName} 可见</span>
+                    ) : (
+                      <span className="badge badge-gray">全部角色可见</span>
+                    )}
+                  </div>
+                  <div className="list-meta">
+                    <span className="row">
+                      <Clock size={12} /> 更新于 {doc.updatedAt}
+                    </span>
+                    {doc.source && <span>来源：{doc.source}</span>}
+                  </div>
+                  <div className="list-desc">{doc.preview}</div>
+                </div>
+                <div className="list-actions">
+                  <button className="btn btn-sm" onClick={() => openEdit(doc)}>
+                    <Pencil size={13} /> 编辑
+                  </button>
+                  <button className="btn btn-sm btn-ghost" onClick={() => remove(doc)}>
+                    <Trash2 size={13} /> 删除
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {editorOpen && (
+        <Modal
+          title={editingId ? '编辑知识文档' : '新增知识文档'}
+          onClose={() => setEditorOpen(false)}
+          width={720}
+          footer={
+            <>
+              <button className="btn" onClick={() => setEditorOpen(false)} disabled={saving}>
+                取消
+              </button>
+              <button className="btn btn-primary" onClick={save} disabled={saving}>
+                {saving ? '保存中...' : '保存文档'}
+              </button>
+            </>
+          }
+        >
+          <div className="stack">
+            <div className="row" style={{ gap: 8 }}>
+              <div className="field" style={{ flex: 2 }}>
+                <label className="field-label">标题</label>
+                <input className="input" value={form.title} onChange={(event) => setForm({ ...form, title: event.target.value })} />
+              </div>
+              <div className="field" style={{ flex: 1 }}>
+                <label className="field-label">分类</label>
+                <input className="input" placeholder="例如：人事制度" value={form.category} onChange={(event) => setForm({ ...form, category: event.target.value })} />
+              </div>
+            </div>
+            <div className="row" style={{ gap: 8 }}>
+              <div className="field" style={{ flex: 1 }}>
+                <label className="field-label">来源</label>
+                <input className="input" placeholder="例如：员工手册" value={form.source} onChange={(event) => setForm({ ...form, source: event.target.value })} />
+              </div>
+              <div className="field" style={{ flex: 1 }}>
+                <label className="field-label">可见范围</label>
+                <select className="select" value={form.roleId} onChange={(event) => setForm({ ...form, roleId: event.target.value })}>
+                  <option value="">全部角色可见</option>
+                  {roles.map((role) => (
+                    <option key={role.id} value={role.id}>
+                      仅 {role.name} 可见
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+            <div className="field">
+              <label className="field-label">内容</label>
+              <textarea className="textarea" rows={10} value={form.content} onChange={(event) => setForm({ ...form, content: event.target.value })} />
+            </div>
+            <div className="muted" style={{ fontSize: 12 }}>
+              设置「仅某角色可见」后，AI 检索与知识问答只会对该角色的用户返回该文档。
+            </div>
+          </div>
+        </Modal>
+      )}
+    </div>
+  );
+}

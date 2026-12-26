@@ -195,3 +195,66 @@ INSERT IGNORE INTO aoa_status_list (status_id, status_color, status_model, statu
   (30, 'label-default', 'aoa_process_list', '已撤回', 4),
   (31, 'label-info', 'aoa_process_list', '已转办', 5),
   (32, 'label-default', 'aoa_process_list', '已关闭', 6);
+
+CREATE TABLE IF NOT EXISTS ai_meeting_room (
+  id BIGINT NOT NULL AUTO_INCREMENT,
+  name VARCHAR(100) NOT NULL,
+  location VARCHAR(120) DEFAULT NULL,
+  capacity INT DEFAULT NULL,
+  equipment VARCHAR(200) DEFAULT NULL,
+  enabled TINYINT(1) NOT NULL DEFAULT 1,
+  created_at DATETIME NOT NULL,
+  PRIMARY KEY (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS ai_meeting (
+  id BIGINT NOT NULL AUTO_INCREMENT,
+  title VARCHAR(200) NOT NULL,
+  room_id BIGINT DEFAULT NULL,
+  organizer_id BIGINT NOT NULL,
+  start_time DATETIME NOT NULL,
+  end_time DATETIME NOT NULL,
+  attendees VARCHAR(500) DEFAULT NULL,
+  agenda TEXT,
+  status VARCHAR(20) NOT NULL DEFAULT 'scheduled',
+  minutes MEDIUMTEXT,
+  created_at DATETIME NOT NULL,
+  PRIMARY KEY (id),
+  KEY idx_ai_meeting_room (room_id),
+  KEY idx_ai_meeting_time (start_time, end_time)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+INSERT IGNORE INTO ai_meeting_room (id, name, location, capacity, equipment, enabled, created_at) VALUES
+  (1, '三楼会议室', '三楼 301', 12, '投影仪、白板、视频会议', 1, NOW()),
+  (2, '五楼大会议室', '五楼 501', 30, '投影仪、音响、视频会议', 1, NOW()),
+  (3, '洽谈室', '二楼 205', 6, '电视、白板', 1, NOW());
+
+CREATE TABLE IF NOT EXISTS ai_sensitive_word (
+  id BIGINT NOT NULL AUTO_INCREMENT,
+  word VARCHAR(60) NOT NULL,
+  category VARCHAR(40) DEFAULT NULL,
+  created_at DATETIME NOT NULL,
+  PRIMARY KEY (id),
+  UNIQUE KEY uk_ai_sensitive_word (word)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+INSERT IGNORE INTO ai_sensitive_word (word, category, created_at) VALUES
+  ('绝密', '涉密', NOW()),
+  ('机密', '涉密', NOW()),
+  ('秘密', '涉密', NOW()),
+  ('内部资料', '涉密', NOW()),
+  ('个人隐私', '合规', NOW()),
+  ('身份证号', '合规', NOW()),
+  ('银行卡号', '合规', NOW()),
+  ('违法', '不当表述', NOW()),
+  ('违规', '不当表述', NOW()),
+  ('腐败', '不当表述', NOW()),
+  ('上访', '不当表述', NOW()),
+  ('群体事件', '不当表述', NOW()),
+  ('谣言', '不当表述', NOW()),
+  ('泄露', '不当表述', NOW()),
+  ('绝对', '绝对化用语', NOW()),
+  ('第一', '绝对化用语', NOW()),
+  ('最佳', '绝对化用语', NOW()),
+  ('唯一', '绝对化用语', NOW()),
+  ('100%', '绝对化用语', NOW());

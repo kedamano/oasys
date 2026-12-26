@@ -289,6 +289,14 @@ src/main/resources/static/css/ai-assistant.css                        # 增强
 - **AI 写作助手**：新增 `AiWritingService` 与 `POST /api/workspace/ai/write`，支持审批意见、邮件、通知公告、工作总结、会议纪要、发言稿 6 类场景，LLM 生成 + 规则模板降级；审批意见弹窗与邮件撰写弹窗新增「AI 起草」按钮。
 - **验证**：后端 36 个单元测试全部通过；真实环境验证转办（李明收到待办、原审批记录标记已转办）、加签（小红进入待办）、催办（通知送达 + 1 小时限流）、撤回（状态 30、待办关闭）、委托（李明待办出现「代 小罗 审批」并成功代批，意见带前缀、协办待办自动关闭）、效率分析接口与页面、AI 写作（审批意见与邮件均 `generatedBy: ai`）；浏览器验证审批页新按钮、效率分析、审批委托弹窗、AI 起草交互并截图。
 
+### 4.15 路线图第二批：会议管理、知识库文档管理与公文/合同助手（本次追加）
+
+- **会议管理**：新增 `ai_meeting_room`、`ai_meeting` 表与 `MeetingController`（`/api/workspace/meetings`、`/meetings/rooms`、`/meetings/{id}/cancel`、`/meetings/{id}/minutes`）；预定会议自动检测会议室时间冲突并给出冲突会议信息；参会人解析后发送站内会议邀请/取消通知；会议纪要由 `AiWritingService` 生成（主题/时间/地点/组织者/参会人/讨论要点/决议/待办），支持一键调用 `create_task` 生成待办任务；新增「会议」页面（即将开始/我的会议/全部会议/会议室）。
+- **知识库文档管理**：新增 `KnowledgeController`（`/knowledge/docs`、`/knowledge/{id}`、`/knowledge/search`、`/knowledge/roles`）；支持文档增删改查、分类/来源管理、按角色设置可见范围（`ai_knowledge_doc.role_id`，`SchemaMigration` 自动加列）；`KnowledgeService.search` 按用户角色过滤检索结果；新增「知识库」页面（文档列表、编辑弹窗、AI 检索测试）。
+- **公文与合同助手**：`AiWritingService` 新增 `official` 公文场景（15 种国标文种、公文格式提示词与模板降级）、`sensitiveCheck`（内置 19 个 + 自定义敏感词库，返回分类、次数与上下文）、`reviewContract`（LLM 抽取合同要素与风险点，规则降级覆盖违约金/单方解除/免责/自动续约/最终解释权/争议解决/保密）；新增 `DocAssistantController`（`/ai/sensitive-check`、`/ai/sensitive-words`、`/ai/contract-review`）与「公文与合同」页面（公文拟稿、合同审查、敏感词库）。
+- **修复**：`spring.sql.init.encoding=UTF-8`，修复 Windows 下 SQL 初始化脚本按平台默认编码读取导致种子数据乱码的问题（知识库种子、会议室、敏感词库均已重新正确写入）。
+- **验证**：后端 36 个单元测试全部通过；真实环境验证会议预定与冲突检测（同会议室同时间段被拦截并返回占用会议）、参会人解析与通知、AI 纪要生成与待办创建（任务 #49）、会议取消通知；知识库文档增删改查、角色可见范围（部门经理可见文档对职员角色不可见）、AI 检索命中种子制度；敏感词检测命中 5 个词、合同审查抽取 6 项要素并识别 2 项风险、公文拟稿 `generatedBy: ai`；浏览器验证会议/知识库/公文与合同页面与合同审查交互并截图。
+
 ---
 
 ## 5. 后续路线图

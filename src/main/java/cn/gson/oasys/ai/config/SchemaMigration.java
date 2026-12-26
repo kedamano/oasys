@@ -24,6 +24,7 @@ public class SchemaMigration {
     public void migrate() {
         addColumnIfMissing("ai_llm_usage", "provider", "VARCHAR(60) DEFAULT NULL");
         addColumnIfMissing("ai_llm_usage", "cost", "DECIMAL(12,6) DEFAULT 0");
+        addColumnIfMissing("ai_knowledge_doc", "role_id", "BIGINT DEFAULT NULL");
     }
 
     private void addColumnIfMissing(String table, String column, String definition) {

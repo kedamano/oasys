@@ -25,6 +25,9 @@ const Plans = lazy(() => import('./pages/Plans').then((m) => ({ default: m.Plans
 const Flows = lazy(() => import('./pages/Flows').then((m) => ({ default: m.Flows })));
 const Profile = lazy(() => import('./pages/Profile').then((m) => ({ default: m.Profile })));
 const Admin = lazy(() => import('./pages/Admin').then((m) => ({ default: m.Admin })));
+const Meetings = lazy(() => import('./pages/Meetings').then((m) => ({ default: m.Meetings })));
+const Knowledge = lazy(() => import('./pages/Knowledge').then((m) => ({ default: m.Knowledge })));
+const DocAssistant = lazy(() => import('./pages/DocAssistant').then((m) => ({ default: m.DocAssistant })));
 
 function PageFallback() {
   return (
@@ -223,6 +226,30 @@ export default function App() {
                 element={
                   <Suspense fallback={<PageFallback />}>
                     <Audit />
+                  </Suspense>
+                }
+              />
+              <Route
+                path="meetings"
+                element={
+                  <Suspense fallback={<PageFallback />}>
+                    <Meetings />
+                  </Suspense>
+                }
+              />
+              <Route
+                path="knowledge"
+                element={
+                  <Suspense fallback={<PageFallback />}>
+                    <Knowledge />
+                  </Suspense>
+                }
+              />
+              <Route
+                path="doc-assistant"
+                element={
+                  <Suspense fallback={<PageFallback />}>
+                    <DocAssistant />
                   </Suspense>
                 }
               />

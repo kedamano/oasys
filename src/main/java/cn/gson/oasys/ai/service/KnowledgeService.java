@@ -29,8 +29,13 @@ public class KnowledgeService {
             return Collections.emptyList();
         }
         List<Map<String, Object>> docs = new ArrayList<>();
+        Long userRoleId = userRoleId(userId);
         for (Map<String, Object> row : jdbcTemplate.queryForList(
-                "SELECT id, title, category, content, source FROM ai_knowledge_doc")) {
+                "SELECT id, title, category, content, source, role_id FROM ai_knowledge_doc")) {
+            Object docRole = row.get("role_id");
+            if (docRole != null && userRoleId != null && !userRoleId.equals(toLong(docRole))) {
+                continue;
+            }
             docs.add(OaToolSupport.map(
                     "id", "doc-" + row.get("id"),
                     "title", String.valueOf(row.getOrDefault("title", "")),
@@ -87,6 +92,31 @@ public class KnowledgeService {
             return new ArrayList<>(matches.subList(0, limit));
         }
         return matches;
+    }
+
+    private Long userRoleId(Long userId) {
+        if (userId == null) {
+            return null;
+        }
+        try {
+            return jdbcTemplate.queryForObject("SELECT role_id FROM aoa_user WHERE user_id = ?", Long.class, userId);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private Long toLong(Object value) {
+        if (value == null) {
+            return null;
+        }
+        if (value instanceof Number) {
+            return ((Number) value).longValue();
+        }
+        try {
+            return Long.parseLong(String.valueOf(value).trim());
+        } catch (NumberFormatException e) {
+            return null;
+        }
     }
 
     private List<String> tokenize(String query) {

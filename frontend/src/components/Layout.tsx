@@ -3,6 +3,8 @@ import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
   BarChart3,
   Bell,
+  BookOpen,
+  CalendarClock,
   CalendarDays,
   CheckSquare,
   ChevronRight,
@@ -18,6 +20,7 @@ import {
   Mail,
   MessagesSquare,
   Moon,
+  Scale,
   Search,
   Settings,
   ShieldCheck,
@@ -38,6 +41,9 @@ const PAGE_META: Record<string, { title: string; subtitle: string }> = {
   '/tasks': { title: '任务', subtitle: '我的待办与已发布任务' },
   '/approvals': { title: '审批', subtitle: '待我审批与我发起的申请' },
   '/schedule': { title: '日程', subtitle: '近期日程安排' },
+  '/meetings': { title: '会议', subtitle: '会议室预定、冲突检测与 AI 纪要' },
+  '/knowledge': { title: '知识库', subtitle: '制度文档管理与 AI 检索测试' },
+  '/doc-assistant': { title: '公文与合同助手', subtitle: '公文拟稿、敏感词检测与合同审查' },
   '/attendance': { title: '考勤', subtitle: '考勤记录与统计' },
   '/notices': { title: '通知', subtitle: '通知公告与未读消息' },
   '/contacts': { title: '通讯录', subtitle: '同事通讯录与地址簿' },
@@ -140,6 +146,10 @@ export function Layout() {
             <CalendarDays size={17} />
             <span className="label">日程</span>
           </NavLink>
+          <NavLink to="/meetings" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}>
+            <CalendarClock size={17} />
+            <span className="label">会议</span>
+          </NavLink>
           <NavLink to="/attendance" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}>
             <Clock size={17} />
             <span className="label">考勤</span>
@@ -178,6 +188,14 @@ export function Layout() {
           <NavLink to="/flows" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}>
             <GitBranch size={17} />
             <span className="label">流程管理</span>
+          </NavLink>
+          <NavLink to="/knowledge" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}>
+            <BookOpen size={17} />
+            <span className="label">知识库</span>
+          </NavLink>
+          <NavLink to="/doc-assistant" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}>
+            <Scale size={17} />
+            <span className="label">公文与合同</span>
           </NavLink>
 
           <div className="nav-section-label">更多</div>
