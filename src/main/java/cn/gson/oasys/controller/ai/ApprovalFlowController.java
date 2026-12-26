@@ -21,6 +21,7 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.bind.annotation.SessionAttribute;
 
 import cn.gson.oasys.ai.service.EvidenceService;
+import cn.gson.oasys.ai.service.WorkflowService;
 import cn.gson.oasys.model.dao.user.UserDao;
 import cn.gson.oasys.model.entity.user.User;
 
@@ -39,6 +40,9 @@ public class ApprovalFlowController {
     @Autowired
     private EvidenceService evidenceService;
 
+    @Autowired
+    private WorkflowService workflowService;
+
     @PostMapping("/approvals/{processId}/withdraw")
     public Map<String, Object> withdraw(@SessionAttribute("userId") Long userId, @PathVariable("processId") Long processId) {
         Map<String, Object> result = new LinkedHashMap<>();
@@ -51,10 +55,16 @@ public class ApprovalFlowController {
             return fail(result, "只能撤回自己发起的申请");
         }
         Long statusId = toLong(process.get("status_id"));
-        if (statusId == null || statusId != 23L) {
+        Integer runningWorkflow = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM ai_workflow_instance WHERE process_id = ? AND status = 'running'", Integer.class, processId);
+        boolean workflowRunning = runningWorkflow != null && runningWorkflow > 0;
+        if (statusId == null || (statusId != 23L && !(statusId == 24L && workflowRunning))) {
             return fail(result, "当前状态不可撤回，仅未处理的申请可撤回");
         }
         jdbc.update("UPDATE aoa_process_list SET status_id = 30 WHERE process_id = ?", processId);
+        if (workflowRunning) {
+            workflowService.cancel(processId, userId);
+        }
         jdbc.update("UPDATE aoa_reviewed SET status_id = 32, advice = '申请人已撤回申请', reviewed_time = NOW() "
                 + "WHERE pro_id = ? AND status_id = 23", processId);
         jdbc.update("INSERT INTO aoa_reviewed (pro_id, user_id, status_id, advice, reviewed_time, del) "
@@ -108,6 +118,8 @@ public class ApprovalFlowController {
                 note, toLong(review.get("reviewed_id")));
         jdbc.update("INSERT INTO aoa_reviewed (pro_id, user_id, status_id, del) VALUES (?, ?, 23, 0)",
                 processId, target.getUserId());
+        jdbc.update("UPDATE ai_workflow_task SET assignee_id = ? WHERE process_id = ? AND assignee_id = ? AND status = 'pending'",
+                target.getUserId(), processId, userId);
         replaceShenuser(processId, me == null ? null : me.getRealName(), me == null ? null : me.getUserName(), target.getRealName());
         result.put("success", true);
         result.put("processId", processId);
@@ -145,6 +157,20 @@ public class ApprovalFlowController {
         }
         jdbc.update("INSERT INTO aoa_reviewed (pro_id, user_id, status_id, del) VALUES (?, ?, 23, 0)",
                 processId, target.getUserId());
+        List<Map<String, Object>> running = jdbc.queryForList(
+                "SELECT id, current_node_ids FROM ai_workflow_instance WHERE process_id = ? AND status = 'running' ORDER BY id DESC LIMIT 1", processId);
+        if (!running.isEmpty() && running.get(0).get("current_node_ids") != null) {
+            Long instanceId = toLong(running.get(0).get("id"));
+            String nodeId = String.valueOf(running.get(0).get("current_node_ids"));
+            List<Map<String, Object>> nodeTask = jdbc.queryForList(
+                    "SELECT node_name, node_type FROM ai_workflow_task WHERE instance_id = ? AND node_id = ? ORDER BY id LIMIT 1",
+                    instanceId, nodeId);
+            if (!nodeTask.isEmpty()) {
+                jdbc.update("INSERT INTO ai_workflow_task (instance_id, process_id, node_id, node_name, node_type, assignee_id, status, created_at) "
+                        + "VALUES (?, ?, ?, ?, ?, ?, 'pending', NOW())",
+                        instanceId, processId, nodeId, nodeTask.get(0).get("node_name"), nodeTask.get(0).get("node_type"), target.getUserId());
+            }
+        }
         appendShenuser(processId, target.getRealName());
         result.put("success", true);
         result.put("processId", processId);

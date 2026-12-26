@@ -436,3 +436,47 @@ CREATE TABLE IF NOT EXISTS ai_prompt_usage (
   PRIMARY KEY (id),
   KEY idx_ai_prompt_usage_key (prompt_key, version)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS ai_workflow_instance (
+  id BIGINT NOT NULL AUTO_INCREMENT,
+  process_id BIGINT NOT NULL,
+  template_id BIGINT NOT NULL,
+  workflow_json MEDIUMTEXT NOT NULL,
+  status VARCHAR(20) NOT NULL DEFAULT 'running',
+  current_node_ids VARCHAR(255) DEFAULT NULL,
+  created_at DATETIME NOT NULL,
+  finished_at DATETIME DEFAULT NULL,
+  PRIMARY KEY (id),
+  KEY idx_ai_wf_instance_process (process_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS ai_workflow_task (
+  id BIGINT NOT NULL AUTO_INCREMENT,
+  instance_id BIGINT NOT NULL,
+  process_id BIGINT NOT NULL,
+  node_id VARCHAR(60) NOT NULL,
+  node_name VARCHAR(120) NOT NULL,
+  node_type VARCHAR(20) NOT NULL,
+  assignee_id BIGINT NOT NULL,
+  status VARCHAR(20) NOT NULL DEFAULT 'pending',
+  advice VARCHAR(500) DEFAULT NULL,
+  created_at DATETIME NOT NULL,
+  acted_at DATETIME DEFAULT NULL,
+  PRIMARY KEY (id),
+  KEY idx_ai_wf_task_instance (instance_id),
+  KEY idx_ai_wf_task_assignee (assignee_id, status)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS ai_workflow_log (
+  id BIGINT NOT NULL AUTO_INCREMENT,
+  instance_id BIGINT NOT NULL,
+  process_id BIGINT NOT NULL,
+  node_id VARCHAR(60) DEFAULT NULL,
+  node_name VARCHAR(120) DEFAULT NULL,
+  action VARCHAR(40) NOT NULL,
+  detail VARCHAR(500) DEFAULT NULL,
+  operator_id BIGINT DEFAULT NULL,
+  created_at DATETIME NOT NULL,
+  PRIMARY KEY (id),
+  KEY idx_ai_wf_log_instance (instance_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

@@ -18,7 +18,8 @@ import {
 import { api } from '../api';
 import { useToast } from '../components/Toast';
 import { Modal } from '../components/Modal';
-import type { ApprovalRule, EvidenceChainStatus, EvidenceRecord, ProcessTemplate } from '../types';
+import { WorkflowDesigner } from '../components/WorkflowDesigner';
+import type { ApprovalRule, EvidenceChainStatus, EvidenceRecord, ProcessTemplate, WorkflowDef } from '../types';
 
 const FIELD_TYPES = [
   { value: 'text', label: '单行文本' },
@@ -67,7 +68,9 @@ export function ProcessDesigner() {
   const [tplDescription, setTplDescription] = useState('');
   const [tplFields, setTplFields] = useState<FieldDraft[]>([{ label: '', type: 'text', required: true, options: '' }]);
   const [tplApprovers, setTplApprovers] = useState('');
+  const [draftWorkflow, setDraftWorkflow] = useState<WorkflowDef | null>(null);
   const [saving, setSaving] = useState(false);
+  const [designerFor, setDesignerFor] = useState<{ mode: 'template'; template: ProcessTemplate } | { mode: 'draft' } | null>(null);
 
   const [submitTarget, setSubmitTarget] = useState<ProcessTemplate | null>(null);
   const [submitTitle, setSubmitTitle] = useState('');
@@ -112,6 +115,7 @@ export function ProcessDesigner() {
     setTplDescription('');
     setTplFields([{ label: '', type: 'text', required: true, options: '' }]);
     setTplApprovers('');
+    setDraftWorkflow(null);
     setEditorOpen(true);
   };
 
@@ -129,6 +133,7 @@ export function ProcessDesigner() {
       })),
     );
     setTplApprovers((tpl.approvers || []).join(';'));
+    setDraftWorkflow(tpl.workflow || null);
     setEditorOpen(true);
   };
 
@@ -159,8 +164,12 @@ export function ProcessDesigner() {
       .split(/[,;，；、\s]+/)
       .map((item) => item.trim())
       .filter(Boolean);
-    if (approvers.length === 0) {
-      toast('请填写至少一位审批人（账号或姓名）', 'error');
+    const wfApprovers = (draftWorkflow?.nodes || []).flatMap((node) =>
+      node.type === 'approve' || node.type === 'joint' ? node.approvers || [] : [],
+    );
+    const finalApprovers = approvers.length > 0 ? approvers : Array.from(new Set(wfApprovers));
+    if (finalApprovers.length === 0) {
+      toast('请填写至少一位审批人（账号或姓名），或在流程设计中配置审批人', 'error');
       return;
     }
     setSaving(true);
@@ -170,7 +179,8 @@ export function ProcessDesigner() {
         category: tplCategory.trim(),
         description: tplDescription.trim(),
         formFields: fields,
-        approvers,
+        approvers: finalApprovers,
+        workflow: draftWorkflow || undefined,
       };
       const response = editingId ? await api.updateProcessTemplate(editingId, payload) : await api.createProcessTemplate(payload);
       if (!response.success) {
@@ -344,6 +354,7 @@ export function ProcessDesigner() {
                 {tpl.category && <span className="badge badge-blue">{tpl.category}</span>}
                 <span className="badge badge-gray">{(tpl.formFields || []).length} 个字段</span>
                 <span className="badge badge-purple">{(tpl.approvers || []).length} 位审批人</span>
+                {tpl.workflow && <span className="badge badge-green">可视化流程 {tpl.workflow.nodes?.length || 0} 节点</span>}
               </div>
               <div className="list-meta">
                 <span className="row">
@@ -360,6 +371,9 @@ export function ProcessDesigner() {
             <div className="list-actions">
               <button className="btn btn-sm btn-primary" onClick={() => openSubmit(tpl)}>
                 <Send size={13} /> 发起
+              </button>
+              <button className="btn btn-sm" onClick={() => setDesignerFor({ mode: 'template', template: tpl })}>
+                <GitBranch size={13} /> 流程设计
               </button>
               <button className="btn btn-sm" onClick={() => openEdit(tpl)}>
                 <Pencil size={13} /> 编辑
@@ -726,8 +740,69 @@ export function ProcessDesigner() {
                 onChange={(event) => setTplApprovers(event.target.value)}
               />
             </div>
+            <div className="field">
+              <label className="field-label">可视化流程设计</label>
+              <div
+                className="row"
+                style={{
+                  gap: 10,
+                  padding: 10,
+                  border: '1px solid var(--border-muted)',
+                  borderRadius: 8,
+                  background: 'var(--bg-inset)',
+                }}
+              >
+                <div style={{ flex: 1, fontSize: 12, color: 'var(--text-secondary)' }}>
+                  {draftWorkflow
+                    ? `已配置流程图：${draftWorkflow.nodes?.length || 0} 个节点、${draftWorkflow.edges?.length || 0} 条连线（支持审批、会审、条件分支、消息、抄送等节点）`
+                    : '未配置流程图时，将按上方审批人顺序依次审批；打开设计器可拖拽配置审批、会审、条件分支、消息、抄送等节点。'}
+                </div>
+                <button className="btn btn-sm btn-primary" onClick={() => setDesignerFor({ mode: 'draft' })}>
+                  <GitBranch size={13} /> 打开流程设计器
+                </button>
+              </div>
+            </div>
           </div>
         </Modal>
+      )}
+
+      {designerFor && (
+        <WorkflowDesigner
+          title={designerFor.mode === 'template' ? designerFor.template.name : tplName.trim() || '新流程模板'}
+          workflow={designerFor.mode === 'template' ? designerFor.template.workflow || null : draftWorkflow}
+          approversHint={
+            designerFor.mode === 'template'
+              ? designerFor.template.approvers || []
+              : tplApprovers
+                  .split(/[,;，；、\s]+/)
+                  .map((item) => item.trim())
+                  .filter(Boolean)
+          }
+          onSave={async (workflow) => {
+            if (designerFor.mode === 'draft') {
+              setDraftWorkflow(workflow);
+              setDesignerFor(null);
+              return true;
+            }
+            const tpl = designerFor.template;
+            const response = await api.updateProcessTemplate(tpl.id, {
+              name: tpl.name,
+              category: tpl.category,
+              description: tpl.description,
+              formFields: tpl.formFields,
+              approvers: tpl.approvers,
+              workflow,
+            });
+            if (!response.success) {
+              toast(response.message || '保存流程失败', 'error');
+              return false;
+            }
+            setDesignerFor(null);
+            await load();
+            return true;
+          }}
+          onClose={() => setDesignerFor(null)}
+        />
       )}
 
       {submitTarget && (

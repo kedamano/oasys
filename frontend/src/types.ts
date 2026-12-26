@@ -788,6 +788,87 @@ export interface ProcessTemplateField {
   options?: string;
 }
 
+export interface WorkflowCondition {
+  field: string;
+  operator: string;
+  value: string;
+  target: string;
+}
+
+export interface WorkflowNode {
+  id: string;
+  type: 'start' | 'approve' | 'joint' | 'condition' | 'message' | 'cc' | 'end';
+  name: string;
+  x: number;
+  y: number;
+  approvers?: string[];
+  mode?: string;
+  conditions?: WorkflowCondition[];
+  defaultTarget?: string;
+  recipients?: string[];
+  content?: string;
+}
+
+export interface WorkflowEdge {
+  id: string;
+  source: string;
+  target: string;
+}
+
+export interface WorkflowDef {
+  nodes: WorkflowNode[];
+  edges: WorkflowEdge[];
+}
+
+export interface WorkflowTaskInfo {
+  id: number;
+  nodeId: string;
+  nodeName: string;
+  nodeType: string;
+  assigneeId: number;
+  assignee: string;
+  status: string;
+  advice: string;
+  createdAt: string;
+  actedAt: string;
+}
+
+export interface WorkflowNodeState {
+  id: string;
+  type: string;
+  name: string;
+  x: number;
+  y: number;
+  status: string;
+  tasks: WorkflowTaskInfo[];
+}
+
+export interface WorkflowLogItem {
+  id: number;
+  nodeId: string | null;
+  nodeName: string | null;
+  action: string;
+  detail: string;
+  operator: string;
+  createdAt: string;
+}
+
+export interface WorkflowInstanceDetail {
+  success: boolean;
+  message?: string;
+  instance?: {
+    id: number;
+    templateId: number;
+    status: string;
+    currentNodeIds: string;
+    createdAt: string;
+    finishedAt: string;
+  };
+  nodes?: WorkflowNodeState[];
+  edges?: WorkflowEdge[];
+  logs?: WorkflowLogItem[];
+}
+
 export interface ProcessTemplate {
   id: number;
   name: string;
@@ -795,6 +876,7 @@ export interface ProcessTemplate {
   description: string;
   formFields: ProcessTemplateField[];
   approvers: string[];
+  workflow?: WorkflowDef | null;
   enabled: boolean;
   creator: string;
   updatedAt: string;

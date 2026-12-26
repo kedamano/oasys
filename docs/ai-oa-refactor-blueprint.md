@@ -320,6 +320,15 @@ src/main/resources/static/css/ai-assistant.css                        # 增强
 - **自然语言生成审批规则**：`ApprovalRuleService.suggestRule` 使用 LLM 将一句话需求解析为规则 JSON（名称、流程类型、条件字段、运算符、条件值、审批意见），模型不可用时按关键词 + 数字/单位规则降级解析；`POST /api/workspace/approval-rules/ai-generate` 返回规则草稿；新增写工具 `create_approval_rule`（需确认）可直接创建规则；「流程设计 → 自动审批规则」新增「用一句话生成规则」输入框，生成结果自动填入规则表单。
 - **验证**：后端 52 个单元测试全部通过（新增 `SensitiveMaskerTest` 5 个、`ApprovalRuleServiceTest` 5 个）；真实环境验证提示词版本创建与 A/B 调用统计（writing v1 调用 2 次、成功率 100%）、AI 写作使用自定义提示词、规则生成接口（LLM 返回「费用报销 金额 <= 500」）、AI 助理工具调用创建规则（`create_approval_rule` 确认后写入规则表）、会话导出 Markdown（含标题、导出时间、对话内容）、敏感字段脱敏（AI 助理回答手机号为 `181****8976`，未出现完整号码）；浏览器验证 AI 审计提示词卡片、AI 助理导出按钮、流程设计 AI 生成规则并截图；测试数据已清理并恢复演示数据。
 
+### 4.19 可视化工作流引擎：拖拽式流程设计器与多节点流转执行（本次追加）
+
+- **数据模型**：新增 `ai_workflow_instance`（流程实例：流程 ID、模板 ID、流程图快照、状态 running/approved/rejected/cancelled、当前节点、开始/结束时间）、`ai_workflow_task`（节点任务：实例、节点、节点类型、审批人、状态 pending/approved/rejected/skipped、意见、处理时间）、`ai_workflow_log`（流转日志：节点、动作 start/enter/approve/reject/condition/message/cc/cancel/end、详情、操作人）三张表；`ai_process_template` 新增 `workflow_json` 字段保存流程图定义（`SchemaMigration` 自动补列）。
+- **流程图定义与校验**：`WorkflowService.normalize` 支持 7 类节点——开始（唯一）、审批（单人/或签）、会审（会签 all / 或签 any）、条件分支（字段 + 运算符 + 比较值 → 目标节点 + 默认分支）、消息、抄送、结束（至少一个）；校验节点类型、ID 唯一、开始节点唯一、结束节点存在、审批人非空、条件目标存在、非结束节点必须有出线、所有节点从开始可达、无循环连线；规范化后输出 `workflowJson` 与派生审批人列表。
+- **运行时执行**：`WorkflowService.start` 创建实例并从开始节点推进；`advance` 按节点类型执行——审批/会审节点按审批人创建 `ai_workflow_task` 与 `aoa_reviewed` 待办并发送站内待办通知；会签（all）等待全部审批人通过，或签/单人任一通过后跳过其余待办并关闭对应 `aoa_reviewed`；条件分支按表单值 + 内置字段（amount/days/title/type/applicant）求值（`<=`、`<`、`>=`、`>`、`=`、`!=`、`contains`），未命中走默认分支；消息/抄送节点按 `applicant`/`leader`/账号解析收件人并渲染 `{applicant}`、`{title}`、`{type}`、`{amount}` 等占位符后发送站内通知；结束节点将流程置为已批准并通知申请人；驳回立即终止流程、跳过其余待办、关闭待办并通知申请人；撤回将实例置为 cancelled 并跳过待办；每个动作写入流转日志与数据存证链。
+- **审批集成**：`ProcessDesignerController` 的模板创建/更新接受 `workflow`（或 `workflowJson`）并校验保存，模板详情返回解析后的 `workflow`；按模板提交时若存在流程图则走 `WorkflowService.start`（跳过旧的顺序待办创建），仍保留自动审批规则评估；新增 `GET /api/workspace/processes/{processId}/workflow` 返回实例状态、节点状态（done/active/rejected/pending）、节点任务与流转日志；`ApproveProcessTool` 在解析待办后优先调用 `WorkflowService.handleDecision`，工作流流程跳过旧的单步终结逻辑；`ApprovalFlowController` 的撤回支持处理中的工作流实例并调用 `cancel`，转办同步更新待办任务的审批人，加签为当前节点追加任务。
+- **前端设计器**：新增 `WorkflowDesigner` 全屏画布组件——左侧组件库（开始/审批/会审/条件分支/消息/抄送/结束）支持 HTML5 拖拽到画布；画布为网格背景 + SVG 贝塞尔连线与箭头，节点可拖动定位、从右侧圆点拖到目标节点连线、点击节点/连线选中、Delete 删除；右侧属性面板按节点类型展示名称、审批人与审批模式、条件分支列表（字段/运算符/比较值/目标节点）与默认分支、收件人与消息模板；支持自动布局、客户端校验、服务端校验保存；条件分支以橙色虚线标注分支条件与默认分支。流程设计页模板列表新增「流程设计」入口与「可视化流程 N 节点」标记，模板编辑弹窗新增「可视化流程设计」区块；审批页流程进度抽屉新增「工作流节点」（节点状态与审批人意见）与「流转日志」卡片。
+- **验证**：后端 63 个单元测试全部通过（新增 `WorkflowServiceTest` 11 个用例：合法流程规范化与审批人派生、缺开始/多开始/缺结束/未连通/循环/缺审批人/条件目标不存在/条件无分支/节点无出线、条件求值）；真实环境端到端验证：创建含开始→审批→会审(all)→条件分支(amount>5000)→总经理审批→抄送→结束 / 默认→消息→结束 的模板；大额（8000）路径依次经部门审批、两人会审（第一人通过后等待其余 1 人）、条件命中总经理审批、抄送与审批通过通知，流程状态 25；小额（300）路径走默认分支发送消息通知；会审驳回路径流程状态 26、其余待办跳过并通知申请人；处理中撤回路径实例 cancelled、流程状态 30；`/processes/{id}/workflow` 返回节点状态与 11 条流转日志；浏览器验证拖拽新增节点、节点拖动、端口连线、属性面板编辑、服务端校验拦截（未连通节点提示）与保存持久化（9 节点 8 连线）并截图；测试数据已清理并恢复演示数据。
+
 ---
 
 ## 5. 后续路线图

@@ -28,6 +28,8 @@ import type {
   ExpenseStats,
   InvoiceRecord,
   ProcessTemplate,
+  WorkflowDef,
+  WorkflowInstanceDetail,
   KnowledgeDoc,
   KnowledgeHit,
   Meeting,
@@ -204,20 +206,41 @@ export const api = {
   contractReview: (text: string) =>
     request<ContractReviewResult>('/api/workspace/ai/contract-review', { method: 'POST', body: JSON.stringify({ text }) }),
   processTemplates: () => request<{ success: boolean; templates: ProcessTemplate[] }>('/api/workspace/process-templates'),
-  createProcessTemplate: (body: { name: string; category?: string; description?: string; formFields: any[]; approvers: string[] }) =>
+  createProcessTemplate: (body: {
+    name: string;
+    category?: string;
+    description?: string;
+    formFields: any[];
+    approvers: string[];
+    workflow?: WorkflowDef | null;
+  }) =>
     request<{ success: boolean; id?: number; message?: string }>('/api/workspace/process-templates', {
       method: 'POST',
       body: JSON.stringify(body),
     }),
-  updateProcessTemplate: (id: number, body: { name: string; category?: string; description?: string; formFields: any[]; approvers: string[] }) =>
+  updateProcessTemplate: (
+    id: number,
+    body: { name: string; category?: string; description?: string; formFields: any[]; approvers: string[]; workflow?: WorkflowDef | null },
+  ) =>
     request<{ success: boolean; message?: string }>(`/api/workspace/process-templates/${id}`, {
       method: 'PUT',
       body: JSON.stringify(body),
     }),
+  processWorkflow: (processId: number) => request<WorkflowInstanceDetail>(`/api/workspace/processes/${processId}/workflow`),
   deleteProcessTemplate: (id: number) =>
     request<{ success: boolean; message?: string }>(`/api/workspace/process-templates/${id}`, { method: 'DELETE' }),
   submitProcessTemplate: (id: number, body: { title?: string; values: Record<string, any> }) =>
-    request<{ success: boolean; processId?: number; autoApproved?: boolean; autoRule?: string; message?: string }>(
+    request<{
+      success: boolean;
+      processId?: number;
+      autoApproved?: boolean;
+      autoRule?: string;
+      workflow?: boolean;
+      workflowFinished?: boolean;
+      workflowApproved?: boolean;
+      nextNode?: string;
+      message?: string;
+    }>(
       `/api/workspace/process-templates/${id}/submit`,
       { method: 'POST', body: JSON.stringify(body) },
     ),

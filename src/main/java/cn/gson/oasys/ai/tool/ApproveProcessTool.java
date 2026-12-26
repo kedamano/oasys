@@ -11,6 +11,7 @@ import org.springframework.stereotype.Component;
 import com.alibaba.fastjson.JSONObject;
 
 import cn.gson.oasys.ai.service.EvidenceService;
+import cn.gson.oasys.ai.service.WorkflowService;
 import cn.gson.oasys.model.dao.attendcedao.AttendceDao;
 import cn.gson.oasys.model.dao.processdao.BursementDao;
 import cn.gson.oasys.model.dao.processdao.EvectionDao;
@@ -54,6 +55,9 @@ public class ApproveProcessTool implements AiTool {
 
     @Autowired
     private EvidenceService evidenceService;
+
+    @Autowired
+    private WorkflowService workflowService;
 
     @Override
     public String name() {
@@ -125,6 +129,25 @@ public class ApproveProcessTool implements AiTool {
         }
         if (delegatedFrom != null) {
             advice = "代 " + delegatedFrom + " 审批：" + advice;
+        }
+
+        Map<String, Object> wfResult = workflowService.handleDecision(process, me, reviewed, decision, advice, context.getUserId());
+        if (wfResult != null) {
+            Map<String, Object> data = OaToolSupport.map(
+                    "processId", processId,
+                    "type", process.getTypeNmae() == null ? "" : process.getTypeNmae().trim(),
+                    "title", process.getProcessName(),
+                    "applicant", process.getUserId() == null ? "" : process.getUserId().getRealName(),
+                    "decision", decision,
+                    "advice", advice,
+                    "status", decision,
+                    "workflow", true,
+                    "finished", Boolean.TRUE.equals(wfResult.get("finished")),
+                    "nextNode", wfResult.get("nextNode") == null ? "" : wfResult.get("nextNode"));
+            if (delegatedFrom != null) {
+                data.put("delegatedFrom", delegatedFrom);
+            }
+            return ToolResult.success(String.valueOf(wfResult.get("summary")), data);
         }
 
         long statusId = "批准".equals(decision) ? 25L : 26L;

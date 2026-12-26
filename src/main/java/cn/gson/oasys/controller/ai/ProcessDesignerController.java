@@ -28,6 +28,7 @@ import com.alibaba.fastjson.JSONObject;
 
 import cn.gson.oasys.ai.service.ApprovalRuleService;
 import cn.gson.oasys.ai.service.EvidenceService;
+import cn.gson.oasys.ai.service.WorkflowService;
 import cn.gson.oasys.model.dao.processdao.ProcessListDao;
 import cn.gson.oasys.model.dao.processdao.ReviewedDao;
 import cn.gson.oasys.model.dao.user.UserDao;
@@ -59,6 +60,9 @@ public class ProcessDesignerController {
     @Autowired
     private EvidenceService evidenceService;
 
+    @Autowired
+    private WorkflowService workflowService;
+
     // ------------------------------------------------------------------
     // Process templates (low-code designer)
     // ------------------------------------------------------------------
@@ -68,7 +72,7 @@ public class ProcessDesignerController {
         Map<String, Object> result = new LinkedHashMap<>();
         List<Map<String, Object>> items = new ArrayList<>();
         for (Map<String, Object> row : jdbc.queryForList(
-                "SELECT t.id, t.name, t.category, t.description, t.form_fields, t.approvers, t.enabled, t.updated_at, "
+                "SELECT t.id, t.name, t.category, t.description, t.form_fields, t.approvers, t.workflow_json, t.enabled, t.updated_at, "
                         + "u.real_name AS creator_name FROM ai_process_template t LEFT JOIN aoa_user u ON u.user_id = t.created_by "
                         + "ORDER BY t.id DESC")) {
             items.add(templateItem(row));
@@ -82,7 +86,7 @@ public class ProcessDesignerController {
     public Map<String, Object> templateDetail(@PathVariable("id") Long id) {
         Map<String, Object> result = new LinkedHashMap<>();
         List<Map<String, Object>> rows = jdbc.queryForList(
-                "SELECT t.id, t.name, t.category, t.description, t.form_fields, t.approvers, t.enabled, t.updated_at, "
+                "SELECT t.id, t.name, t.category, t.description, t.form_fields, t.approvers, t.workflow_json, t.enabled, t.updated_at, "
                         + "u.real_name AS creator_name FROM ai_process_template t LEFT JOIN aoa_user u ON u.user_id = t.created_by "
                         + "WHERE t.id = ?", id);
         if (rows.isEmpty()) {
@@ -106,13 +110,21 @@ public class ProcessDesignerController {
         if (fieldsJson == null) {
             return fail(result, "请至少配置一个表单字段，并填写字段名称");
         }
+        Map<String, Object> workflow = normalizeWorkflow(body);
+        if (workflow.get("error") != null) {
+            return fail(result, String.valueOf(workflow.get("error")));
+        }
+        String workflowJson = (String) workflow.get("workflowJson");
         String approversJson = normalizeApprovers(body == null ? null : body.get("approvers"));
+        if (approversJson == null && workflow.get("approvers") != null) {
+            approversJson = ((JSONArray) workflow.get("approvers")).toJSONString();
+        }
         if (approversJson == null) {
             return fail(result, "请至少配置一位审批人");
         }
-        jdbc.update("INSERT INTO ai_process_template (name, category, description, form_fields, approvers, enabled, created_by, created_at, updated_at) "
-                + "VALUES (?, ?, ?, ?, ?, 1, ?, NOW(), NOW())",
-                name, optString(body, "category"), optString(body, "description"), fieldsJson, approversJson, userId);
+        jdbc.update("INSERT INTO ai_process_template (name, category, description, form_fields, approvers, workflow_json, enabled, created_by, created_at, updated_at) "
+                + "VALUES (?, ?, ?, ?, ?, ?, 1, ?, NOW(), NOW())",
+                name, optString(body, "category"), optString(body, "description"), fieldsJson, approversJson, workflowJson, userId);
         Long id = jdbc.queryForObject("SELECT LAST_INSERT_ID()", Long.class);
         result.put("success", true);
         result.put("id", id);
@@ -135,12 +147,28 @@ public class ProcessDesignerController {
         if (fieldsJson == null) {
             return fail(result, "请至少配置一个表单字段，并填写字段名称");
         }
+        Map<String, Object> workflow = normalizeWorkflow(body);
+        if (workflow.get("error") != null) {
+            return fail(result, String.valueOf(workflow.get("error")));
+        }
+        String workflowJson = (String) workflow.get("workflowJson");
         String approversJson = normalizeApprovers(body == null ? null : body.get("approvers"));
+        if (approversJson == null && workflow.get("approvers") != null) {
+            approversJson = ((JSONArray) workflow.get("approvers")).toJSONString();
+        }
         if (approversJson == null) {
+            approversJson = String.valueOf(jdbc.queryForObject("SELECT approvers FROM ai_process_template WHERE id = ?", String.class, id));
+        }
+        if (approversJson == null || "null".equals(approversJson)) {
             return fail(result, "请至少配置一位审批人");
         }
-        jdbc.update("UPDATE ai_process_template SET name = ?, category = ?, description = ?, form_fields = ?, approvers = ?, updated_at = NOW() WHERE id = ?",
-                name, optString(body, "category"), optString(body, "description"), fieldsJson, approversJson, id);
+        if (workflowJson == null) {
+            jdbc.update("UPDATE ai_process_template SET name = ?, category = ?, description = ?, form_fields = ?, approvers = ?, updated_at = NOW() WHERE id = ?",
+                    name, optString(body, "category"), optString(body, "description"), fieldsJson, approversJson, id);
+        } else {
+            jdbc.update("UPDATE ai_process_template SET name = ?, category = ?, description = ?, form_fields = ?, approvers = ?, workflow_json = ?, updated_at = NOW() WHERE id = ?",
+                    name, optString(body, "category"), optString(body, "description"), fieldsJson, approversJson, workflowJson, id);
+        }
         result.put("success", true);
         result.put("message", "已更新流程模板「" + name + "」");
         return result;
@@ -160,7 +188,7 @@ public class ProcessDesignerController {
             @RequestBody Map<String, Object> body) {
         Map<String, Object> result = new LinkedHashMap<>();
         List<Map<String, Object>> rows = jdbc.queryForList(
-                "SELECT id, name, form_fields, approvers FROM ai_process_template WHERE id = ? AND enabled = 1", id);
+                "SELECT id, name, form_fields, approvers, workflow_json FROM ai_process_template WHERE id = ? AND enabled = 1", id);
         if (rows.isEmpty()) {
             return fail(result, "流程模板不存在或已停用");
         }
@@ -221,22 +249,30 @@ public class ProcessDesignerController {
         process = processListDao.save(process);
         Long processId = process.getProcessId();
 
-        for (User approver : approvers) {
-            Reviewed reviewed = new Reviewed();
-            reviewed.setUserId(approver);
-            reviewed.setStatusId(23L);
-            reviewed.setProId(process);
-            reviewed.setDel(false);
-            reviewedDao.save(reviewed);
-        }
         jdbc.update("INSERT INTO ai_process_form_data (process_id, template_id, values_json, created_at) VALUES (?, ?, ?, NOW())",
                 processId, id, JSON.toJSONString(values));
 
-        String noticeTitle = "【待审批】" + applicant.getRealName() + " 提交了「" + template.get("name") + "」";
-        String noticeContent = description.length() > 200 ? description.substring(0, 200) + "…" : description.toString();
-        for (User approver : approvers) {
-            if (!approver.getUserId().equals(userId)) {
-                notify(userId, approver.getUserId(), noticeTitle, noticeContent);
+        String workflowJson = template.get("workflow_json") == null ? "" : String.valueOf(template.get("workflow_json")).trim();
+        Map<String, Object> wfStart = null;
+        if (!workflowJson.isEmpty() && !"null".equals(workflowJson)) {
+            wfStart = workflowService.start(process, id, workflowJson, values);
+        }
+        boolean workflowStarted = wfStart != null && Boolean.TRUE.equals(wfStart.get("success"));
+        if (!workflowStarted) {
+            for (User approver : approvers) {
+                Reviewed reviewed = new Reviewed();
+                reviewed.setUserId(approver);
+                reviewed.setStatusId(23L);
+                reviewed.setProId(process);
+                reviewed.setDel(false);
+                reviewedDao.save(reviewed);
+            }
+            String noticeTitle = "【待审批】" + applicant.getRealName() + " 提交了「" + template.get("name") + "」";
+            String noticeContent = description.length() > 200 ? description.substring(0, 200) + "…" : description.toString();
+            for (User approver : approvers) {
+                if (!approver.getUserId().equals(userId)) {
+                    notify(userId, approver.getUserId(), noticeTitle, noticeContent);
+                }
             }
         }
 
@@ -246,10 +282,38 @@ public class ProcessDesignerController {
         result.put("processId", processId);
         result.put("autoApproved", autoApproved);
         result.put("autoRule", autoResult.get("rule"));
-        result.put("message", autoApproved
-                ? "已提交「" + template.get("name") + "」，并命中自动审批规则「" + autoResult.get("rule") + "」自动批准"
-                : "已提交「" + template.get("name") + "」，等待 " + approvers.size() + " 位审批人处理");
+        result.put("workflow", workflowStarted);
+        if (workflowStarted) {
+            result.put("workflowFinished", Boolean.TRUE.equals(wfStart.get("finished")));
+            result.put("workflowApproved", Boolean.TRUE.equals(wfStart.get("approved")));
+            result.put("nextNode", wfStart.get("nextNode"));
+        }
+        String message;
+        if (autoApproved) {
+            message = "已提交「" + template.get("name") + "」，并命中自动审批规则「" + autoResult.get("rule") + "」自动批准";
+        } else if (workflowStarted) {
+            if (Boolean.TRUE.equals(wfStart.get("finished"))) {
+                message = "已提交「" + template.get("name") + "」，流程已按设计图自动完成";
+            } else {
+                message = "已提交「" + template.get("name") + "」，流程已按设计图流转到「" + wfStart.get("nextNode") + "」";
+            }
+        } else {
+            message = "已提交「" + template.get("name") + "」，等待 " + approvers.size() + " 位审批人处理";
+        }
+        result.put("message", message);
         return result;
+    }
+
+    @GetMapping("/processes/{processId}/workflow")
+    public Map<String, Object> processWorkflow(@PathVariable("processId") Long processId) {
+        Map<String, Object> detail = workflowService.detail(processId);
+        if (detail == null) {
+            Map<String, Object> result = new LinkedHashMap<>();
+            result.put("success", false);
+            result.put("message", "该流程未使用可视化工作流");
+            return result;
+        }
+        return detail;
     }
 
     // ------------------------------------------------------------------
@@ -358,10 +422,49 @@ public class ProcessDesignerController {
         item.put("description", row.get("description") == null ? "" : row.get("description"));
         item.put("formFields", parseArray(row.get("form_fields")));
         item.put("approvers", parseArray(row.get("approvers")));
+        item.put("workflow", parseObject(row.get("workflow_json")));
         item.put("enabled", num(row.get("enabled")) == 1L);
         item.put("creator", row.get("creator_name") == null ? "" : row.get("creator_name"));
         item.put("updatedAt", fmt(row.get("updated_at")));
         return item;
+    }
+
+    private Map<String, Object> normalizeWorkflow(Map<String, Object> body) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        if (body == null) {
+            return out;
+        }
+        Object raw = body.get("workflow") != null ? body.get("workflow") : body.get("workflowJson");
+        if (raw == null) {
+            return out;
+        }
+        String text = String.valueOf(raw).trim();
+        if (text.isEmpty() || "null".equals(text)) {
+            return out;
+        }
+        Map<String, Object> norm = workflowService.normalize(raw);
+        if (!Boolean.TRUE.equals(norm.get("success"))) {
+            out.put("error", norm.get("message"));
+            return out;
+        }
+        out.put("workflowJson", norm.get("workflowJson"));
+        out.put("approvers", norm.get("approvers"));
+        return out;
+    }
+
+    private JSONObject parseObject(Object raw) {
+        if (raw == null) {
+            return null;
+        }
+        String text = String.valueOf(raw).trim();
+        if (text.isEmpty() || "null".equals(text)) {
+            return null;
+        }
+        try {
+            return JSON.parseObject(text);
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     private JSONArray parseArray(Object raw) {

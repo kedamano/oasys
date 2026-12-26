@@ -35,6 +35,7 @@ import type {
   FlowDetail,
   ReviewItem,
   SmartFormResult,
+  WorkflowInstanceDetail,
 } from '../types';
 
 const STATUS_BADGE: Record<string, string> = {
@@ -83,6 +84,7 @@ export function Approvals() {
   const [flowOpen, setFlowOpen] = useState(false);
   const [flowLoading, setFlowLoading] = useState(false);
   const [flowDetail, setFlowDetail] = useState<FlowDetail | null>(null);
+  const [workflowDetail, setWorkflowDetail] = useState<WorkflowInstanceDetail | null>(null);
   const [flowReviews, setFlowReviews] = useState<ReviewItem[]>([]);
   const [actionTarget, setActionTarget] = useState<{ approval: Approval; mode: 'transfer' | 'add' } | null>(null);
   const [actionUserName, setActionUserName] = useState('');
@@ -339,6 +341,7 @@ export function Approvals() {
     setFlowLoading(true);
     setFlowDetail(null);
     setFlowReviews([]);
+    setWorkflowDetail(null);
     try {
       const response = await api.flowDetail(approval.processId);
       if (response.success && response.flow) {
@@ -347,6 +350,12 @@ export function Approvals() {
       } else {
         toast(response.message || '流程不存在', 'error');
       }
+      api
+        .processWorkflow(approval.processId)
+        .then((wf) => {
+          if (wf.success) setWorkflowDetail(wf);
+        })
+        .catch(() => undefined);
     } catch (error: any) {
       toast(error?.message || '加载流程失败', 'error');
     } finally {
@@ -1299,6 +1308,83 @@ export function Approvals() {
                   <FlowTimeline flow={flowDetail} reviews={flowReviews} />
                 </div>
               </div>
+              {workflowDetail?.success && !!workflowDetail.nodes?.length && (
+                <div className="card">
+                  <div className="card-header">
+                    <div className="card-title">工作流节点</div>
+                    <span className="badge badge-purple">{workflowDetail.nodes.length} 个节点</span>
+                  </div>
+                  <div className="card-body">
+                    <div className="stack" style={{ gap: 8 }}>
+                      {workflowDetail.nodes.map((node) => {
+                        const statusMeta =
+                          node.status === 'done'
+                            ? { label: '已完成', cls: 'badge-green' }
+                            : node.status === 'active'
+                              ? { label: '进行中', cls: 'badge-blue' }
+                              : node.status === 'rejected'
+                                ? { label: '已驳回', cls: 'badge-red' }
+                                : { label: '未到达', cls: 'badge-gray' };
+                        const typeLabel: Record<string, string> = {
+                          start: '开始',
+                          approve: '审批',
+                          joint: '会审',
+                          condition: '条件分支',
+                          message: '消息',
+                          cc: '抄送',
+                          end: '结束',
+                        };
+                        return (
+                          <div className="reminder-item reminder-info" key={node.id} style={{ cursor: 'default' }}>
+                            <div>
+                              <div className="reminder-title">
+                                {node.name}
+                                <span className="badge badge-gray">{typeLabel[node.type] || node.type}</span>
+                                <span className={`badge ${statusMeta.cls}`}>{statusMeta.label}</span>
+                              </div>
+                              {node.tasks.length > 0 && (
+                                <div className="reminder-desc">
+                                  {node.tasks
+                                    .map(
+                                      (task) =>
+                                        `${task.assignee || '审批人'}：${
+                                          task.status === 'approved'
+                                            ? '已批准'
+                                            : task.status === 'rejected'
+                                              ? '已驳回'
+                                              : task.status === 'skipped'
+                                                ? '已跳过'
+                                                : '待处理'
+                                        }${task.advice ? `（${task.advice}）` : ''}`,
+                                    )
+                                    .join(' · ')}
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+              )}
+              {workflowDetail?.success && !!workflowDetail.logs?.length && (
+                <div className="card">
+                  <div className="card-header">
+                    <div className="card-title">流转日志</div>
+                    <span className="badge badge-gray">{workflowDetail.logs.length} 条</span>
+                  </div>
+                  <div className="card-body">
+                    <div className="stack" style={{ gap: 6 }}>
+                      {workflowDetail.logs.map((log) => (
+                        <div key={log.id} className="list-meta" style={{ display: 'block' }}>
+                          <span className="badge badge-gray">{log.createdAt}</span> {log.detail}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
           ) : (
             <div className="muted">流程不存在</div>

@@ -83,6 +83,10 @@ OASYS 是一个面向 AI 时代的开源 OA 办公自动化系统。它不只是
 | ![费用统计](docs/screenshots/expense-stats.png) | ![智能采集](docs/screenshots/collect.png) |
 | ![提示词版本与 A/B 评测](docs/screenshots/prompts.png) | ![会话导出](docs/screenshots/assistant-export.png) |
 | ![自然语言生成审批规则](docs/screenshots/process-ai-rule.png) | ![智能采集源](docs/screenshots/collect-sources.png) |
+| **可视化流程设计器 · 拖拽节点与条件分支** | **节点属性 · 审批人、审批模式与条件配置** |
+| ![可视化流程设计器](docs/screenshots/workflow-designer.png) | ![节点属性面板](docs/screenshots/workflow-node-props.png) |
+| **流程进度 · 工作流节点状态与流转日志** | **流程设计器 · 组件库与画布总览** |
+| ![工作流节点与流转日志](docs/screenshots/workflow-progress.png) | ![流程设计器总览](docs/screenshots/workflow-designer-overview.png) |
 
 ## ✨ 功能特性
 
@@ -118,7 +122,8 @@ OASYS 是一个面向 AI 时代的开源 OA 办公自动化系统。它不只是
 - **会议管理**：会议室管理、会议预定（自动检测会议室时间冲突）、参会人站内通知、会议取消通知；会议纪要支持 AI 生成（主题/时间/地点/参会人/讨论要点/决议/待办）并可一键生成待办任务。
 - **知识库文档管理**：制度文档增删改查、分类与来源管理、按角色设置可见范围（AI 检索自动按角色过滤）、AI 检索测试（RAG-lite 关键词/二元组命中与相关度）。
 - **公文与合同助手**：15 种国标公文文种 AI 拟稿、敏感词检测（内置 19 个 + 自定义词库，标注分类与上下文）、合同要素抽取与风险审查（甲方/乙方/标的/金额/期限/签订日期 + 风险点与修改建议 + 签署建议）。
-- **低代码流程设计器**：可视化配置流程模板（名称、分类、表单字段：文本/多行/数字/日期/下拉 + 必填、审批人链），按模板发起申请自动生成动态表单并进入审批流；流程详情展示模板表单数据。
+- **可视化工作流引擎（拖拽式流程设计器）**：对标金蝶/用友高端工作流引擎，全屏画布支持从组件库拖拽开始、审批、会审、条件分支、消息、抄送、结束 7 类节点，节点拖动定位、端口拖拽连线、属性面板配置审批人/审批模式（单人/或签/会签）、条件分支（字段 + 运算符 + 比较值 → 目标节点 + 默认分支）、消息/抄送收件人与模板占位符，支持自动布局与前后端校验；运行时按流程图执行会签/或签、条件分支、消息与抄送通知、驳回终止与撤回取消，每个动作写入流转日志与数据存证链；审批页流程进度抽屉展示工作流节点状态与流转日志。
+- **低代码流程模板**：配置流程模板（名称、分类、表单字段：文本/多行/数字/日期/下拉 + 必填、审批人链），按模板发起申请自动生成动态表单并进入审批流；流程详情展示模板表单数据。
 - **智能审批规则**：按流程类型 + 条件（金额/天数/标题/类型 + 比较/包含）配置自动审批规则，命中规则的申请提交后自动批准（复用审批工具，考勤/意见等副作用一致）；支持「立即执行规则」批量处理待办。
 - **数据存证链**：审批决定与撤回自动写入哈希存证链（`chain_hash = SHA-256(prev_hash + content_hash)`），提供存证记录列表与一键校验，任何篡改都会导致校验失败。
 - **AI 评测体系**：AI 助理回答支持 👍/👎 反馈；AI 审计页展示工具调用成功率、AI 预审采纳率、任务闭环率、用户满意度与工具调用排行。
@@ -357,7 +362,7 @@ docker compose up -d --build
 
 ### 9. 持续集成
 
-`.github/workflows/ci.yml` 在 push / PR 时自动执行：后端 `mvn -B test`（36 个单元测试）与前端 `npm ci && npm run typecheck && npm run build`。
+`.github/workflows/ci.yml` 在 push / PR 时自动执行：后端 `mvn -B test`（63 个单元测试）与前端 `npm ci && npm run typecheck && npm run build`。
 
 默认账号：
 
@@ -507,11 +512,11 @@ oasys/
 
 ## ✅ 测试
 
-后端 36 个单元测试覆盖 Agent 循环、确认/取消、越权、知识检索、审批预审、数据洞察、智能填单、模型网关降级与用量、角色工具权限：
+后端 63 个单元测试覆盖 Agent 循环、确认/取消、越权、知识检索、审批预审、数据洞察、智能填单、模型网关降级与用量、角色工具权限、费控校验、敏感脱敏、审批规则与可视化工作流校验：
 
 ```bash
 mvn -DskipTests=false \
-  -Dtest=AiToolRegistryTest,OaToolSupportTest,AiAgentServiceTest,KnowledgeServiceTest,ApprovalCopilotServiceTest,SmartFormServiceTest,InsightsServiceTest,LlmGatewayTest,ToolPermissionTest \
+  -Dtest=AiToolRegistryTest,OaToolSupportTest,AiAgentServiceTest,KnowledgeServiceTest,ApprovalCopilotServiceTest,SmartFormServiceTest,InsightsServiceTest,LlmGatewayTest,ToolPermissionTest,ExpenseControlServiceTest,SensitiveMaskerTest,ApprovalRuleServiceTest,WorkflowServiceTest \
   test
 ```
 
@@ -547,6 +552,7 @@ npm run build
 - [x] **对标头部 OA 差距落地**：审批撤回/转办/加签/催办/委托、多人待办自动关闭、流程效率分析、AI 写作助手（邮件/审批意见/通知/纪要/发言稿）
 - [x] **会议 / 知识库 / 公文合同**：会议室预定与冲突检测、AI 会议纪要与待办、知识库文档管理与角色可见范围、15 种国标公文拟稿、敏感词检测、合同要素抽取与风险审查
 - [x] **流程设计 / 自动审批 / 存证链**：低代码流程模板与动态表单、按条件自动审批规则、审批结果哈希存证链与防篡改校验
+- [x] **可视化工作流引擎**：拖拽式流程设计器（开始/审批/会审/条件分支/消息/抄送/结束）、会签与或签、条件分支与默认分支、消息/抄送通知、驳回终止与撤回取消、工作流节点状态与流转日志
 
 ## 🤝 参与贡献
 
