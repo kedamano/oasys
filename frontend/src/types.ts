@@ -831,3 +831,117 @@ export interface EvidenceChainStatus {
   brokenAt: number | null;
   checkedAt: string;
 }
+
+export interface EsignSeal {
+  id: number;
+  name: string;
+  type: string;
+  ownerId: number | null;
+  ownerName: string;
+  color: string;
+  enabled: boolean;
+  createdAt: string;
+}
+
+export interface EsignRecord {
+  id: number;
+  title: string;
+  docType: string;
+  bizId: number | null;
+  content?: string;
+  contentHash: string;
+  sealId: number | null;
+  sealName: string;
+  signerId: number;
+  signerName: string;
+  signature: string;
+  verifyCode: string;
+  status: string;
+  createdAt: string;
+}
+
+export interface EsignVerifyResult {
+  success: boolean;
+  valid: boolean;
+  message: string;
+  record?: EsignRecord;
+}
+
+export interface ExpensePolicy {
+  id: number;
+  name: string;
+  category: string;
+  limitAmount: number;
+  period: string;
+  enabled: boolean;
+  createdAt: string;
+}
+
+export interface InvoiceRecord {
+  id: number;
+  invoiceNo: string;
+  invoiceCode: string;
+  amount: number;
+  invoiceDate: string;
+  seller: string;
+  buyer: string;
+  category: string;
+  userId: number | null;
+  userName: string;
+  processId: number | null;
+  source: string;
+  createdAt: string;
+}
+
+export interface ExpenseViolation {
+  level: string;
+  rule: string;
+  message: string;
+}
+
+export interface ExpenseCheckResult {
+  success: boolean;
+  level: string;
+  passed: boolean;
+  violations: ExpenseViolation[];
+}
+
+export interface ExpenseStats {
+  success: boolean;
+  month: string;
+  monthSpend: number;
+  invoiceMonth: number;
+  invoiceCount: number;
+  budgetLimit: number;
+  budgetUsage: number;
+  riskCount: number;
+  duplicateCount: number;
+  byCategory: { name: string; total: number; count: number }[];
+  byDept: { name: string; total: number; count: number }[];
+  recentInvoices: InvoiceRecord[];
+}
+
+export interface CollectSource {
+  id: number;
+  name: string;
+  url: string;
+  category: string;
+  enabled: boolean;
+  lastFetchAt: string;
+  lastStatus: string;
+  itemCount: number;
+  createdAt: string;
+}
+
+export interface CollectItem {
+  id: number;
+  sourceId: number;
+  sourceName: string;
+  category: string;
+  title: string;
+  link: string;
+  summary: string;
+  publishedAt: string;
+  pushed: boolean;
+  createdAt: string;
+}

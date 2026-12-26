@@ -41,6 +41,7 @@ class ApprovalCopilotServiceTest {
     private BursementDao bursementDao;
     private HolidayDao holidayDao;
     private KnowledgeService knowledgeService;
+    private ExpenseControlService expenseControlService;
     private LlmClient llmClient;
     private OaToolSupport support;
     private ApprovalCopilotService service;
@@ -57,6 +58,8 @@ class ApprovalCopilotServiceTest {
         bursementDao = mock(BursementDao.class);
         holidayDao = mock(HolidayDao.class);
         knowledgeService = mock(KnowledgeService.class);
+        expenseControlService = mock(ExpenseControlService.class);
+        when(expenseControlService.checkProcessExpense(any(), any(), any())).thenReturn(Collections.emptyMap());
         llmClient = mock(LlmClient.class);
         support = mock(OaToolSupport.class);
 
@@ -66,6 +69,7 @@ class ApprovalCopilotServiceTest {
         ReflectionTestUtils.setField(service, "bursementDao", bursementDao);
         ReflectionTestUtils.setField(service, "holidayDao", holidayDao);
         ReflectionTestUtils.setField(service, "knowledgeService", knowledgeService);
+        ReflectionTestUtils.setField(service, "expenseControlService", expenseControlService);
         ReflectionTestUtils.setField(service, "llmClient", llmClient);
         ReflectionTestUtils.setField(service, "support", support);
 

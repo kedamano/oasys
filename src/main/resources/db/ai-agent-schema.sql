@@ -315,3 +315,99 @@ INSERT IGNORE INTO ai_process_template (id, name, category, description, form_fi
   (1, '用车申请', '行政流程', '因公用车申请，填写用车事由、时间与目的地',
    '[{"key":"reason","label":"用车事由","type":"textarea","required":true},{"key":"use_time","label":"用车时间","type":"text","required":true},{"key":"destination","label":"目的地","type":"text","required":true},{"key":"passengers","label":"乘车人数","type":"number","required":false},{"key":"remark","label":"备注","type":"textarea","required":false}]',
    '["soli"]', 1, NULL, NOW(), NOW());
+
+CREATE TABLE IF NOT EXISTS ai_seal (
+  id BIGINT NOT NULL AUTO_INCREMENT,
+  name VARCHAR(100) NOT NULL,
+  type VARCHAR(40) NOT NULL DEFAULT '公章',
+  owner_id BIGINT DEFAULT NULL,
+  color VARCHAR(20) NOT NULL DEFAULT '#c0392b',
+  enabled TINYINT(1) NOT NULL DEFAULT 1,
+  created_at DATETIME NOT NULL,
+  PRIMARY KEY (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+INSERT IGNORE INTO ai_seal (id, name, type, owner_id, color, enabled, created_at) VALUES
+  (1, '公司公章', '公章', NULL, '#c0392b', 1, NOW()),
+  (2, '合同专用章', '合同章', NULL, '#c0392b', 1, NOW()),
+  (3, '财务专用章', '财务章', NULL, '#c0392b', 1, NOW());
+
+CREATE TABLE IF NOT EXISTS ai_esign_record (
+  id BIGINT NOT NULL AUTO_INCREMENT,
+  title VARCHAR(200) NOT NULL,
+  doc_type VARCHAR(40) NOT NULL DEFAULT 'document',
+  biz_id BIGINT DEFAULT NULL,
+  content MEDIUMTEXT NOT NULL,
+  content_hash CHAR(64) NOT NULL,
+  seal_id BIGINT DEFAULT NULL,
+  seal_name VARCHAR(100) DEFAULT NULL,
+  signer_id BIGINT NOT NULL,
+  signer_name VARCHAR(100) DEFAULT NULL,
+  signature CHAR(64) NOT NULL,
+  verify_code VARCHAR(20) NOT NULL,
+  status VARCHAR(20) NOT NULL DEFAULT 'signed',
+  created_at DATETIME NOT NULL,
+  PRIMARY KEY (id),
+  KEY idx_ai_esign_signer (signer_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS ai_invoice (
+  id BIGINT NOT NULL AUTO_INCREMENT,
+  invoice_no VARCHAR(60) NOT NULL,
+  invoice_code VARCHAR(40) DEFAULT NULL,
+  amount DOUBLE NOT NULL DEFAULT 0,
+  invoice_date VARCHAR(30) DEFAULT NULL,
+  seller VARCHAR(200) DEFAULT NULL,
+  buyer VARCHAR(200) DEFAULT NULL,
+  category VARCHAR(60) DEFAULT NULL,
+  user_id BIGINT DEFAULT NULL,
+  process_id BIGINT DEFAULT NULL,
+  source VARCHAR(20) DEFAULT 'manual',
+  created_at DATETIME NOT NULL,
+  PRIMARY KEY (id),
+  KEY idx_ai_invoice_no (invoice_no),
+  KEY idx_ai_invoice_process (process_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS ai_expense_policy (
+  id BIGINT NOT NULL AUTO_INCREMENT,
+  name VARCHAR(120) NOT NULL,
+  category VARCHAR(60) DEFAULT NULL,
+  limit_amount DOUBLE NOT NULL,
+  period VARCHAR(20) NOT NULL DEFAULT 'single',
+  enabled TINYINT(1) NOT NULL DEFAULT 1,
+  created_at DATETIME NOT NULL,
+  PRIMARY KEY (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+INSERT IGNORE INTO ai_expense_policy (id, name, category, limit_amount, period, enabled, created_at) VALUES
+  (1, '单笔报销上限', NULL, 5000, 'single', 1, NOW()),
+  (2, '业务招待费单笔上限', '业务招待', 2000, 'single', 1, NOW()),
+  (3, '差旅住宿每晚上限', '差旅住宿', 600, 'single', 1, NOW()),
+  (4, '部门月度报销预算', NULL, 50000, 'monthly', 1, NOW());
+
+CREATE TABLE IF NOT EXISTS ai_collect_source (
+  id BIGINT NOT NULL AUTO_INCREMENT,
+  name VARCHAR(120) NOT NULL,
+  url VARCHAR(500) NOT NULL,
+  category VARCHAR(60) DEFAULT NULL,
+  enabled TINYINT(1) NOT NULL DEFAULT 1,
+  last_fetch_at DATETIME DEFAULT NULL,
+  last_status VARCHAR(200) DEFAULT NULL,
+  created_at DATETIME NOT NULL,
+  PRIMARY KEY (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS ai_collect_item (
+  id BIGINT NOT NULL AUTO_INCREMENT,
+  source_id BIGINT NOT NULL,
+  title VARCHAR(300) NOT NULL,
+  link VARCHAR(500) DEFAULT NULL,
+  summary VARCHAR(1000) DEFAULT NULL,
+  published_at VARCHAR(60) DEFAULT NULL,
+  pushed TINYINT(1) NOT NULL DEFAULT 0,
+  created_at DATETIME NOT NULL,
+  PRIMARY KEY (id),
+  KEY idx_ai_collect_source (source_id),
+  UNIQUE KEY uk_ai_collect_link (link)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

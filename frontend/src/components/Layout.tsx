@@ -20,11 +20,14 @@ import {
   Mail,
   MessagesSquare,
   Moon,
+  ReceiptText,
+  Rss,
   Scale,
   Search,
   Settings,
   ShieldCheck,
   Sparkles,
+  Stamp,
   StickyNote,
   Sun,
   UserCircle,
@@ -45,6 +48,9 @@ const PAGE_META: Record<string, { title: string; subtitle: string }> = {
   '/knowledge': { title: '知识库', subtitle: '制度文档管理与 AI 检索测试' },
   '/doc-assistant': { title: '公文与合同助手', subtitle: '公文拟稿、敏感词检测与合同审查' },
   '/process-designer': { title: '流程设计', subtitle: '低代码流程模板、自动审批规则与数据存证链' },
+  '/esign': { title: '电子签章', subtitle: '印章管理、文档签署与哈希验签' },
+  '/expense-control': { title: '费控中心', subtitle: '发票识别、发票台账、费控规则与费用分析' },
+  '/collect': { title: '智能采集', subtitle: 'RSS/Atom 行业资讯抓取与推送' },
   '/attendance': { title: '考勤', subtitle: '考勤记录与统计' },
   '/notices': { title: '通知', subtitle: '通知公告与未读消息' },
   '/contacts': { title: '通讯录', subtitle: '同事通讯录与地址簿' },
@@ -201,6 +207,18 @@ export function Layout() {
           <NavLink to="/process-designer" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}>
             <GitBranch size={17} />
             <span className="label">流程设计</span>
+          </NavLink>
+          <NavLink to="/esign" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}>
+            <Stamp size={17} />
+            <span className="label">电子签章</span>
+          </NavLink>
+          <NavLink to="/expense-control" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}>
+            <ReceiptText size={17} />
+            <span className="label">费控中心</span>
+          </NavLink>
+          <NavLink to="/collect" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}>
+            <Rss size={17} />
+            <span className="label">智能采集</span>
           </NavLink>
 
           <div className="nav-section-label">更多</div>

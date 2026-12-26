@@ -12,10 +12,13 @@ import {
   Grid3X3,
   LayoutDashboard,
   LogOut,
+  ReceiptText,
+  Rss,
   Scale,
   Search,
   ShieldCheck,
   Sparkles,
+  Stamp,
   Users,
 } from 'lucide-react';
 import { api } from '../api';
@@ -85,6 +88,9 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
       { id: 'knowledge', label: '知识库', description: '制度文档管理与 AI 检索测试', icon: <BookOpen size={15} />, keywords: 'knowledge 知识库 制度 文档', run: go('/knowledge') },
       { id: 'doc-assistant', label: '公文与合同', description: '公文拟稿、敏感词检测与合同审查', icon: <Scale size={15} />, keywords: 'official contract 公文 合同 敏感词', run: go('/doc-assistant') },
       { id: 'process-designer', label: '流程设计', description: '低代码流程模板、自动审批规则与存证链', icon: <GitBranch size={15} />, keywords: 'process designer 流程设计 模板 自动审批 存证', run: go('/process-designer') },
+      { id: 'esign', label: '电子签章', description: '印章管理、文档签署与哈希验签', icon: <Stamp size={15} />, keywords: 'esign seal sign 电子签章 印章 签署 验签', run: go('/esign') },
+      { id: 'expense-control', label: '费控中心', description: '发票识别、发票台账、费控规则与费用分析', icon: <ReceiptText size={15} />, keywords: 'expense invoice ocr 费控 发票 报销 预算', run: go('/expense-control') },
+      { id: 'collect', label: '智能采集', description: 'RSS/Atom 行业资讯抓取与推送', icon: <Rss size={15} />, keywords: 'collect rss feed 智能采集 资讯 抓取', run: go('/collect') },
       { id: 'attendance', label: '考勤', description: '考勤记录与统计', icon: <Clock size={15} />, keywords: 'attendance 考勤 打卡', run: go('/attendance') },
       { id: 'notices', label: '通知', description: '通知公告与未读消息', icon: <Bell size={15} />, keywords: 'notice 通知 公告', run: go('/notices') },
       { id: 'contacts', label: '通讯录', description: '搜索同事联系方式', icon: <Users size={15} />, keywords: 'contact 通讯录 同事', run: go('/contacts') },

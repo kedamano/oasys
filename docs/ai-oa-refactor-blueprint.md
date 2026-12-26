@@ -304,6 +304,14 @@ src/main/resources/static/css/ai-assistant.css                        # 增强
 - **数据存证链**：新增 `ai_evidence_chain` 表与 `EvidenceService`；审批决定与撤回自动写入存证（`content_hash = SHA-256(payload)`，`chain_hash = SHA-256(prev_hash + "|" + content_hash)`）；提供 `/evidence` 列表与 `/evidence/verify` 全链校验；「流程设计」页新增「数据存证链」标签展示链状态与最近记录。
 - **验证**：后端 36 个单元测试全部通过；真实环境验证模板创建与按模板发起（流程 #30、表单数据回显、待办与通知）、自动审批规则（200 元报销命中「小额报销自动批准」自动批准）、批量执行规则（检查 15 条待处理、自动批准 2 条）、存证链校验（有效）与篡改检测（修改 content_hash 后校验失败并定位到记录）；浏览器验证流程设计三个标签与动态表单发起弹窗并截图；测试数据已清理并恢复演示数据。
 
+### 4.17 路线图第四批（P4）：电子签章、发票识别与费控闭环、智能采集、信创适配（本次追加）
+
+- **电子签章**：新增 `ai_seal`（组织印章/个人签名，含名称、类型、颜色、归属）与 `ai_esign_record`（标题、文档类型、关联流程、正文、内容哈希、印章、签署人、签名、验签码）表；`EsignService` 实现签署（`contentHash = SHA-256(content)`，`signature = SHA-256(contentHash|sealId|signerId|createdAt)`，8 位验签码，写入数据存证链 `biz_type=esign`）与验签（重算内容哈希与签名，篡改即失败）；`EsignController` 提供 `/esign/seals`（GET/POST/DELETE）、`/esign/sign`、`/esign/records`、`/esign/records/{id}`、`/esign/verify`；新增「电子签章」页面（发起签署、印章管理、签署记录、签署文档预览与打印、验签）。
+- **发票识别与费控闭环**：新增 `ai_invoice`（发票号、代码、金额、日期、购销方、类别、登记人、关联流程、来源）与 `ai_expense_policy`（单笔限额/月度预算，按类别生效，种子含单笔 5000、业务招待 2000、差旅住宿 600、部门月度预算 50000）表；`ExpenseControlService` 实现发票文本解析（发票号/代码/金额/日期/购买方/销售方/类别）、费控校验（单笔限额、类别限额、部门月度预算、重复发票、连号发票、大额整数发票，输出风险等级与明细）、发票台账登记与月度统计（按类别/部门、预算使用率、风险发票数）；`ExpenseControlController` 提供 `/expense/ocr`、`/expense/policies`、`/expense/invoices`、`/expense/check`、`/expense/stats`；`create_expense_request` 工具新增 `category` 与 `invoice_nos` 参数，提交时自动费控校验、登记发票台账，高风险时跳过自动审批规则；`ApprovalCopilotService` 在费用报销预审中加入费控风险信号，且规则判定为高风险时不允许被模型降级；新增「费控中心」页面（发票识别、发票台账、费控规则、费用统计）。
+- **智能采集**：新增 `ai_collect_source`（名称、RSS/Atom 地址、分类、启用、上次采集时间与状态）与 `ai_collect_item`（标题、链接、摘要、发布时间、是否已推送，链接唯一）表；`CollectService` 使用 `HttpURLConnection` 抓取 RSS/Atom（正则解析 `<item>`/`<entry>`，清理 CDATA/HTML/实体，`INSERT IGNORE` 去重），支持单源采集与全部采集、每日 08:30 定时采集（`ai.collect.cron` 可配置）、条目一键推送到全部用户站内通知；`CollectController` 提供 `/collect/sources`（GET/POST/DELETE）、`/collect/fetch`、`/collect/items`、`/collect/items/{id}/push`；新增「智能采集」页面（采集源管理、立即采集、资讯列表与推送）。
+- **信创适配**：新增 [docs/xinchuang-adaptation.md](xinchuang-adaptation.md)，覆盖国产 CPU/OS/JDK、达梦/金仓数据库适配点、TongWeb/宝兰德外置容器、国产浏览器与前端离线化、离线部署、等保 2.0 对照、生态合作对接点（CA/OCR/私有化模型/统一认证）与验证清单。
+- **验证**：后端 42 个单元测试全部通过（新增 `ExpenseControlServiceTest` 6 个用例）；真实环境验证电子签章签署/验签/篡改检测（修改正文后验签失败，恢复后通过）、发票文本识别、费控校验（6000 元触发单笔上限 + 大额整数、重复发票拦截）、发票台账与月度统计、审批 Copilot 费控信号（6000 元报销出现「费控：超过单笔报销上限」信号）、智能采集（少数派 RSS 抓取 10 条、去重、推送 29 位用户通知）；浏览器验证三个新页面并截图；测试数据已清理并恢复演示数据。
+
 ---
 
 ## 5. 后续路线图

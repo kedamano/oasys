@@ -29,6 +29,9 @@ const Meetings = lazy(() => import('./pages/Meetings').then((m) => ({ default: m
 const Knowledge = lazy(() => import('./pages/Knowledge').then((m) => ({ default: m.Knowledge })));
 const DocAssistant = lazy(() => import('./pages/DocAssistant').then((m) => ({ default: m.DocAssistant })));
 const ProcessDesigner = lazy(() => import('./pages/ProcessDesigner').then((m) => ({ default: m.ProcessDesigner })));
+const Esign = lazy(() => import('./pages/Esign').then((m) => ({ default: m.Esign })));
+const ExpenseControl = lazy(() => import('./pages/ExpenseControl').then((m) => ({ default: m.ExpenseControl })));
+const Collect = lazy(() => import('./pages/Collect').then((m) => ({ default: m.Collect })));
 
 function PageFallback() {
   return (
@@ -259,6 +262,30 @@ export default function App() {
                 element={
                   <Suspense fallback={<PageFallback />}>
                     <ProcessDesigner />
+                  </Suspense>
+                }
+              />
+              <Route
+                path="esign"
+                element={
+                  <Suspense fallback={<PageFallback />}>
+                    <Esign />
+                  </Suspense>
+                }
+              />
+              <Route
+                path="expense-control"
+                element={
+                  <Suspense fallback={<PageFallback />}>
+                    <ExpenseControl />
+                  </Suspense>
+                }
+              />
+              <Route
+                path="collect"
+                element={
+                  <Suspense fallback={<PageFallback />}>
+                    <Collect />
                   </Suspense>
                 }
               />

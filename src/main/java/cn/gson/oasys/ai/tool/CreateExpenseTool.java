@@ -12,6 +12,7 @@ import org.springframework.stereotype.Component;
 import com.alibaba.fastjson.JSONObject;
 
 import cn.gson.oasys.ai.service.ApprovalRuleService;
+import cn.gson.oasys.ai.service.ExpenseControlService;
 import cn.gson.oasys.model.dao.processdao.BursementDao;
 import cn.gson.oasys.model.dao.processdao.ProcessListDao;
 import cn.gson.oasys.model.dao.processdao.ReviewedDao;
@@ -48,6 +49,9 @@ public class CreateExpenseTool implements AiTool {
     @Autowired
     private ApprovalRuleService approvalRuleService;
 
+    @Autowired
+    private ExpenseControlService expenseControlService;
+
     @Override
     public String name() {
         return "create_expense_request";
@@ -60,19 +64,21 @@ public class CreateExpenseTool implements AiTool {
 
     @Override
     public String description() {
-        return "为当前用户发起费用报销申请。需要标题、金额、事由；可选报销方式（银行卡/现金/其他）、票据张数和审批人（默认直属上级）。";
+        return "为当前用户发起费用报销申请。需要标题、金额、事由；可选费用类别、报销方式（银行卡/现金/其他）、票据张数、发票号码和审批人（默认直属上级）。提交时会自动进行费控校验（限额、重复/连号/大额整数发票）。";
     }
 
     @Override
     public JSONObject parameters() {
         JSONObject schema = OaToolSupport.schema(
                 "title", "!string", "amount", "!number", "reason", "!string",
-                "expense_type", "string", "invoices", "integer", "approver", "string");
+                "category", "string", "expense_type", "string", "invoices", "integer", "invoice_nos", "string", "approver", "string");
         OaToolSupport.prop(schema, "title", "string", "报销标题，例如「12月差旅报销」");
         OaToolSupport.prop(schema, "amount", "number", "报销总金额（元）");
         OaToolSupport.prop(schema, "reason", "string", "报销事由说明");
+        OaToolSupport.prop(schema, "category", "string", "费用类别，例如 差旅住宿/业务招待/办公采购/交通费/其他");
         OaToolSupport.enumProp(schema, "expense_type", "string", "报销方式，默认现金", "银行卡", "现金", "其他");
         OaToolSupport.prop(schema, "invoices", "integer", "票据张数，默认 1");
+        OaToolSupport.prop(schema, "invoice_nos", "string", "发票号码，多个用逗号分隔，用于费控查重与登记台账");
         OaToolSupport.prop(schema, "approver", "string", "审批人账号或姓名，默认直属上级");
         return schema;
     }
@@ -92,7 +98,15 @@ public class CreateExpenseTool implements AiTool {
         }
         String reason = OaToolSupport.requireString(arguments, "reason");
         String expenseType = OaToolSupport.optString(arguments, "expense_type", "现金");
+        String category = OaToolSupport.optString(arguments, "category", "其他");
         int invoices = Math.max(1, OaToolSupport.optInt(arguments, "invoices", 1));
+        List<String> invoiceNos = new ArrayList<>();
+        String rawNos = OaToolSupport.optString(arguments, "invoice_nos", "");
+        for (String part : rawNos.split("[,，\\s]+")) {
+            if (!part.trim().isEmpty()) {
+                invoiceNos.add(part.trim());
+            }
+        }
 
         SystemTypeList type = typeDao.findByTypeModelAndTypeName("aoa_bursement", expenseType);
         if (type == null) {
@@ -141,23 +155,53 @@ public class CreateExpenseTool implements AiTool {
         reviewed.setDel(false);
         reviewedDao.save(reviewed);
 
-        Map<String, Object> autoResult = approvalRuleService.evaluate(process.getProcessId());
+        Map<String, Object> control = expenseControlService.checkExpense(user.getUserId(), amount, category, invoiceNos, process.getProcessId());
+        boolean highRisk = "高风险".equals(control.get("level"));
+        if (!invoiceNos.isEmpty()) {
+            List<Map<String, Object>> invRows = new ArrayList<>();
+            for (String no : invoiceNos) {
+                Map<String, Object> inv = new java.util.LinkedHashMap<>();
+                inv.put("invoiceNo", no);
+                inv.put("amount", amount / invoiceNos.size());
+                inv.put("category", category);
+                inv.put("source", "ai");
+                invRows.add(inv);
+            }
+            expenseControlService.recordInvoices(user.getUserId(), process.getProcessId(), invRows, "ai");
+        }
+        Map<String, Object> autoResult = highRisk ? new java.util.LinkedHashMap<>() : approvalRuleService.evaluate(process.getProcessId());
         boolean autoApproved = Boolean.TRUE.equals(autoResult.get("matched")) && Boolean.TRUE.equals(autoResult.get("success"));
+        List<String> violationMessages = new ArrayList<>();
+        Object rawViolations = control.get("violations");
+        if (rawViolations instanceof List) {
+            for (Object o : (List<?>) rawViolations) {
+                if (o instanceof Map) {
+                    violationMessages.add(String.valueOf(((Map<?, ?>) o).get("message")));
+                }
+            }
+        }
+        String controlNote = violationMessages.isEmpty() ? "；费控校验通过"
+                : "；费控提示（" + control.get("level") + "）：" + String.join("；", violationMessages);
 
         String summary = "已提交费用报销 #" + process.getProcessId() + "：" + title + "，金额 ¥" + amount
                 + "（" + expenseType + "），审批人：" + approver.getRealName()
-                + (autoApproved ? "；命中自动审批规则「" + autoResult.get("rule") + "」已自动批准" : "");
+                + (autoApproved ? "；命中自动审批规则「" + autoResult.get("rule") + "」已自动批准" : "")
+                + controlNote;
         Map<String, Object> data = OaToolSupport.map(
                 "processId", process.getProcessId(),
                 "type", "费用报销",
                 "title", title,
                 "amount", amount,
+                "category", category,
                 "expenseType", expenseType,
                 "invoices", invoices,
+                "invoiceNos", invoiceNos,
                 "approver", approver.getRealName(),
                 "status", autoApproved ? "已批准" : "未处理",
                 "autoApproved", autoApproved,
-                "autoRule", autoResult.get("rule"));
+                "autoRule", autoResult.get("rule"),
+                "expenseLevel", control.get("level"),
+                "expenseViolations", control.get("violations"));
         return ToolResult.success(summary, data);
     }
 

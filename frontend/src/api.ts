@@ -15,8 +15,17 @@ import type {
   ApprovalDelegation,
   ApprovalRule,
   ContractReviewResult,
+  CollectItem,
+  CollectSource,
+  EsignRecord,
+  EsignSeal,
+  EsignVerifyResult,
   EvidenceChainStatus,
   EvidenceRecord,
+  ExpenseCheckResult,
+  ExpensePolicy,
+  ExpenseStats,
+  InvoiceRecord,
   ProcessTemplate,
   KnowledgeDoc,
   KnowledgeHit,
@@ -223,6 +232,85 @@ export const api = {
   evidence: (limit = 20) =>
     request<{ success: boolean; records: EvidenceRecord[]; chain: EvidenceChainStatus }>(`/api/workspace/evidence?limit=${limit}`),
   verifyEvidence: () => request<EvidenceChainStatus>('/api/workspace/evidence/verify', { method: 'POST' }),
+  esignSeals: () => request<{ success: boolean; seals: EsignSeal[] }>('/api/workspace/esign/seals'),
+  createSeal: (body: { name: string; type?: string; color?: string; personal?: boolean }) =>
+    request<{ success: boolean; message?: string; seals?: EsignSeal[] }>('/api/workspace/esign/seals', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  deleteSeal: (id: number) =>
+    request<{ success: boolean; message?: string; seals?: EsignSeal[] }>(`/api/workspace/esign/seals/${id}`, { method: 'DELETE' }),
+  esignSign: (body: { title: string; docType?: string; bizId?: number | null; content: string; sealId: number }) =>
+    request<{ success: boolean; message?: string; record?: EsignRecord }>('/api/workspace/esign/sign', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  esignRecords: (keyword?: string) =>
+    request<{ success: boolean; records: EsignRecord[] }>(
+      `/api/workspace/esign/records${keyword ? `?keyword=${encodeURIComponent(keyword)}` : ''}`,
+    ),
+  esignRecord: (id: number) => request<{ success: boolean; record: EsignRecord | null }>(`/api/workspace/esign/records/${id}`),
+  esignVerify: (body: { recordId?: number; verifyCode?: string }) =>
+    request<EsignVerifyResult>('/api/workspace/esign/verify', { method: 'POST', body: JSON.stringify(body) }),
+  expenseOcr: (text: string) =>
+    request<{
+      success: boolean;
+      invoiceNo: string;
+      invoiceCode: string;
+      amount: number;
+      invoiceDate: string;
+      seller: string;
+      buyer: string;
+      category: string;
+      source: string;
+    }>('/api/workspace/expense/ocr', { method: 'POST', body: JSON.stringify({ text }) }),
+  expensePolicies: () => request<{ success: boolean; policies: ExpensePolicy[] }>('/api/workspace/expense/policies'),
+  saveExpensePolicy: (body: { name: string; category?: string; limitAmount: number; period?: string }) =>
+    request<{ success: boolean; message?: string; policies?: ExpensePolicy[] }>('/api/workspace/expense/policies', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  deleteExpensePolicy: (id: number) =>
+    request<{ success: boolean; policies?: ExpensePolicy[] }>(`/api/workspace/expense/policies/${id}`, { method: 'DELETE' }),
+  expenseInvoices: (keyword?: string) =>
+    request<{ success: boolean; invoices: InvoiceRecord[] }>(
+      `/api/workspace/expense/invoices${keyword ? `?keyword=${encodeURIComponent(keyword)}` : ''}`,
+    ),
+  recordInvoices: (body: { invoices: any[]; processId?: number | null; source?: string }) =>
+    request<{ success: boolean; saved: number; ids: number[] }>('/api/workspace/expense/invoices', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  expenseCheck: (body: { amount: number; category?: string; invoiceNos?: string[]; processId?: number | null }) =>
+    request<ExpenseCheckResult>('/api/workspace/expense/check', { method: 'POST', body: JSON.stringify(body) }),
+  expenseStats: () => request<ExpenseStats>('/api/workspace/expense/stats'),
+  collectSources: () => request<{ success: boolean; sources: CollectSource[] }>('/api/workspace/collect/sources'),
+  createCollectSource: (body: { name: string; url: string; category?: string }) =>
+    request<{ success: boolean; message?: string; sources?: CollectSource[] }>('/api/workspace/collect/sources', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  deleteCollectSource: (id: number) =>
+    request<{ success: boolean; sources?: CollectSource[] }>(`/api/workspace/collect/sources/${id}`, { method: 'DELETE' }),
+  collectFetch: (sourceId?: number) =>
+    request<{
+      success: boolean;
+      message?: string;
+      fetched?: number;
+      inserted?: number;
+      status?: string;
+      details?: any[];
+      sources?: CollectSource[];
+    }>('/api/workspace/collect/fetch', { method: 'POST', body: JSON.stringify(sourceId ? { sourceId } : {}) }),
+  collectItems: (keyword?: string, sourceId?: number) => {
+    const params = new URLSearchParams();
+    if (keyword) params.set('keyword', keyword);
+    if (sourceId) params.set('sourceId', String(sourceId));
+    const qs = params.toString();
+    return request<{ success: boolean; items: CollectItem[] }>(`/api/workspace/collect/items${qs ? `?${qs}` : ''}`);
+  },
+  collectPush: (id: number) =>
+    request<{ success: boolean; message?: string; pushed?: number }>(`/api/workspace/collect/items/${id}/push`, { method: 'POST' }),
   aiMetrics: () => request<AiMetrics>('/api/workspace/ai-metrics'),
   schedule: (start?: string, end?: string) =>
     request<ToolResponse<ScheduleData>>(

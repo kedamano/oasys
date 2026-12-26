@@ -53,6 +53,9 @@ public class ApprovalCopilotService {
     private KnowledgeService knowledgeService;
 
     @Autowired
+    private ExpenseControlService expenseControlService;
+
+    @Autowired
     private LlmClient llmClient;
 
     @Autowired
@@ -129,6 +132,25 @@ public class ApprovalCopilotService {
                 riskLevel = "中";
             }
         }
+        if ("费用报销".equals(type) && amount != null) {
+            Map<String, Object> control = expenseControlService.checkProcessExpense(
+                    applicant == null ? null : applicant.getUserId(), processId, amount);
+            Object rawViolations = control.get("violations");
+            if (rawViolations instanceof List) {
+                for (Object o : (List<?>) rawViolations) {
+                    if (o instanceof Map) {
+                        Map<?, ?> v = (Map<?, ?>) o;
+                        signals.add("费控：" + v.get("message"));
+                        String lv = String.valueOf(v.get("level"));
+                        if ("高".equals(lv)) {
+                            riskLevel = "高";
+                        } else if ("中".equals(lv) && !"高".equals(riskLevel)) {
+                            riskLevel = "中";
+                        }
+                    }
+                }
+            }
+        }
         if (leaveDays != null) {
             signals.add("请假天数 " + leaveDays + " 天");
             if (leaveDays > 5) {
@@ -192,7 +214,8 @@ public class ApprovalCopilotService {
                 if (parsed != null) {
                     analysis = new LinkedHashMap<>();
                     analysis.put("summary", parsed.getString("summary"));
-                    analysis.put("riskLevel", parsed.getString("riskLevel") == null ? riskLevel : parsed.getString("riskLevel"));
+                    String llmRisk = parsed.getString("riskLevel");
+                    analysis.put("riskLevel", "高".equals(riskLevel) ? "高" : (llmRisk == null ? riskLevel : llmRisk));
                     analysis.put("risks", toStringList(parsed.getJSONArray("risks")));
                     analysis.put("policyBasis", toStringList(parsed.getJSONArray("policyBasis")));
                     analysis.put("recommendation", parsed.getString("recommendation"));

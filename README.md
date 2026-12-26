@@ -79,6 +79,8 @@ OASYS 是一个面向 AI 时代的开源 OA 办公自动化系统。它不只是
 | ![流程模板](docs/screenshots/process-templates.png) | ![自动审批规则](docs/screenshots/process-rules.png) |
 | **数据存证链 · 哈希链校验防篡改** | **按模板发起 · 动态表单** |
 | ![数据存证链](docs/screenshots/process-evidence.png) | ![按模板发起](docs/screenshots/process-submit.png) |
+| ![电子签章](docs/screenshots/esign.png) | ![发票识别与费控校验](docs/screenshots/expense-ocr.png) |
+| ![费用统计](docs/screenshots/expense-stats.png) | ![智能采集](docs/screenshots/collect.png) |
 
 ## ✨ 功能特性
 
@@ -133,6 +135,9 @@ OASYS 是一个面向 AI 时代的开源 OA 办公自动化系统。它不只是
 | **邮件** | 收件箱、已发送、草稿箱、星标、回收站，写邮件、星标、删除 |
 | **文件** | 个人云盘：文件夹、上传、下载、删除 |
 | **便签 / 讨论 / 计划** | 分类便签与重要标记；话题与回复；周/月计划与状态 |
+| **电子签章** | 印章管理（组织印章/个人签名）、文档签署、哈希验签、签署文档预览与打印、存证链锚定 |
+| **费控中心** | 发票文本识别、发票台账、费控规则（单笔/类别/月度预算）、重复/连号/大额整数/超标校验、月度费用统计 |
+| **智能采集** | RSS/Atom 采集源管理、立即采集与每日定时采集、资讯列表、一键推送到通知 |
 | **个人中心 / 系统管理** | 资料、密码、登录记录；用户、部门、职位、角色、菜单、状态、类型、登录日志 |
 
 ## 🧠 AI 能力
@@ -390,7 +395,16 @@ spring.sql.init.mode=always
 spring.sql.init.schema-locations=classpath:db/ai-agent-schema.sql
 ```
 
-> 首次启动会自动创建 `ai_conversation`、`ai_message`、`ai_pending_action`、`ai_tool_audit`、`ai_knowledge_doc`、`ai_conversation_pin`、`ai_subscription`、`ai_llm_usage`、`ai_push_log`、`ai_push_setting`、`ai_role_tool` 等表。
+> 首次启动会自动创建 `ai_conversation`、`ai_message`、`ai_pending_action`、`ai_tool_audit`、`ai_knowledge_doc`、`ai_conversation_pin`、`ai_subscription`、`ai_llm_usage`、`ai_push_log`、`ai_push_setting`、`ai_role_tool`、`ai_seal`、`ai_esign_record`、`ai_invoice`、`ai_expense_policy`、`ai_collect_source`、`ai_collect_item` 等表。
+
+### 电子签章 / 费控 / 智能采集
+
+```properties
+# 智能采集定时任务（默认每天 08:30；设为 "-" 可关闭）
+ai.collect.cron=0 30 8 * * *
+```
+
+> 电子签章为自研 SHA-256 哈希签章（内容哈希 + 签章绑定签名 + 验签码 + 存证链），正式合同签署可对接第三方 CA/电子签章平台；发票识别当前为文本解析模式，可对接外部 OCR 服务；信创适配详见 [docs/xinchuang-adaptation.md](docs/xinchuang-adaptation.md)。
 
 ### 多模型网关（多供应商 / 限流 / 成本预算）
 
@@ -508,6 +522,7 @@ npm run build
 - [AI 时代重构蓝图](docs/ai-oa-refactor-blueprint.md) — 现状审计、目标架构、Phase 1/2/2.5/3 落地记录与路线图
 - [AI 原生工作台 · 产品与 UI 重构方案](docs/ai-oa-ux-refactor.md) — 产品定位、信息架构、设计系统、页面设计与验证
 - [OA 头部厂商产品调研与差距落地](docs/oa-vendor-research.md) — 泛微 e-cology 10 / 蓝凌 EKP V17 产品拆解、真实痛点、差距矩阵与落地清单
+- [信创适配方案](docs/xinchuang-adaptation.md) — 国产 OS/JDK/数据库/中间件/浏览器适配清单、离线部署、等保 2.0 对照与生态合作对接点
 - [界面截图](docs/screenshots/) — 工作台、AI 助理、审批、流程效率分析、审批委托、数据洞察、智能填单、邮件、文件、系统管理、登录页
 
 ## 🗺️ 路线图
