@@ -206,6 +206,29 @@ public class AIAssistantController {
         return ResponseEntity.ok(result);
     }
 
+    @PostMapping("/messages/{id}/feedback")
+    public ResponseEntity<Map<String, Object>> feedback(@PathVariable("id") Long id,
+            @RequestBody Map<String, Object> body, HttpSession session) {
+        Long userId = currentUserId(session);
+        if (userId == null) {
+            return ResponseEntity.ok(error("请先登录"));
+        }
+        int rating = 0;
+        if (body != null && body.get("rating") != null) {
+            try {
+                rating = Integer.parseInt(String.valueOf(body.get("rating")));
+            } catch (NumberFormatException ignored) {
+                rating = 0;
+            }
+        }
+        String comment = body == null || body.get("comment") == null ? null : String.valueOf(body.get("comment"));
+        boolean saved = agentService.feedback(userId, id, rating, comment);
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("success", saved);
+        result.put("message", saved ? "感谢反馈" : "反馈失败");
+        return ResponseEntity.ok(result);
+    }
+
     @GetMapping("/status")
     public ResponseEntity<Map<String, Object>> status() {
         boolean configured = agentService.isConfigured();

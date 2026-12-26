@@ -18,6 +18,8 @@ import javax.annotation.PreDestroy;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
@@ -67,6 +69,9 @@ public class AiAgentService {
     private final AiConversationPinRepository pinRepository;
     private final BriefingService briefingService;
     private final OaToolSupport support;
+
+    @Autowired(required = false)
+    private JdbcTemplate jdbc;
 
     private final ExecutorService executor = Executors.newFixedThreadPool(4, r -> {
         Thread t = new Thread(r, "ai-agent");
@@ -196,19 +201,21 @@ public class AiAgentService {
         String summary = null;
         String generatedBy = "rule";
         if (llmClient.isConfigured()) {
-            try {
-                List<Map<String, Object>> messages = new ArrayList<>();
-                messages.add(message("system", "你是 OASYS 的 AI 办公助理。请根据提供的 JSON 数据，用简体中文为当前用户生成一份简洁、可执行的今日工作简报。"
-                        + "要求：1) 开头一句话问候并点明日期；2) 按「待办任务 / 待我审批 / 日程 / 通知 / 考勤」分点，没有内容的项可省略；"
-                        + "3) 突出逾期和紧急事项；4) 结尾给出一条最优先的行动建议；5) 使用 Markdown，不要编造数据中没有的信息。"));
-                messages.add(message("user", "请根据以下数据生成今日简报：\n" + JSON.toJSONString(data)));
-                LlmResponse response = llmClient.chat(messages, null, null);
-                if (response.getContent() != null && !response.getContent().trim().isEmpty()) {
-                    summary = response.getContent().trim();
-                    generatedBy = "ai";
+            for (int attempt = 0; attempt < 2 && summary == null; attempt++) {
+                try {
+                    List<Map<String, Object>> messages = new ArrayList<>();
+                    messages.add(message("system", "你是 OASYS 的 AI 办公助理。请根据提供的 JSON 数据，用简体中文为当前用户生成一份简洁、可执行的今日工作简报。"
+                            + "要求：1) 开头一句话问候并点明日期；2) 按「待办任务 / 待我审批 / 日程 / 通知 / 考勤」分点，没有内容的项可省略；"
+                            + "3) 突出逾期和紧急事项；4) 结尾给出一条最优先的行动建议；5) 使用 Markdown，不要编造数据中没有的信息。"));
+                    messages.add(message("user", "请根据以下数据生成今日简报：\n" + JSON.toJSONString(data)));
+                    LlmResponse response = llmClient.chat(messages, null, null);
+                    if (response.getContent() != null && !response.getContent().trim().isEmpty()) {
+                        summary = response.getContent().trim();
+                        generatedBy = "ai";
+                    }
+                } catch (Exception e) {
+                    logger.warn("AI briefing generation attempt {} failed: {}", attempt + 1, e.getMessage());
                 }
-            } catch (Exception e) {
-                logger.warn("AI briefing generation failed, falling back to rule-based summary: {}", e.getMessage());
             }
         }
         if (summary == null) {
@@ -286,6 +293,21 @@ public class AiAgentService {
         if (conversation == null) {
             return new ArrayList<>();
         }
+        Map<Long, Integer> feedback = new java.util.HashMap<>();
+        if (jdbc != null) {
+            try {
+                for (Map<String, Object> row : jdbc.queryForList(
+                        "SELECT message_id, rating FROM ai_message_feedback WHERE user_id = ?", userId)) {
+                    Object id = row.get("message_id");
+                    Object rating = row.get("rating");
+                    if (id instanceof Number && rating instanceof Number) {
+                        feedback.put(((Number) id).longValue(), ((Number) rating).intValue());
+                    }
+                }
+            } catch (Exception ignored) {
+                // feedback table may not exist yet
+            }
+        }
         List<Map<String, Object>> rows = new ArrayList<>();
         for (AiMessage m : messageRepository.findByConversationIdOrderByIdAsc(conversationId)) {
             if (!"user".equals(m.getRole()) && !"assistant".equals(m.getRole())) {
@@ -294,10 +316,37 @@ public class AiAgentService {
             if ("assistant".equals(m.getRole()) && (m.getContent() == null || m.getContent().trim().isEmpty())) {
                 continue;
             }
-            rows.add(OaToolSupport.map("id", m.getId(), "role", m.getRole(), "content", m.getContent(),
-                    "createdAt", OaToolSupport.formatDateTime(m.getCreatedAt())));
+            Map<String, Object> row = OaToolSupport.map("id", m.getId(), "role", m.getRole(), "content", m.getContent(),
+                    "createdAt", OaToolSupport.formatDateTime(m.getCreatedAt()));
+            if ("assistant".equals(m.getRole()) && feedback.containsKey(m.getId())) {
+                row.put("feedback", feedback.get(m.getId()));
+            }
+            rows.add(row);
         }
         return rows;
+    }
+
+    public boolean feedback(Long userId, Long messageId, int rating, String comment) {
+        if (jdbc == null || messageId == null || (rating != 1 && rating != -1)) {
+            return false;
+        }
+        try {
+            Integer owned = jdbc.queryForObject(
+                    "SELECT COUNT(*) FROM ai_message m JOIN ai_conversation c ON c.id = m.conversation_id "
+                            + "WHERE m.id = ? AND c.user_id = ? AND m.role = 'assistant'",
+                    Integer.class, messageId, userId);
+            if (owned == null || owned == 0) {
+                return false;
+            }
+            String safeComment = comment == null ? null : (comment.length() > 480 ? comment.substring(0, 480) : comment);
+            jdbc.update("INSERT INTO ai_message_feedback (message_id, user_id, rating, comment, created_at) "
+                    + "VALUES (?, ?, ?, ?, NOW()) ON DUPLICATE KEY UPDATE rating = VALUES(rating), comment = VALUES(comment), created_at = NOW()",
+                    messageId, userId, rating, safeComment);
+            return true;
+        } catch (Exception e) {
+            logger.warn("Failed to save message feedback: {}", e.getMessage());
+            return false;
+        }
     }
 
     @Transactional
@@ -380,13 +429,13 @@ public class AiAgentService {
             if (content == null || content.trim().isEmpty()) {
                 content = "抱歉，我没有生成有效回复，请换个说法再试一次。";
             }
-            saveAssistantMessage(conversation, content);
-            sink.emit("message", OaToolSupport.map("content", content));
+            AiMessage saved = saveAssistantMessage(conversation, content);
+            sink.emit("message", OaToolSupport.map("content", content, "messageId", saved == null ? null : saved.getId()));
             return content;
         }
         String fallback = "这个请求需要的步骤比较多，我先停在这里。你可以把问题拆小一点再问我。";
-        saveAssistantMessage(conversation, fallback);
-        sink.emit("message", OaToolSupport.map("content", fallback));
+        AiMessage savedFallback = saveAssistantMessage(conversation, fallback);
+        sink.emit("message", OaToolSupport.map("content", fallback, "messageId", savedFallback == null ? null : savedFallback.getId()));
         return fallback;
     }
 
@@ -483,9 +532,10 @@ public class AiAgentService {
         touch(conversation);
     }
 
-    private void saveAssistantMessage(AiConversation conversation, String content) {
-        messageRepository.save(new AiMessage(conversation.getId(), "assistant", content));
+    private AiMessage saveAssistantMessage(AiConversation conversation, String content) {
+        AiMessage saved = messageRepository.save(new AiMessage(conversation.getId(), "assistant", content));
         touch(conversation);
+        return saved;
     }
 
     private void saveAssistantToolCalls(AiConversation conversation, LlmResponse response) {

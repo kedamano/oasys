@@ -13,6 +13,8 @@ import {
   Search,
   Send,
   Sparkles,
+  ThumbsDown,
+  ThumbsUp,
   Trash2,
   X,
 } from 'lucide-react';
@@ -20,6 +22,7 @@ import { api, streamChat } from '../api';
 import { useWorkspace } from '../context';
 import type { Conversation } from '../types';
 import { Markdown } from '../components/Markdown';
+import { useToast } from '../components/Toast';
 
 interface ToolState {
   id: string;
@@ -54,6 +57,8 @@ interface AssistantItem {
   confirmation?: ConfirmationState;
   error?: string;
   streaming: boolean;
+  messageId?: number;
+  feedback?: number;
 }
 
 type ChatItem = UserItem | AssistantItem;
@@ -75,6 +80,7 @@ function nextId(prefix: string) {
 
 export function Assistant() {
   const { me, refreshMe } = useWorkspace();
+  const { toast } = useToast();
   const [searchParams, setSearchParams] = useSearchParams();
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [conversationId, setConversationId] = useState<number | null>(null);
@@ -198,7 +204,12 @@ export function Assistant() {
                 case 'delta':
                   return { ...item, content: item.content + (payload.content || ''), status: '' };
                 case 'message':
-                  return { ...item, content: payload.content || '', status: '' };
+                  return {
+                    ...item,
+                    content: payload.content || '',
+                    status: '',
+                    messageId: payload.messageId ?? item.messageId,
+                  };
                 case 'error':
                   return { ...item, error: payload.message || '服务异常', status: '', streaming: false };
                 default:
@@ -235,6 +246,27 @@ export function Assistant() {
       send(query);
     }
   }, [searchParams, send, setSearchParams]);
+
+  const sendFeedback = async (item: AssistantItem, rating: number) => {
+    if (!item.messageId) {
+      return;
+    }
+    const nextRating = item.feedback === rating ? 0 : rating;
+    try {
+      if (nextRating === 0) {
+        return;
+      }
+      const response = await api.messageFeedback(item.messageId, nextRating);
+      if (!response.success) {
+        toast(response.message || '反馈失败', 'error');
+        return;
+      }
+      updateAssistant(item.id, (current) => ({ ...current, feedback: nextRating }));
+      toast(nextRating === 1 ? '感谢认可，已记录反馈' : '已记录反馈，我们会持续改进', 'success');
+    } catch (error: any) {
+      toast(error?.message || '反馈失败', 'error');
+    }
+  };
 
   const handleConfirm = async (assistantId: string, actionId: number, confirmed: boolean) => {
     updateAssistant(assistantId, (item) => ({
@@ -309,6 +341,8 @@ export function Assistant() {
             status: '',
             tools: [],
             streaming: false,
+            messageId: message.id,
+            feedback: message.feedback,
           });
         }
       }
@@ -588,6 +622,28 @@ export function Assistant() {
                         <span />
                         <span />
                         <span />
+                      </div>
+                    )}
+                    {!item.streaming && !!item.content && !!item.messageId && (
+                      <div className="chat-feedback">
+                        <button
+                          type="button"
+                          className={`feedback-btn ${item.feedback === 1 ? 'active' : ''}`}
+                          onClick={() => sendFeedback(item, 1)}
+                          aria-label="回答有帮助"
+                          title="回答有帮助"
+                        >
+                          <ThumbsUp size={13} />
+                        </button>
+                        <button
+                          type="button"
+                          className={`feedback-btn ${item.feedback === -1 ? 'active' : ''}`}
+                          onClick={() => sendFeedback(item, -1)}
+                          aria-label="回答需改进"
+                          title="回答需改进"
+                        >
+                          <ThumbsDown size={13} />
+                        </button>
                       </div>
                     )}
                   </div>

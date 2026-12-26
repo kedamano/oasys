@@ -97,9 +97,9 @@ public class LoginsController {
         response.setDateHeader("Expires", 0);
         response.setContentType("image/jpeg");
         String verifyCode = VerifyCodeUtils.generateVerifyCode(4);
+        session.setAttribute(CAPTCHA_KEY, verifyCode.toLowerCase());
         int w = 135, h = 40;
         VerifyCodeUtils.outputImage(w, h, response.getOutputStream(), verifyCode);
-        session.setAttribute(CAPTCHA_KEY, verifyCode.toLowerCase());
     }
 
     private String loginError(String message, String userName) {

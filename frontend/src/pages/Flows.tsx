@@ -12,6 +12,7 @@ import {
 import { api } from '../api';
 import { useToast } from '../components/Toast';
 import { Drawer } from '../components/Modal';
+import { FlowTimeline } from '../components/FlowTimeline';
 import type { FlowDetail, FlowItem, ReviewItem } from '../types';
 
 const STATUS_BADGE: Record<number, string> = {
@@ -246,6 +247,15 @@ export function Flows() {
                     {detail.amount != null && <div>报销金额：¥{detail.amount}</div>}
                     {detail.invoices != null && <div>票据张数：{detail.invoices}</div>}
                   </div>
+                </div>
+              </div>
+              <div className="card">
+                <div className="card-header">
+                  <div className="card-title">审批进度</div>
+                  <span className="badge badge-gray">{reviews.length + 1} 个节点</span>
+                </div>
+                <div className="card-body">
+                  <FlowTimeline flow={detail} reviews={reviews} />
                 </div>
               </div>
               <div className="card">

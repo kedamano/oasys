@@ -183,7 +183,18 @@ public class WorkspaceController {
     @GetMapping("/approvals/{processId}/copilot")
     public Map<String, Object> approvalCopilot(@SessionAttribute("userId") Long userId,
             @PathVariable("processId") Long processId) {
-        return copilotService.analyze(userId, processId);
+        Map<String, Object> result = copilotService.analyze(userId, processId);
+        if (Boolean.TRUE.equals(result.get("success")) && result.get("analysis") instanceof Map) {
+            Map<String, Object> analysis = castMap(result.get("analysis"));
+            try {
+                jdbc.update("INSERT INTO ai_copilot_log (process_id, user_id, risk_level, recommendation, created_at) "
+                        + "VALUES (?, ?, ?, ?, NOW())",
+                        processId, userId, analysis.get("riskLevel"), analysis.get("recommendation"));
+            } catch (Exception ignored) {
+                // metrics logging must never break the copilot response
+            }
+        }
+        return result;
     }
 
     @PostMapping("/approvals/{processId}/decision")
@@ -195,7 +206,155 @@ public class WorkspaceController {
         if (body.get("advice") != null) {
             args.put("advice", body.get("advice"));
         }
-        return toolResponse(invoke("approve_process", userId, args));
+        Map<String, Object> result = toolResponse(invoke("approve_process", userId, args));
+        if (Boolean.TRUE.equals(result.get("success"))) {
+            markCopilotDecision(processId, userId, String.valueOf(body.get("decision")));
+        }
+        return result;
+    }
+
+    @PostMapping("/approvals/batch-decision")
+    public Map<String, Object> batchDecision(@SessionAttribute("userId") Long userId,
+            @RequestBody Map<String, Object> body) {
+        String decision = body == null || body.get("decision") == null ? "" : String.valueOf(body.get("decision"));
+        String advice = body == null || body.get("advice") == null ? decision : String.valueOf(body.get("advice"));
+        List<Long> processIds = new ArrayList<>();
+        if (body != null && body.get("processIds") instanceof List) {
+            for (Object id : (List<?>) body.get("processIds")) {
+                if (id instanceof Number) {
+                    processIds.add(((Number) id).longValue());
+                } else if (id != null) {
+                    try {
+                        processIds.add(Long.parseLong(String.valueOf(id)));
+                    } catch (NumberFormatException ignored) {
+                        // skip invalid ids
+                    }
+                }
+            }
+        }
+        Map<String, Object> result = new LinkedHashMap<>();
+        if (!"批准".equals(decision) && !"驳回".equals(decision)) {
+            result.put("success", false);
+            result.put("message", "decision 只能是 批准 或 驳回");
+            return result;
+        }
+        if (processIds.isEmpty()) {
+            result.put("success", false);
+            result.put("message", "请选择要处理的申请");
+            return result;
+        }
+        List<Map<String, Object>> results = new ArrayList<>();
+        int successCount = 0;
+        for (Long processId : processIds) {
+            Map<String, Object> args = new LinkedHashMap<>();
+            args.put("process_id", processId);
+            args.put("decision", decision);
+            args.put("advice", advice);
+            ToolResult tr = invoke("approve_process", userId, args);
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("processId", processId);
+            item.put("success", tr.isSuccess());
+            item.put("summary", tr.getSummary());
+            item.put("error", tr.getError());
+            results.add(item);
+            if (tr.isSuccess()) {
+                successCount++;
+                markCopilotDecision(processId, userId, decision);
+            }
+        }
+        result.put("success", true);
+        result.put("total", processIds.size());
+        result.put("successCount", successCount);
+        result.put("failedCount", processIds.size() - successCount);
+        result.put("results", results);
+        result.put("message", "已处理 " + successCount + "/" + processIds.size() + " 条申请");
+        return result;
+    }
+
+    @GetMapping("/ai-metrics")
+    public Map<String, Object> aiMetrics(@SessionAttribute("userId") Long userId) {
+        boolean manager = isManager(userId);
+        Map<String, Object> result = new LinkedHashMap<>();
+        try {
+            String auditWhere = manager ? "" : " WHERE user_id = " + userId;
+            Map<String, Object> auditRow = jdbc.queryForMap(
+                    "SELECT COUNT(*) AS total, COALESCE(SUM(success), 0) AS success FROM ai_tool_audit" + auditWhere);
+            long toolTotal = num(auditRow.get("total"));
+            long toolSuccess = num(auditRow.get("success"));
+            List<Map<String, Object>> topTools = new ArrayList<>();
+            for (Map<String, Object> row : jdbc.queryForList(
+                    "SELECT tool_name, COUNT(*) AS calls, COALESCE(SUM(success), 0) AS success FROM ai_tool_audit"
+                            + auditWhere + " GROUP BY tool_name ORDER BY calls DESC LIMIT 8")) {
+                Map<String, Object> item = new LinkedHashMap<>();
+                item.put("name", row.get("tool_name"));
+                item.put("calls", num(row.get("calls")));
+                item.put("success", num(row.get("success")));
+                topTools.add(item);
+            }
+
+            String copilotWhere = manager ? "" : " WHERE user_id = " + userId;
+            Map<String, Object> copilotRow = jdbc.queryForMap(
+                    "SELECT COUNT(*) AS total, COALESCE(SUM(decided), 0) AS decided, COALESCE(SUM(adopted), 0) AS adopted "
+                            + "FROM ai_copilot_log" + copilotWhere);
+            long copilotTotal = num(copilotRow.get("total"));
+            long copilotDecided = num(copilotRow.get("decided"));
+            long copilotAdopted = num(copilotRow.get("adopted"));
+
+            long taskTotal;
+            long taskCompleted;
+            if (manager) {
+                taskTotal = count("SELECT COUNT(*) FROM aoa_task_list");
+                taskCompleted = count("SELECT COUNT(*) FROM aoa_task_list WHERE status_id = 7");
+            } else {
+                taskTotal = count("SELECT COUNT(DISTINCT t.task_id) FROM aoa_task_list t "
+                        + "LEFT JOIN aoa_task_user tu ON tu.task_id = t.task_id "
+                        + "WHERE t.task_push_user_id = ? OR tu.task_recive_user_id = ?", userId, userId);
+                taskCompleted = count("SELECT COUNT(DISTINCT t.task_id) FROM aoa_task_list t "
+                        + "LEFT JOIN aoa_task_user tu ON tu.task_id = t.task_id "
+                        + "WHERE t.status_id = 7 AND (t.task_push_user_id = ? OR tu.task_recive_user_id = ?)", userId, userId);
+            }
+
+            String feedbackWhere = manager ? "" : " WHERE user_id = " + userId;
+            Map<String, Object> feedbackRow = jdbc.queryForMap(
+                    "SELECT COALESCE(SUM(CASE WHEN rating = 1 THEN 1 ELSE 0 END), 0) AS up, "
+                            + "COALESCE(SUM(CASE WHEN rating = -1 THEN 1 ELSE 0 END), 0) AS down FROM ai_message_feedback"
+                            + feedbackWhere);
+            long feedbackUp = num(feedbackRow.get("up"));
+            long feedbackDown = num(feedbackRow.get("down"));
+
+            long conversations;
+            long messages;
+            if (manager) {
+                conversations = count("SELECT COUNT(*) FROM ai_conversation");
+                messages = count("SELECT COUNT(*) FROM ai_message");
+            } else {
+                conversations = count("SELECT COUNT(*) FROM ai_conversation WHERE user_id = ?", userId);
+                messages = count("SELECT COUNT(*) FROM ai_message m JOIN ai_conversation c ON c.id = m.conversation_id WHERE c.user_id = ?", userId);
+            }
+
+            result.put("success", true);
+            result.put("scope", manager ? "all" : "mine");
+            result.put("toolCalls", toolTotal);
+            result.put("toolSuccess", toolSuccess);
+            result.put("toolSuccessRate", rate(toolSuccess, toolTotal));
+            result.put("topTools", topTools);
+            result.put("copilotTotal", copilotTotal);
+            result.put("copilotDecided", copilotDecided);
+            result.put("copilotAdopted", copilotAdopted);
+            result.put("copilotAdoptionRate", rate(copilotAdopted, copilotDecided));
+            result.put("taskTotal", taskTotal);
+            result.put("taskCompleted", taskCompleted);
+            result.put("taskClosureRate", rate(taskCompleted, taskTotal));
+            result.put("feedbackUp", feedbackUp);
+            result.put("feedbackDown", feedbackDown);
+            result.put("satisfactionRate", rate(feedbackUp, feedbackUp + feedbackDown));
+            result.put("conversations", conversations);
+            result.put("messages", messages);
+        } catch (Exception e) {
+            result.put("success", false);
+            result.put("message", "加载评测指标失败: " + e.getMessage());
+        }
+        return result;
     }
 
     @GetMapping("/schedule")
@@ -600,5 +759,45 @@ public class WorkspaceController {
 
     private double round(double value) {
         return Math.round(value * 1000000.0) / 1000000.0;
+    }
+
+    private void markCopilotDecision(Long processId, Long userId, String decision) {
+        try {
+            List<Map<String, Object>> rows = jdbc.queryForList(
+                    "SELECT id, recommendation FROM ai_copilot_log WHERE process_id = ? AND user_id = ? AND decided = 0 ORDER BY id DESC LIMIT 1",
+                    processId, userId);
+            if (rows.isEmpty()) {
+                return;
+            }
+            Map<String, Object> row = rows.get(0);
+            String recommendation = row.get("recommendation") == null ? "" : String.valueOf(row.get("recommendation"));
+            boolean approve = "批准".equals(decision);
+            boolean adopted = (approve && recommendation.contains("批准"))
+                    || (!approve && (recommendation.contains("驳回") || recommendation.contains("补充")));
+            jdbc.update("UPDATE ai_copilot_log SET decided = 1, adopted = ?, decided_at = NOW() WHERE id = ?",
+                    adopted ? 1 : 0, toLong(row.get("id")));
+        } catch (Exception ignored) {
+            // metrics logging must never break the decision response
+        }
+    }
+
+    private long count(String sql, Object... args) {
+        try {
+            Long value = jdbc.queryForObject(sql, Long.class, args);
+            return value == null ? 0 : value;
+        } catch (Exception e) {
+            return 0;
+        }
+    }
+
+    private long num(Object value) {
+        if (value instanceof Number) {
+            return ((Number) value).longValue();
+        }
+        return 0;
+    }
+
+    private double rate(long part, long total) {
+        return total <= 0 ? 0 : Math.round(part * 1000.0 / total) / 10.0;
     }
 }

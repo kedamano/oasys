@@ -2263,3 +2263,157 @@ select {
   accent-color: var(--accent);
   cursor: pointer;
 }
+
+/* Batch approval, flow timeline and chat feedback */
+.batch-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--border-muted);
+  background: var(--bg-inset);
+  flex-wrap: wrap;
+}
+
+.select-check {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  border-radius: var(--radius);
+  flex-shrink: 0;
+}
+
+.select-check:hover {
+  background: var(--bg-inset);
+  color: var(--text);
+}
+
+.select-check.checked {
+  color: var(--accent);
+}
+
+.flow-timeline {
+  display: flex;
+  flex-direction: column;
+}
+
+.flow-step {
+  display: flex;
+  gap: 12px;
+  min-height: 52px;
+}
+
+.flow-step-rail {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 26px;
+  flex-shrink: 0;
+}
+
+.flow-step-dot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--bg-inset);
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+  flex-shrink: 0;
+}
+
+.flow-step.done .flow-step-dot {
+  background: var(--success-subtle);
+  border-color: var(--success);
+  color: var(--success);
+}
+
+.flow-step.rejected .flow-step-dot {
+  background: var(--danger-subtle);
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+.flow-step.active .flow-step-dot,
+.flow-step.pending .flow-step-dot {
+  background: var(--warning-subtle);
+  border-color: var(--warning);
+  color: var(--warning);
+}
+
+.flow-step-line {
+  flex: 1;
+  width: 2px;
+  background: var(--border-muted);
+  margin: 4px 0;
+}
+
+.flow-step-body {
+  padding-bottom: 16px;
+  min-width: 0;
+  flex: 1;
+}
+
+.flow-step-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  font-size: 13px;
+  flex-wrap: wrap;
+}
+
+.flow-step-meta {
+  font-size: 12px;
+  color: var(--text-secondary);
+  margin-top: 2px;
+}
+
+.flow-step-desc {
+  font-size: 12px;
+  color: var(--text-secondary);
+  margin-top: 4px;
+  padding: 6px 10px;
+  border-radius: var(--radius);
+  background: var(--bg-inset);
+}
+
+.chat-feedback {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 8px;
+}
+
+.feedback-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.feedback-btn:hover {
+  background: var(--bg-inset);
+  color: var(--text);
+}
+
+.feedback-btn.active {
+  color: var(--accent);
+  background: var(--accent-subtle);
+  border-color: var(--accent);
+}

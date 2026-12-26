@@ -133,3 +133,27 @@ CREATE TABLE IF NOT EXISTS ai_role_tool (
   updated_at DATETIME DEFAULT NULL,
   PRIMARY KEY (role_id, tool_name)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS ai_message_feedback (
+  message_id BIGINT NOT NULL,
+  user_id BIGINT NOT NULL,
+  rating TINYINT NOT NULL,
+  comment VARCHAR(500) DEFAULT NULL,
+  created_at DATETIME NOT NULL,
+  PRIMARY KEY (message_id, user_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS ai_copilot_log (
+  id BIGINT NOT NULL AUTO_INCREMENT,
+  process_id BIGINT NOT NULL,
+  user_id BIGINT NOT NULL,
+  risk_level VARCHAR(20) DEFAULT NULL,
+  recommendation VARCHAR(120) DEFAULT NULL,
+  created_at DATETIME NOT NULL,
+  decided TINYINT(1) NOT NULL DEFAULT 0,
+  adopted TINYINT(1) NOT NULL DEFAULT 0,
+  decided_at DATETIME DEFAULT NULL,
+  PRIMARY KEY (id),
+  KEY idx_ai_copilot_process (process_id),
+  KEY idx_ai_copilot_user (user_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

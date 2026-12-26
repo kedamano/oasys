@@ -8,9 +8,11 @@ import type {
   AdminStatus,
   AdminType,
   AdminUser,
+  AiMetrics,
   AiUsage,
   AttendanceData,
   AuditRow,
+  BatchDecisionResult,
   BriefingResponse,
   Catalog,
   ChatMessage,
@@ -92,6 +94,12 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ decision, advice }),
     }),
+  batchDecide: (processIds: number[], decision: string, advice: string) =>
+    request<BatchDecisionResult>('/api/workspace/approvals/batch-decision', {
+      method: 'POST',
+      body: JSON.stringify({ processIds, decision, advice }),
+    }),
+  aiMetrics: () => request<AiMetrics>('/api/workspace/ai-metrics'),
   schedule: (start?: string, end?: string) =>
     request<ToolResponse<ScheduleData>>(
       `/api/workspace/schedule${start ? `?start_date=${encodeURIComponent(start)}&end_date=${encodeURIComponent(end || start)}` : ''}`,
@@ -309,6 +317,11 @@ export const api = {
     }),
   confirm: (actionId: number, confirmed: boolean) =>
     request<any>('/ai/confirm', { method: 'POST', body: JSON.stringify({ actionId, confirmed }) }),
+  messageFeedback: (messageId: number, rating: number, comment?: string) =>
+    request<{ success: boolean; message?: string }>(`/ai/messages/${messageId}/feedback`, {
+      method: 'POST',
+      body: JSON.stringify({ rating, comment }),
+    }),
 };
 
 export interface StreamHandlers {

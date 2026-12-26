@@ -55,16 +55,16 @@ OASYS 是一个面向 AI 时代的开源 OA 办公自动化系统。它不只是
 | 工作台 · AI 今日简报 | AI 助理 · 流式对话与工具时间线 |
 | --- | --- |
 | ![工作台](docs/screenshots/dashboard.png) | ![AI 助理](docs/screenshots/assistant.png) |
-| **审批 · AI 预审与一键处理** | **数据洞察 · 自然语言问数** |
-| ![审批](docs/screenshots/approvals.png) | ![数据洞察](docs/screenshots/insights.png) |
-| **智能填单 · 一段话自动填表** | **工具权限 · 角色 → 工具矩阵** |
-| ![智能填单](docs/screenshots/smart-form.png) | ![工具权限](docs/screenshots/tool-permissions.png) |
-| **系统管理 · 用户/部门/职位/角色** | **AI 审计 · 模型网关与主动推送** |
-| ![系统管理](docs/screenshots/admin.png) | ![AI 审计](docs/screenshots/audit.png) |
-| **邮件 · 收件箱/已发送/草稿/星标** | **文件 · 个人云盘上传下载** |
-| ![邮件](docs/screenshots/mail.png) | ![文件](docs/screenshots/files.png) |
-| **全新登录页** | **更多页面** |
-| ![登录页](docs/screenshots/login.png) | 便签、讨论、计划、流程管理、个人中心、考勤、日程、通知、通讯录等 20+ 页面，全部统一设计系统 |
+| **审批 · 批量审批与 AI 预审** | **审批流可视化 · 审批进度时间线** |
+| ![审批](docs/screenshots/approvals.png) | ![审批流](docs/screenshots/flow-timeline.png) |
+| **数据洞察 · 自然语言问数** | **智能填单 · 一段话自动填表** |
+| ![数据洞察](docs/screenshots/insights.png) | ![智能填单](docs/screenshots/smart-form.png) |
+| **工具权限 · 角色 → 工具矩阵** | **AI 审计 · 模型网关 / 质量评测 / 主动推送** |
+| ![工具权限](docs/screenshots/tool-permissions.png) | ![AI 审计](docs/screenshots/audit.png) |
+| **系统管理 · 用户/部门/职位/角色** | **邮件 · 收件箱/已发送/草稿/星标** |
+| ![系统管理](docs/screenshots/admin.png) | ![邮件](docs/screenshots/mail.png) |
+| **文件 · 个人云盘上传下载** | **全新登录页** |
+| ![文件](docs/screenshots/files.png) | ![登录页](docs/screenshots/login.png) |
 
 ## ✨ 功能特性
 
@@ -89,7 +89,11 @@ OASYS 是一个面向 AI 时代的开源 OA 办公自动化系统。它不只是
 - **统一设计系统**：参考 GitHub Primer / Linear / Vercel / Ant Design，Light / Dark 双主题、CSS Tokens、响应式布局。
 - **全局 ⌘K 命令面板**：搜索页面或直接输入问题问 AI。
 - **工作台**：AI 今日简报、待办/审批/通知/日程统计、需要关注提醒、今日日程、快捷操作。
-- **全模块页面**：任务、审批（AI 预审 + 智能填单）、日程、考勤、通知、通讯录（同事通讯录 + 地址簿）、邮件、文件、便签、讨论、计划、流程管理、数据洞察、个人中心、系统管理、AI 审计。
+- **全模块页面**：任务、审批（AI 预审 + 智能填单 + 批量审批）、日程、考勤、通知、通讯录（同事通讯录 + 地址簿）、邮件、文件、便签、讨论、计划、流程管理（审批进度时间线）、数据洞察、个人中心、系统管理、AI 审计。
+- **审批增强**：待我审批支持多选与批量批准/驳回；「我发起的」与流程详情提供审批进度时间线（提交 → 审批节点 → 结果）。
+- **AI 评测体系**：AI 助理回答支持 👍/👎 反馈；AI 审计页展示工具调用成功率、AI 预审采纳率、任务闭环率、用户满意度与工具调用排行。
+- **移动端 PWA**：支持安装到桌面/主屏幕，Service Worker 缓存离线壳与静态资源，响应式布局适配手机。
+- **性能优化**：前端路由级懒加载（主包从 550KB 降至 300KB）、移除旧版静态资源与拦截器冗余查询、修复验证码会话偶发丢失问题。
 - **全新登录页**：`/app/login.html`，品牌渐变面板 + 登录卡片 + 验证码 + 错误提示。
 
 ### 🏢 企业级 OA 能力
@@ -426,8 +430,8 @@ oasys/
 │   ├── services/           # 业务逻辑层
 │   └── common/             # 公共组件
 ├── src/main/resources/
-│   ├── static/app/         # 新前端构建产物（工作台 SPA + 登录页）
-│   ├── static/             # 其余静态资源
+│   ├── static/app/         # 新前端构建产物（工作台 SPA + 登录页 + manifest + 图标）
+│   ├── static/sw.js        # Service Worker（PWA 离线壳）
 │   ├── db/                 # AI Agent 表结构与知识库种子数据
 │   └── application.properties
 ├── frontend/               # AI 原生工作台（React + TypeScript + Vite）
@@ -469,9 +473,9 @@ npm run build
 - [x] **主动推送**：定时任务生成每日简报/待办提醒，接入站内信、邮件与 IM Webhook（钉钉/企业微信/飞书/通用 JSON），支持去重与推送日志
 - [x] **多模型网关增强**：多供应商（智谱 / DeepSeek / 通义千问 / 私有化）路由与降级、RPM 限流、每日 Token 预算、成本核算与状态看板
 - [x] **工具级权限**：角色 → 可用工具矩阵配置；审计看板按角色筛选
-- [ ] **审批增强**：批量审批、审批流可视化
-- [ ] **移动端**：PWA / 小程序，支持审批与简报推送
-- [ ] **评测体系**：工具调用准确率、任务闭环率、AI 预审采纳率、用户满意度
+- [x] **审批增强**：批量审批、审批流可视化（审批进度时间线）
+- [x] **移动端 PWA**：可安装到主屏幕、离线壳缓存、响应式适配（小程序待做）
+- [x] **评测体系**：工具调用成功率、AI 预审采纳率、任务闭环率、用户满意度（消息反馈）
 
 ## 🤝 参与贡献
 

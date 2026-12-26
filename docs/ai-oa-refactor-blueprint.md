@@ -257,6 +257,14 @@ src/main/resources/static/css/ai-assistant.css                        # 增强
 - **工具级权限**：新增 `ToolPermissionService` 与 `ai_role_tool` 表；`AiToolRegistry.definitions(roleId)` 按角色过滤暴露给模型的工具，`execute` 对越权调用返回明确错误并写入审计；`ToolContext` 增加 `roleId`；系统管理新增「工具权限」tab（角色 × 工具矩阵，保存/恢复全部权限）；审计接口支持 `roleId` / `scope=all` 按角色筛选，审计行展示用户与角色。
 - **验证**：后端 36 个单元测试全部通过（新增 `ToolPermissionTest`）；真实环境验证推送简报/提醒到站内信与邮件成功、推送日志与去重、供应商状态（智谱 GLM 正常、限流 60 次/分钟、预算 2,000,000）、AI 对话经多供应商网关正常调用工具、工具权限保存/恢复、审计按角色筛选。
 
+### 4.12 体验与质量优化：审批增强、AI 评测、PWA 与性能（本次追加）
+
+- **审批增强**：新增 `POST /api/workspace/approvals/batch-decision` 批量审批接口（逐条调用 `approve_process` 并汇总成功/失败结果）；审批页支持多选、全选与批量批准/驳回；新增 `FlowTimeline` 组件在流程详情与「我发起的」抽屉中展示审批进度时间线（提交 → 审批节点 → 结果）。
+- **AI 评测体系**：新增 `ai_message_feedback`、`ai_copilot_log` 表；AI 助理回答支持 👍/👎 反馈（`POST /ai/messages/{id}/feedback`）；审批 Copilot 预审记录与决策采纳自动关联；新增 `GET /api/workspace/ai-metrics` 输出工具调用成功率、AI 预审采纳率、任务闭环率、用户满意度、会话/消息量与工具调用排行；AI 审计页新增「AI 质量评测」卡片。
+- **移动端 PWA**：新增 `manifest.webmanifest`、应用图标与 `static/sw.js`（离线壳 + 静态资源缓存），`index.html` 增加 manifest / apple-touch-icon / 主题色，生产环境自动注册 Service Worker。
+- **性能与稳定性**：前端路由级懒加载（`React.lazy` + `Suspense`），主包从约 550KB 降至约 300KB；删除旧版静态资源（bootstrap / easyui / css / js / images / plugins，约 10MB）并简化拦截器（移除旧菜单权限查询与调试日志）；修复验证码接口在写入图片后才创建会话导致偶发丢失 JSESSIONID 的问题；今日简报生成失败自动重试一次。
+- **验证**：后端 36 个单元测试全部通过；真实环境验证批量审批（非法 ID 返回失败明细）、Copilot 预审日志与指标、消息反馈与满意度、AI 质量评测指标（工具成功率 100%、任务闭环率 48.1%、满意度 100%）、PWA 资源（`/sw.js`、`/app/manifest.webmanifest`、图标）均 200，审批/流程时间线/审计页 UI 截图验证通过。
+
 ---
 
 ## 5. 后续路线图

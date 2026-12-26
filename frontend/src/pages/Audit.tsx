@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Activity, BellRing, Check, Cpu, Gauge, RefreshCw, Send, ShieldCheck, Wallet, X, Zap } from 'lucide-react';
+import { Activity, BellRing, Check, Cpu, Gauge, RefreshCw, Send, ShieldCheck, Target, Wallet, X, Zap } from 'lucide-react';
 import { api } from '../api';
 import { useToast } from '../components/Toast';
-import type { AiUsage, AuditRow, PushLog, PushSettings } from '../types';
+import type { AiMetrics, AiUsage, AuditRow, PushLog, PushSettings } from '../types';
 
 const TOOL_LABELS: Record<string, string> = {
   get_my_profile: '读取个人档案',
@@ -54,6 +54,7 @@ export function Audit() {
   const { toast } = useToast();
   const [audits, setAudits] = useState<AuditRow[]>([]);
   const [usage, setUsage] = useState<AiUsage | null>(null);
+  const [metrics, setMetrics] = useState<AiMetrics | null>(null);
   const [pushSettings, setPushSettings] = useState<PushSettings | null>(null);
   const [pushLogs, setPushLogs] = useState<PushLog[]>([]);
   const [webhookConfigured, setWebhookConfigured] = useState(false);
@@ -78,13 +79,15 @@ export function Audit() {
     async (filter: string) => {
       setLoading(true);
       try {
-        const [usageResponse, settingsResponse, logsResponse] = await Promise.all([
+        const [usageResponse, settingsResponse, logsResponse, metricsResponse] = await Promise.all([
           api.aiUsage(),
           api.pushSettings(),
           api.pushLogs(),
+          api.aiMetrics(),
           loadAudits(filter),
         ]);
         setUsage(usageResponse);
+        setMetrics(metricsResponse);
         setPushSettings(settingsResponse.settings);
         setWebhookConfigured(settingsResponse.webhookConfigured);
         setWebhookType(settingsResponse.webhookType || 'generic');
@@ -288,6 +291,86 @@ export function Audit() {
                       <div className="bar-value">
                         {model.calls} 次 · {Number(model.tokens).toLocaleString('zh-CN')} tokens
                         {model.cost ? ` · ¥${Number(model.cost).toFixed(4)}` : ''}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      </div>
+
+      <div className="card">
+        <div className="card-header">
+          <div className="card-title">
+            <Target size={15} /> AI 质量评测
+          </div>
+          <span className="badge badge-gray">{metrics?.scope === 'all' ? '全局指标' : '我的指标'}</span>
+        </div>
+        <div className="card-body">
+          {loading ? (
+            <div className="stack">
+              <div className="skeleton" style={{ height: 56 }} />
+            </div>
+          ) : (
+            <>
+              <div className="usage-grid">
+                <div className="usage-tile">
+                  <div className="usage-label">工具调用成功率</div>
+                  <div className="usage-value">{metrics?.toolSuccessRate ?? 0}%</div>
+                  <div className="muted" style={{ fontSize: 11, marginTop: 4 }}>
+                    {metrics?.toolSuccess ?? 0} / {metrics?.toolCalls ?? 0} 次成功
+                  </div>
+                </div>
+                <div className="usage-tile">
+                  <div className="usage-label">AI 预审采纳率</div>
+                  <div className="usage-value">{metrics?.copilotAdoptionRate ?? 0}%</div>
+                  <div className="muted" style={{ fontSize: 11, marginTop: 4 }}>
+                    {metrics?.copilotAdopted ?? 0} / {metrics?.copilotDecided ?? 0} 条已决策（共预审 {metrics?.copilotTotal ?? 0} 次）
+                  </div>
+                </div>
+                <div className="usage-tile">
+                  <div className="usage-label">任务闭环率</div>
+                  <div className="usage-value">{metrics?.taskClosureRate ?? 0}%</div>
+                  <div className="muted" style={{ fontSize: 11, marginTop: 4 }}>
+                    {metrics?.taskCompleted ?? 0} / {metrics?.taskTotal ?? 0} 项已完成
+                  </div>
+                </div>
+                <div className="usage-tile">
+                  <div className="usage-label">用户满意度</div>
+                  <div className="usage-value">{metrics?.satisfactionRate ?? 0}%</div>
+                  <div className="muted" style={{ fontSize: 11, marginTop: 4 }}>
+                    👍 {metrics?.feedbackUp ?? 0} · 👎 {metrics?.feedbackDown ?? 0}
+                  </div>
+                </div>
+              </div>
+              <div className="row muted" style={{ gap: 16, flexWrap: 'wrap', fontSize: 12 }}>
+                <span>会话数：{metrics?.conversations ?? 0}</span>
+                <span>消息数：{metrics?.messages ?? 0}</span>
+                <span>工具调用：{metrics?.toolCalls ?? 0} 次</span>
+                <span>AI 预审：{metrics?.copilotTotal ?? 0} 次</span>
+              </div>
+              {!!metrics?.topTools?.length && (
+                <div className="usage-models" style={{ marginTop: 12 }}>
+                  <div className="muted" style={{ fontSize: 12, marginBottom: 8 }}>
+                    工具调用排行
+                  </div>
+                  {metrics.topTools.map((tool) => (
+                    <div className="bar-row" key={tool.name}>
+                      <div className="bar-label" title={tool.name}>
+                        {TOOL_LABELS[tool.name] || tool.name}
+                      </div>
+                      <div className="bar-track">
+                        <div
+                          className="bar-fill bar-fill-top"
+                          style={{
+                            width: `${Math.max(4, (tool.calls / Math.max(1, metrics.topTools[0].calls)) * 100)}%`,
+                          }}
+                        />
+                      </div>
+                      <div className="bar-value">
+                        {tool.calls} 次 · 成功 {tool.success}
                       </div>
                     </div>
                   ))}

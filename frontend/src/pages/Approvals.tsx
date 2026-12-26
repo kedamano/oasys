@@ -3,12 +3,15 @@ import {
   AlertTriangle,
   BookOpen,
   Check,
+  CheckSquare,
   ClipboardCheck,
   Clock,
   FileText,
+  GitBranch,
   Loader2,
   ShieldCheck,
   Sparkles,
+  Square,
   User,
   X,
 } from 'lucide-react';
@@ -17,7 +20,8 @@ import { useWorkspace } from '../context';
 import { useToast } from '../components/Toast';
 import { Drawer, Modal } from '../components/Modal';
 import { Markdown } from '../components/Markdown';
-import type { Approval, CopilotResult, SmartFormResult } from '../types';
+import { FlowTimeline } from '../components/FlowTimeline';
+import type { Approval, CopilotResult, FlowDetail, ReviewItem, SmartFormResult } from '../types';
 
 const STATUS_BADGE: Record<string, string> = {
   未处理: 'badge-yellow',
@@ -54,6 +58,15 @@ export function Approvals() {
   const [smartSubmitting, setSmartSubmitting] = useState(false);
   const [smartResult, setSmartResult] = useState<SmartFormResult | null>(null);
   const [smartFields, setSmartFields] = useState<Record<string, any>>({});
+  const [selected, setSelected] = useState<number[]>([]);
+  const [batchOpen, setBatchOpen] = useState(false);
+  const [batchDecision, setBatchDecision] = useState<'批准' | '驳回'>('批准');
+  const [batchAdvice, setBatchAdvice] = useState('');
+  const [batchSubmitting, setBatchSubmitting] = useState(false);
+  const [flowOpen, setFlowOpen] = useState(false);
+  const [flowLoading, setFlowLoading] = useState(false);
+  const [flowDetail, setFlowDetail] = useState<FlowDetail | null>(null);
+  const [flowReviews, setFlowReviews] = useState<ReviewItem[]>([]);
 
   const openSmartForm = () => {
     setSmartOpen(true);
@@ -186,7 +199,9 @@ export function Approvals() {
     setLoading(true);
     try {
       const [pendingResponse, mineResponse] = await Promise.all([api.approvals('pending'), api.approvals('mine')]);
-      setPending((pendingResponse.data as Approval[]) || []);
+      const nextPending = (pendingResponse.data as Approval[]) || [];
+      setPending(nextPending);
+      setSelected((prev) => prev.filter((id) => nextPending.some((item) => item.processId === id)));
       setMine((mineResponse.data?.processes as Approval[]) || []);
     } catch (error: any) {
       toast(error?.message || '加载审批失败', 'error');
@@ -241,6 +256,71 @@ export function Approvals() {
     }
   };
 
+  const toggleSelect = (processId: number) => {
+    setSelected((prev) => (prev.includes(processId) ? prev.filter((id) => id !== processId) : [...prev, processId]));
+  };
+
+  const toggleSelectAll = () => {
+    setSelected((prev) => (prev.length === pending.length ? [] : pending.map((item) => item.processId)));
+  };
+
+  const openBatch = (nextDecision: '批准' | '驳回') => {
+    setBatchDecision(nextDecision);
+    setBatchAdvice(nextDecision === '批准' ? '同意。' : '请补充相关材料后再提交。');
+    setBatchOpen(true);
+  };
+
+  const submitBatch = async () => {
+    if (selected.length === 0 || batchSubmitting) {
+      return;
+    }
+    setBatchSubmitting(true);
+    try {
+      const response = await api.batchDecide(selected, batchDecision, batchAdvice.trim() || batchDecision);
+      if (!response.success) {
+        toast(response.message || '批量审批失败', 'error');
+        return;
+      }
+      const failed = (response.results || []).filter((item) => !item.success);
+      if (failed.length) {
+        toast(
+          `${response.message}，${failed.length} 条失败：${failed.map((item) => `#${item.processId} ${item.error || ''}`).join('；')}`,
+          'error',
+        );
+      } else {
+        toast(response.message || '批量审批完成', 'success');
+      }
+      setBatchOpen(false);
+      setSelected([]);
+      await load();
+      refreshMe();
+    } catch (error: any) {
+      toast(error?.message || '批量审批失败', 'error');
+    } finally {
+      setBatchSubmitting(false);
+    }
+  };
+
+  const openFlow = async (approval: Approval) => {
+    setFlowOpen(true);
+    setFlowLoading(true);
+    setFlowDetail(null);
+    setFlowReviews([]);
+    try {
+      const response = await api.flowDetail(approval.processId);
+      if (response.success && response.flow) {
+        setFlowDetail(response.flow);
+        setFlowReviews(response.reviews || []);
+      } else {
+        toast(response.message || '流程不存在', 'error');
+      }
+    } catch (error: any) {
+      toast(error?.message || '加载流程失败', 'error');
+    } finally {
+      setFlowLoading(false);
+    }
+  };
+
   const renderPending = () => {
     if (loading) {
       return (
@@ -262,10 +342,35 @@ export function Approvals() {
       );
     }
     return (
-      <div className="list">
-        {pending.map((approval) => (
-          <div className="list-item" key={approval.processId}>
-            <div className="list-main">
+      <>
+        <div className="batch-bar">
+          <button className="btn btn-sm" onClick={toggleSelectAll}>
+            {selected.length === pending.length ? <CheckSquare size={13} /> : <Square size={13} />}
+            {selected.length === pending.length ? '取消全选' : '全选'}
+          </button>
+          <span className="muted" style={{ fontSize: 12 }}>
+            已选 {selected.length} / {pending.length} 条
+          </span>
+          <div style={{ flex: 1 }} />
+          <button className="btn btn-sm btn-success" disabled={selected.length === 0} onClick={() => openBatch('批准')}>
+            <Check size={13} /> 批量批准
+          </button>
+          <button className="btn btn-sm" disabled={selected.length === 0} onClick={() => openBatch('驳回')}>
+            <X size={13} /> 批量驳回
+          </button>
+        </div>
+        <div className="list">
+          {pending.map((approval) => (
+            <div className="list-item" key={approval.processId}>
+              <button
+                type="button"
+                className={`select-check ${selected.includes(approval.processId) ? 'checked' : ''}`}
+                onClick={() => toggleSelect(approval.processId)}
+                aria-label="选择该申请"
+              >
+                {selected.includes(approval.processId) ? <CheckSquare size={16} /> : <Square size={16} />}
+              </button>
+              <div className="list-main">
               <div className="list-title">
                 {approval.title}
                 <span className="badge badge-blue">{approval.type}</span>
@@ -296,7 +401,8 @@ export function Approvals() {
             </div>
           </div>
         ))}
-      </div>
+        </div>
+      </>
     );
   };
 
@@ -323,7 +429,7 @@ export function Approvals() {
     return (
       <div className="list">
         {mine.map((approval) => (
-          <div className="list-item" key={approval.processId}>
+          <div className="list-item" key={approval.processId} style={{ cursor: 'pointer' }} onClick={() => openFlow(approval)}>
             <div className="list-main">
               <div className="list-title">
                 {approval.title}
@@ -338,6 +444,17 @@ export function Approvals() {
                 {approval.days != null && <span>天数：{approval.days}</span>}
               </div>
               {approval.reason && <div className="list-desc">{approval.reason}</div>}
+            </div>
+            <div className="list-actions">
+              <button
+                className="btn btn-sm"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  openFlow(approval);
+                }}
+              >
+                <GitBranch size={13} /> 查看进度
+              </button>
             </div>
           </div>
         ))}
@@ -528,6 +645,80 @@ export function Approvals() {
             <textarea className="textarea" value={advice} onChange={(event) => setAdvice(event.target.value)} />
           </div>
         </Modal>
+      )}
+
+      {batchOpen && (
+        <Modal
+          title={batchDecision === '批准' ? `批量批准 ${selected.length} 条申请` : `批量驳回 ${selected.length} 条申请`}
+          onClose={() => setBatchOpen(false)}
+          footer={
+            <>
+              <button className="btn" onClick={() => setBatchOpen(false)} disabled={batchSubmitting}>
+                取消
+              </button>
+              <button
+                className={`btn ${batchDecision === '批准' ? 'btn-success' : 'btn-danger'}`}
+                onClick={submitBatch}
+                disabled={batchSubmitting}
+              >
+                {batchSubmitting ? '处理中...' : `确认${batchDecision} ${selected.length} 条`}
+              </button>
+            </>
+          }
+        >
+          <div className="stack">
+            <div className="muted" style={{ fontSize: 12 }}>
+              将对已选的 {selected.length} 条待审批申请统一执行「{batchDecision}」，审批意见会写入每条申请。
+            </div>
+            <div className="field">
+              <label className="field-label">审批意见</label>
+              <textarea className="textarea" value={batchAdvice} onChange={(event) => setBatchAdvice(event.target.value)} />
+            </div>
+          </div>
+        </Modal>
+      )}
+
+      {flowOpen && (
+        <Drawer title="流程进度" onClose={() => setFlowOpen(false)}>
+          {flowLoading ? (
+            <div className="stack">
+              <div className="skeleton" style={{ height: 24, width: '60%' }} />
+              <div className="skeleton" style={{ height: 120 }} />
+            </div>
+          ) : flowDetail ? (
+            <div className="stack">
+              <div className="card">
+                <div className="card-body">
+                  <div className="row-between">
+                    <div className="list-title" style={{ fontSize: 16 }}>
+                      {flowDetail.title}
+                    </div>
+                    <span className={`badge ${STATUS_BADGE[flowDetail.statusName || ''] || 'badge-gray'}`}>
+                      {flowDetail.statusName}
+                    </span>
+                  </div>
+                  <div className="list-meta" style={{ marginTop: 8 }}>
+                    <span>类型：{flowDetail.type}</span>
+                    <span>申请人：{flowDetail.applicant || '—'}</span>
+                    <span>申请时间：{flowDetail.applyTime}</span>
+                  </div>
+                  {flowDetail.reason && <div className="list-desc" style={{ marginTop: 8 }}>{flowDetail.reason}</div>}
+                </div>
+              </div>
+              <div className="card">
+                <div className="card-header">
+                  <div className="card-title">审批进度</div>
+                  <span className="badge badge-gray">{flowReviews.length + 1} 个节点</span>
+                </div>
+                <div className="card-body">
+                  <FlowTimeline flow={flowDetail} reviews={flowReviews} />
+                </div>
+              </div>
+            </div>
+          ) : (
+            <div className="muted">流程不存在</div>
+          )}
+        </Drawer>
       )}
 
       {smartOpen && (

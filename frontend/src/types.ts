@@ -585,6 +585,38 @@ export interface ChatMessage {
   role: 'user' | 'assistant';
   content: string;
   createdAt: string;
+  feedback?: number;
+}
+
+export interface AiMetrics {
+  success: boolean;
+  scope?: string;
+  message?: string;
+  toolCalls: number;
+  toolSuccess: number;
+  toolSuccessRate: number;
+  topTools: { name: string; calls: number; success: number }[];
+  copilotTotal: number;
+  copilotDecided: number;
+  copilotAdopted: number;
+  copilotAdoptionRate: number;
+  taskTotal: number;
+  taskCompleted: number;
+  taskClosureRate: number;
+  feedbackUp: number;
+  feedbackDown: number;
+  satisfactionRate: number;
+  conversations: number;
+  messages: number;
+}
+
+export interface BatchDecisionResult {
+  success: boolean;
+  message?: string;
+  total?: number;
+  successCount?: number;
+  failedCount?: number;
+  results?: { processId: number; success: boolean; summary?: string; error?: string }[];
 }
 
 export interface BriefingData {
