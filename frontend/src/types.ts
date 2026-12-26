@@ -634,4 +634,25 @@ export interface BriefingResponse {
   summary: string;
   data: BriefingData;
   generatedBy: string;
+  cached?: boolean;
+}
+
+export interface SearchItem {
+  id: number | null;
+  title: string;
+  subtitle: string;
+}
+
+export interface SearchGroup {
+  type: string;
+  label: string;
+  route: string;
+  items: SearchItem[];
+}
+
+export interface SearchResult {
+  success: boolean;
+  query: string;
+  groups: SearchGroup[];
+  message?: string;
 }

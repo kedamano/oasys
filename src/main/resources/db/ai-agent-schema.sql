@@ -157,3 +157,13 @@ CREATE TABLE IF NOT EXISTS ai_copilot_log (
   KEY idx_ai_copilot_process (process_id),
   KEY idx_ai_copilot_user (user_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS ai_briefing_cache (
+  user_id BIGINT NOT NULL,
+  brief_date DATE NOT NULL,
+  summary MEDIUMTEXT,
+  generated_by VARCHAR(20) DEFAULT NULL,
+  data_json MEDIUMTEXT,
+  created_at DATETIME NOT NULL,
+  PRIMARY KEY (user_id, brief_date)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

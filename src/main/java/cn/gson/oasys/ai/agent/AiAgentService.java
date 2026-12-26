@@ -197,6 +197,16 @@ public class AiAgentService {
     }
 
     public Map<String, Object> briefing(Long userId) {
+        return briefing(userId, false);
+    }
+
+    public Map<String, Object> briefing(Long userId, boolean refresh) {
+        if (!refresh && jdbc != null) {
+            Map<String, Object> cached = cachedBriefing(userId);
+            if (cached != null) {
+                return cached;
+            }
+        }
         Map<String, Object> data = briefingService.collect(userId);
         String summary = null;
         String generatedBy = "rule";
@@ -225,7 +235,50 @@ public class AiAgentService {
         result.put("summary", summary);
         result.put("data", data);
         result.put("generatedBy", generatedBy);
+        result.put("cached", false);
+        cacheBriefing(userId, summary, generatedBy, data);
         return result;
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> cachedBriefing(Long userId) {
+        try {
+            List<Map<String, Object>> rows = jdbc.queryForList(
+                    "SELECT summary, generated_by, data_json FROM ai_briefing_cache WHERE user_id = ? AND brief_date = CURDATE()",
+                    userId);
+            if (rows.isEmpty()) {
+                return null;
+            }
+            Map<String, Object> row = rows.get(0);
+            String summary = row.get("summary") == null ? null : String.valueOf(row.get("summary"));
+            String dataJson = row.get("data_json") == null ? null : String.valueOf(row.get("data_json"));
+            if (summary == null || dataJson == null) {
+                return null;
+            }
+            Map<String, Object> data = (Map<String, Object>) JSON.parse(dataJson);
+            Map<String, Object> result = new LinkedHashMap<>();
+            result.put("summary", summary);
+            result.put("data", data);
+            result.put("generatedBy", row.get("generated_by") == null ? "rule" : String.valueOf(row.get("generated_by")));
+            result.put("cached", true);
+            return result;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private void cacheBriefing(Long userId, String summary, String generatedBy, Map<String, Object> data) {
+        if (jdbc == null) {
+            return;
+        }
+        try {
+            jdbc.update("INSERT INTO ai_briefing_cache (user_id, brief_date, summary, generated_by, data_json, created_at) "
+                    + "VALUES (?, CURDATE(), ?, ?, ?, NOW()) ON DUPLICATE KEY UPDATE summary = VALUES(summary), "
+                    + "generated_by = VALUES(generated_by), data_json = VALUES(data_json), created_at = NOW()",
+                    userId, summary, generatedBy, JSON.toJSONString(data));
+        } catch (Exception e) {
+            logger.warn("Failed to cache briefing: {}", e.getMessage());
+        }
     }
 
     public List<Map<String, Object>> conversations(Long userId) {

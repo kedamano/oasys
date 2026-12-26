@@ -403,6 +403,136 @@ public class WorkspaceController {
         return toolResponse(invoke("search_notices", userId, args));
     }
 
+    @PostMapping("/notices/{id}/read")
+    public Map<String, Object> readNotice(@SessionAttribute("userId") Long userId, @PathVariable("id") Long id) {
+        int updated = jdbc.update(
+                "UPDATE aoa_notice_user_relation SET is_read = 1 WHERE relatin_notice_id = ? AND relatin_user_id = ?",
+                id, userId);
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("success", updated > 0);
+        return result;
+    }
+
+    @PostMapping("/notices/read-all")
+    public Map<String, Object> readAllNotices(@SessionAttribute("userId") Long userId) {
+        int updated = jdbc.update(
+                "UPDATE aoa_notice_user_relation SET is_read = 1 WHERE relatin_user_id = ? AND is_read = 0", userId);
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("success", true);
+        result.put("updated", updated);
+        result.put("message", "已全部标记为已读");
+        return result;
+    }
+
+    @GetMapping("/search")
+    public Map<String, Object> search(@SessionAttribute("userId") Long userId, @RequestParam("q") String query) {
+        String q = query == null ? "" : query.trim();
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("success", true);
+        result.put("query", q);
+        List<Map<String, Object>> groups = new ArrayList<>();
+        if (q.isEmpty()) {
+            result.put("groups", groups);
+            return result;
+        }
+        String like = "%" + q + "%";
+        try {
+            List<Map<String, Object>> items = new ArrayList<>();
+            for (Map<String, Object> row : jdbc.queryForList(
+                    "SELECT t.task_id AS id, t.title, t.end_time, s.status_name FROM aoa_task_list t "
+                            + "LEFT JOIN aoa_status_list s ON s.status_id = t.status_id "
+                            + "WHERE t.title LIKE ? OR t.task_describe LIKE ? ORDER BY t.task_id DESC LIMIT 5",
+                    like, like)) {
+                items.add(searchItem(toLong(row.get("id")), row.get("title"),
+                        (row.get("status_name") == null ? "" : row.get("status_name")) + " · " + fmt(row.get("end_time"))));
+            }
+            addGroup(groups, "tasks", "任务", "/tasks", items);
+
+            items = new ArrayList<>();
+            for (Map<String, Object> row : jdbc.queryForList(
+                    "SELECT p.process_id AS id, p.process_name AS title, p.type_name, s.status_name, u.real_name AS applicant "
+                            + "FROM aoa_process_list p LEFT JOIN aoa_status_list s ON s.status_id = p.status_id "
+                            + "LEFT JOIN aoa_user u ON u.user_id = p.process_user_id "
+                            + "WHERE p.process_name LIKE ? OR p.process_des LIKE ? ORDER BY p.process_id DESC LIMIT 5",
+                    like, like)) {
+                items.add(searchItem(toLong(row.get("id")), row.get("title"),
+                        (row.get("type_name") == null ? "" : row.get("type_name")) + " · "
+                                + (row.get("applicant") == null ? "" : row.get("applicant")) + " · "
+                                + (row.get("status_name") == null ? "" : row.get("status_name"))));
+            }
+            addGroup(groups, "approvals", "审批", "/approvals", items);
+
+            items = new ArrayList<>();
+            for (Map<String, Object> row : jdbc.queryForList(
+                    "SELECT n.notice_id AS id, n.title, n.modify_time, u.is_read FROM aoa_notice_list n "
+                            + "JOIN aoa_notice_user_relation u ON n.notice_id = u.relatin_notice_id "
+                            + "WHERE u.relatin_user_id = ? AND (n.title LIKE ? OR n.content LIKE ?) ORDER BY n.modify_time DESC LIMIT 5",
+                    userId, like, like)) {
+                items.add(searchItem(toLong(row.get("id")), row.get("title"),
+                        (toBool(row.get("is_read")) ? "已读" : "未读") + " · " + fmt(row.get("modify_time"))));
+            }
+            addGroup(groups, "notices", "通知", "/notices", items);
+
+            items = new ArrayList<>();
+            for (Map<String, Object> row : jdbc.queryForList(
+                    "SELECT user_id AS id, real_name AS title, user_name, eamil, user_tel FROM aoa_user "
+                            + "WHERE real_name LIKE ? OR user_name LIKE ? OR eamil LIKE ? OR user_tel LIKE ? LIMIT 5",
+                    like, like, like, like)) {
+                items.add(searchItem(toLong(row.get("id")), row.get("title"),
+                        (row.get("user_name") == null ? "" : row.get("user_name")) + " · "
+                                + (row.get("eamil") == null ? "" : row.get("eamil"))));
+            }
+            addGroup(groups, "contacts", "联系人", "/contacts", items);
+
+            items = new ArrayList<>();
+            for (Map<String, Object> row : jdbc.queryForList(
+                    "SELECT m.mail_id AS id, m.mail_title AS title, m.mail_create_time AS time FROM aoa_in_mail_list m "
+                            + "JOIN aoa_mail_reciver r ON r.mail_id = m.mail_id WHERE r.mail_reciver_id = ? AND r.is_del = 0 AND m.mail_del = 0 "
+                            + "AND (m.mail_title LIKE ? OR m.mail_content LIKE ?) ORDER BY m.mail_create_time DESC LIMIT 5",
+                    userId, like, like)) {
+                items.add(searchItem(toLong(row.get("id")), row.get("title"), fmt(row.get("time"))));
+            }
+            addGroup(groups, "mail", "邮件", "/mail", items);
+
+            items = new ArrayList<>();
+            for (Map<String, Object> row : jdbc.queryForList(
+                    "SELECT note_id AS id, title, create_time AS time FROM aoa_note_list WHERE createman_id = ? AND (title LIKE ? OR content LIKE ?) ORDER BY note_id DESC LIMIT 5",
+                    userId, like, like)) {
+                items.add(searchItem(toLong(row.get("id")), row.get("title"), fmt(row.get("time"))));
+            }
+            addGroup(groups, "notes", "便签", "/notes", items);
+
+            items = new ArrayList<>();
+            for (Map<String, Object> row : jdbc.queryForList(
+                    "SELECT discuss_id AS id, title, create_time AS time FROM aoa_discuss_list WHERE title LIKE ? OR content LIKE ? ORDER BY discuss_id DESC LIMIT 5",
+                    like, like)) {
+                items.add(searchItem(toLong(row.get("id")), row.get("title"), fmt(row.get("time"))));
+            }
+            addGroup(groups, "discuss", "讨论", "/discuss", items);
+
+            items = new ArrayList<>();
+            for (Map<String, Object> row : jdbc.queryForList(
+                    "SELECT plan_id AS id, title, start_time AS time FROM aoa_plan_list WHERE plan_user_id = ? AND (title LIKE ? OR plan_content LIKE ?) ORDER BY plan_id DESC LIMIT 5",
+                    userId, like, like)) {
+                items.add(searchItem(toLong(row.get("id")), row.get("title"), fmt(row.get("time"))));
+            }
+            addGroup(groups, "plans", "计划", "/plans", items);
+
+            items = new ArrayList<>();
+            for (Map<String, Object> row : jdbc.queryForList(
+                    "SELECT file_id AS id, file_name AS title, upload_time AS time FROM aoa_file_list WHERE file_user_id = ? AND file_istrash = 0 AND file_name LIKE ? ORDER BY file_id DESC LIMIT 5",
+                    userId, like)) {
+                items.add(searchItem(toLong(row.get("id")), row.get("title"), fmt(row.get("time"))));
+            }
+            addGroup(groups, "files", "文件", "/files", items);
+        } catch (Exception e) {
+            result.put("success", false);
+            result.put("message", "搜索失败: " + e.getMessage());
+        }
+        result.put("groups", groups);
+        return result;
+    }
+
     @GetMapping("/contacts")
     public Map<String, Object> contacts(@SessionAttribute("userId") Long userId,
             @RequestParam(required = false) String keyword,
@@ -799,5 +929,26 @@ public class WorkspaceController {
 
     private double rate(long part, long total) {
         return total <= 0 ? 0 : Math.round(part * 1000.0 / total) / 10.0;
+    }
+
+    private Map<String, Object> searchItem(Long id, Object title, String subtitle) {
+        Map<String, Object> item = new LinkedHashMap<>();
+        item.put("id", id);
+        item.put("title", title == null ? "" : String.valueOf(title));
+        item.put("subtitle", subtitle == null ? "" : subtitle);
+        return item;
+    }
+
+    private void addGroup(List<Map<String, Object>> groups, String type, String label, String route,
+            List<Map<String, Object>> items) {
+        if (items == null || items.isEmpty()) {
+            return;
+        }
+        Map<String, Object> group = new LinkedHashMap<>();
+        group.put("type", type);
+        group.put("label", label);
+        group.put("route", route);
+        group.put("items", items);
+        groups.add(group);
     }
 }

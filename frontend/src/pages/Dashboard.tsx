@@ -49,10 +49,10 @@ export function Dashboard() {
   const [subSaving, setSubSaving] = useState(false);
   const { toast } = useToast();
 
-  const loadBriefing = useCallback(async () => {
+  const loadBriefing = useCallback(async (refresh = false) => {
     setBriefingLoading(true);
     try {
-      const response = await api.briefing();
+      const response = await api.briefing(refresh);
       setBriefing(response);
     } catch {
       setBriefing(null);
@@ -225,11 +225,11 @@ export function Dashboard() {
                 {briefingLoading
                   ? '正在汇总任务、审批、日程、通知与考勤...'
                   : briefing?.generatedBy === 'ai'
-                    ? '由 AI 根据你的实时工作数据生成'
-                    : '规则版简报（配置 AI 服务后由大模型生成）'}
+                    ? `由 AI 根据你的实时工作数据生成${briefing?.cached ? ' · 今日缓存' : ''}`
+                    : `规则版简报（配置 AI 服务后由大模型生成）${briefing?.cached ? ' · 今日缓存' : ''}`}
               </div>
             </div>
-            <button className="btn btn-sm" onClick={loadBriefing} disabled={briefingLoading}>
+            <button className="btn btn-sm" onClick={() => loadBriefing(true)} disabled={briefingLoading}>
               <RefreshCw size={13} className={briefingLoading ? 'spin' : ''} />
               重新生成
             </button>

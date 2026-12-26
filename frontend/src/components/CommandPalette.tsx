@@ -6,7 +6,6 @@ import {
   CheckSquare,
   ClipboardCheck,
   Clock,
-  ExternalLink,
   Grid3X3,
   LayoutDashboard,
   LogOut,
@@ -15,6 +14,8 @@ import {
   Sparkles,
   Users,
 } from 'lucide-react';
+import { api } from '../api';
+import type { SearchGroup } from '../types';
 
 interface Command {
   id: string;
@@ -25,19 +26,45 @@ interface Command {
   run: () => void;
 }
 
+type FlatItem =
+  | { kind: 'ask' }
+  | { kind: 'command'; command: Command }
+  | { kind: 'result'; group: SearchGroup; index: number };
+
 export function CommandPalette({ open, onClose }: { open: boolean; onClose: () => void }) {
   const navigate = useNavigate();
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
+  const [groups, setGroups] = useState<SearchGroup[]>([]);
+  const [searching, setSearching] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (open) {
       setQuery('');
       setActiveIndex(0);
+      setGroups([]);
       window.setTimeout(() => inputRef.current?.focus(), 30);
     }
   }, [open]);
+
+  useEffect(() => {
+    const q = query.trim();
+    if (!open || q.length < 1) {
+      setGroups([]);
+      setSearching(false);
+      return;
+    }
+    setSearching(true);
+    const timer = window.setTimeout(() => {
+      api
+        .search(q)
+        .then((response) => setGroups(response.groups || []))
+        .catch(() => setGroups([]))
+        .finally(() => setSearching(false));
+    }, 220);
+    return () => window.clearTimeout(timer);
+  }, [open, query]);
 
   const commands = useMemo<Command[]>(() => {
     const go = (path: string) => () => navigate(path);
@@ -53,9 +80,8 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
       { id: 'attendance', label: '考勤', description: '考勤记录与统计', icon: <Clock size={15} />, keywords: 'attendance 考勤 打卡', run: go('/attendance') },
       { id: 'notices', label: '通知', description: '通知公告与未读消息', icon: <Bell size={15} />, keywords: 'notice 通知 公告', run: go('/notices') },
       { id: 'contacts', label: '通讯录', description: '搜索同事联系方式', icon: <Users size={15} />, keywords: 'contact 通讯录 同事', run: go('/contacts') },
-      { id: 'apps', label: '更多应用', description: '邮件、文件、便签等旧版模块', icon: <Grid3X3 size={15} />, keywords: 'apps 应用 更多 邮件 文件', run: go('/apps') },
-      { id: 'audit', label: 'AI 审计', description: '查看 AI 工具调用记录', icon: <ShieldCheck size={15} />, keywords: 'audit 审计 日志', run: go('/audit') },
-      { id: 'legacy', label: '旧版系统', description: '打开传统 OA 首页', icon: <ExternalLink size={15} />, keywords: 'legacy old 旧版 传统', run: external('/index') },
+      { id: 'apps', label: '更多应用', description: '邮件、文件、便签等全部模块', icon: <Grid3X3 size={15} />, keywords: 'apps 应用 更多 邮件 文件', run: go('/apps') },
+      { id: 'audit', label: 'AI 审计', description: '查看 AI 工具调用记录与质量评测', icon: <ShieldCheck size={15} />, keywords: 'audit 审计 日志', run: go('/audit') },
       { id: 'logout', label: '退出登录', description: '结束当前会话', icon: <LogOut size={15} />, keywords: 'logout 退出 登录', run: external('/loginout') },
     ];
   }, [navigate]);
@@ -74,7 +100,16 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
   }, [commands, query]);
 
   const showAskAi = query.trim().length > 0;
-  const total = filtered.length + (showAskAi ? 1 : 0);
+
+  const flat = useMemo<FlatItem[]>(() => {
+    const items: FlatItem[] = [];
+    if (showAskAi) {
+      items.push({ kind: 'ask' });
+    }
+    filtered.forEach((command) => items.push({ kind: 'command', command }));
+    groups.forEach((group) => group.items.forEach((_, index) => items.push({ kind: 'result', group, index })));
+    return items;
+  }, [filtered, groups, showAskAi]);
 
   useEffect(() => {
     setActiveIndex(0);
@@ -84,19 +119,23 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
     return null;
   }
 
-  const runIndex = (index: number) => {
-    if (showAskAi && index === 0) {
+  const runItem = (item: FlatItem | undefined) => {
+    if (!item) {
+      return;
+    }
+    if (item.kind === 'ask') {
       const question = query.trim();
       onClose();
       navigate(`/assistant?q=${encodeURIComponent(question)}`);
       return;
     }
-    const commandIndex = showAskAi ? index - 1 : index;
-    const command = filtered[commandIndex];
-    if (command) {
+    if (item.kind === 'command') {
       onClose();
-      command.run();
+      item.command.run();
+      return;
     }
+    onClose();
+    navigate(item.group.route);
   };
 
   return (
@@ -115,19 +154,19 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
             ref={inputRef}
             className="cmdk-input"
             style={{ borderBottom: 'none', paddingLeft: 4 }}
-            placeholder="搜索页面、功能，或直接输入问题问 AI..."
+            placeholder="搜索任务、审批、通知、联系人、邮件、便签，或直接输入问题问 AI..."
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             onKeyDown={(event) => {
               if (event.key === 'ArrowDown') {
                 event.preventDefault();
-                setActiveIndex((index) => (total ? (index + 1) % total : 0));
+                setActiveIndex((index) => (flat.length ? (index + 1) % flat.length : 0));
               } else if (event.key === 'ArrowUp') {
                 event.preventDefault();
-                setActiveIndex((index) => (total ? (index - 1 + total) % total : 0));
+                setActiveIndex((index) => (flat.length ? (index - 1 + flat.length) % flat.length : 0));
               } else if (event.key === 'Enter') {
                 event.preventDefault();
-                runIndex(activeIndex);
+                runItem(flat[activeIndex]);
               } else if (event.key === 'Escape') {
                 onClose();
               }
@@ -139,12 +178,16 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
             <button
               className={`cmdk-item ${activeIndex === 0 ? 'active' : ''}`}
               onMouseEnter={() => setActiveIndex(0)}
-              onClick={() => runIndex(0)}
+              onClick={() => runItem({ kind: 'ask' })}
             >
               <Sparkles size={15} />
               <span>问 AI：{query.trim()}</span>
               <span className="cmdk-item-desc">Enter</span>
             </button>
+          )}
+
+          {filtered.length > 0 && (
+            <div className="cmdk-section">{showAskAi ? '页面与功能' : '页面与功能'}</div>
           )}
           {filtered.map((command, index) => {
             const itemIndex = showAskAi ? index + 1 : index;
@@ -153,7 +196,7 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
                 key={command.id}
                 className={`cmdk-item ${activeIndex === itemIndex ? 'active' : ''}`}
                 onMouseEnter={() => setActiveIndex(itemIndex)}
-                onClick={() => runIndex(itemIndex)}
+                onClick={() => runItem({ kind: 'command', command })}
               >
                 {command.icon}
                 <span>{command.label}</span>
@@ -161,9 +204,46 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
               </button>
             );
           })}
+
+          {groups.map((group) => {
+            const startIndex = flat.findIndex((item) => item.kind === 'result' && item.group.type === group.type);
+            return (
+              <div key={group.type}>
+                <div className="cmdk-section">
+                  {group.label}
+                  <span className="badge badge-gray">{group.items.length}</span>
+                </div>
+                {group.items.map((item, index) => {
+                  const itemIndex = startIndex + index;
+                  return (
+                    <button
+                      key={`${group.type}-${item.id ?? index}`}
+                      className={`cmdk-item ${activeIndex === itemIndex ? 'active' : ''}`}
+                      onMouseEnter={() => setActiveIndex(itemIndex)}
+                      onClick={() => runItem({ kind: 'result', group, index })}
+                    >
+                      <span className="cmdk-result-title">{item.title}</span>
+                      <span className="cmdk-item-desc">{item.subtitle}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            );
+          })}
+
+          {searching && (
+            <div className="muted" style={{ padding: '8px 14px', fontSize: 12 }}>
+              正在搜索...
+            </div>
+          )}
           {!showAskAi && filtered.length === 0 && (
             <div className="empty" style={{ padding: '24px 12px' }}>
               没有匹配的功能
+            </div>
+          )}
+          {showAskAi && !searching && filtered.length === 0 && groups.length === 0 && (
+            <div className="muted" style={{ padding: '8px 14px', fontSize: 12 }}>
+              没有找到匹配的业务数据，按 Enter 直接问 AI
             </div>
           )}
         </div>

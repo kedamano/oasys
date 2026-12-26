@@ -6,7 +6,9 @@ import java.net.URLEncoder;
 import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
 import java.util.Date;
+import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.ConcurrentHashMap;
 
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
@@ -38,6 +40,15 @@ public class LoginsController {
     public static final String CAPTCHA_KEY = "session_captcha";
 
     private static final String LOGIN_PAGE = "/app/login.html";
+    private static final int MAX_FAILURES = 5;
+    private static final long LOCK_MILLIS = 10 * 60 * 1000L;
+
+    private final Map<String, Attempt> attempts = new ConcurrentHashMap<>();
+
+    private static class Attempt {
+        int failures;
+        long lockedUntil;
+    }
 
     @RequestMapping(value = "logins", method = RequestMethod.GET)
     public String login(HttpServletRequest request) {
@@ -60,14 +71,24 @@ public class LoginsController {
         String userName = req.getParameter("userName") == null ? "" : req.getParameter("userName").trim();
         String password = req.getParameter("password") == null ? "" : req.getParameter("password");
         String ca = req.getParameter("code") == null ? "" : req.getParameter("code").trim().toLowerCase();
+        String attemptKey = userName.toLowerCase() + "|" + (req.getRemoteAddr() == null ? "" : req.getRemoteAddr());
+        Attempt attempt = attempts.computeIfAbsent(attemptKey, k -> new Attempt());
+        synchronized (attempt) {
+            if (attempt.lockedUntil > System.currentTimeMillis()) {
+                long minutes = Math.max(1, (attempt.lockedUntil - System.currentTimeMillis()) / 60000 + 1);
+                return loginError("登录失败次数过多，请 " + minutes + " 分钟后再试", userName);
+            }
+        }
         String sessionCode = (String) req.getSession().getAttribute(CAPTCHA_KEY);
         if (sessionCode == null || !ca.equals(sessionCode.toLowerCase())) {
             return loginError("验证码输入错误，请重新输入", userName);
         }
         User user = uDao.findOneUser(userName, password);
         if (Objects.isNull(user)) {
+            recordFailure(attemptKey);
             return loginError("账号或密码错误", userName);
         }
+        attempts.remove(attemptKey);
         if (user.getIsLock() == 1) {
             return loginError("账号已被冻结，请联系管理员", userName);
         }
@@ -100,6 +121,17 @@ public class LoginsController {
         session.setAttribute(CAPTCHA_KEY, verifyCode.toLowerCase());
         int w = 135, h = 40;
         VerifyCodeUtils.outputImage(w, h, response.getOutputStream(), verifyCode);
+    }
+
+    private void recordFailure(String key) {
+        Attempt attempt = attempts.computeIfAbsent(key, k -> new Attempt());
+        synchronized (attempt) {
+            attempt.failures++;
+            if (attempt.failures >= MAX_FAILURES) {
+                attempt.lockedUntil = System.currentTimeMillis() + LOCK_MILLIS;
+                attempt.failures = 0;
+            }
+        }
     }
 
     private String loginError(String message, String userName) {

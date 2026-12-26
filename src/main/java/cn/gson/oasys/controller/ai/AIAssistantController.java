@@ -113,13 +113,14 @@ public class AIAssistantController {
     }
 
     @GetMapping("/briefing")
-    public ResponseEntity<Map<String, Object>> briefing(HttpSession session) {
+    public ResponseEntity<Map<String, Object>> briefing(@RequestParam(required = false, defaultValue = "false") boolean refresh,
+            HttpSession session) {
         Long userId = currentUserId(session);
         if (userId == null) {
             return ResponseEntity.ok(error("请先登录"));
         }
         try {
-            return ResponseEntity.ok(agentService.briefing(userId));
+            return ResponseEntity.ok(agentService.briefing(userId, refresh));
         } catch (Exception e) {
             logger.error("AI briefing failed for user {}", userId, e);
             return ResponseEntity.ok(error("生成简报失败，请稍后重试"));

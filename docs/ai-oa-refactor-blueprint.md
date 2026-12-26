@@ -265,6 +265,16 @@ src/main/resources/static/css/ai-assistant.css                        # 增强
 - **性能与稳定性**：前端路由级懒加载（`React.lazy` + `Suspense`），主包从约 550KB 降至约 300KB；删除旧版静态资源（bootstrap / easyui / css / js / images / plugins，约 10MB）并简化拦截器（移除旧菜单权限查询与调试日志）；修复验证码接口在写入图片后才创建会话导致偶发丢失 JSESSIONID 的问题；今日简报生成失败自动重试一次。
 - **验证**：后端 36 个单元测试全部通过；真实环境验证批量审批（非法 ID 返回失败明细）、Copilot 预审日志与指标、消息反馈与满意度、AI 质量评测指标（工具成功率 100%、任务闭环率 48.1%、满意度 100%）、PWA 资源（`/sw.js`、`/app/manifest.webmanifest`、图标）均 200，审批/流程时间线/审计页 UI 截图验证通过。
 
+### 4.13 第三批优化：全局搜索、简报缓存、通知已读、登录限流、健康检查与工程化（本次追加）
+
+- **全局搜索**：`WorkspaceController` 新增 `GET /api/workspace/search?q=`，跨任务、审批、通知、联系人、邮件、便签、讨论、计划、文件 9 类数据检索，按模块分组返回 `{groups:[{type,label,route,items:[{id,title,subtitle}]}]}`；`CommandPalette` 重写为 220ms 防抖实时搜索，分组展示业务结果（含「问 AI」与页面命令），支持键盘上下/回车导航与点击跳转。
+- **简报缓存**：新增 `ai_briefing_cache` 表（`user_id` + `brief_date` 主键）；`AiAgentService.briefing(userId, refresh)` 先查当日缓存命中即返回 `cached:true`，未命中生成后 upsert；`GET /ai/briefing?refresh=true` 强制重新生成；工作台简报展示「今日缓存」标识。
+- **通知已读**：新增 `POST /api/workspace/notices/{id}/read` 与 `POST /api/workspace/notices/read-all`；通知页点击条目或「标为已读」即时更新状态与未读计数，并刷新侧边栏角标。
+- **登录失败限流**：`LoginsController` 按 `userName|remoteAddr` 统计密码错误次数，连续 5 次锁定 10 分钟并提示「登录失败次数过多，请 N 分钟后再试」，成功登录清零（内存实现，重启清零）。
+- **健康检查**：新增 `HealthController` 提供 `GET /api/health`（`status` / `db` / `aiConfigured` / `time`），拦截器放行，便于容器与监控探活。
+- **工程化**：新增多阶段 `Dockerfile`（Node 构建前端 → Maven 打包 → JRE 运行）、`docker-compose.yml`（MySQL 8.0 + 应用 + 数据卷）、`.dockerignore` 与 `.github/workflows/ci.yml`（后端测试 + 前端 typecheck/build）。
+- **验证**：后端 36 个单元测试全部通过；真实环境验证 `/api/health` 返回 UP、搜索「报销」返回审批/通知/邮件分组、简报首次 `cached:false` 二次 `cached:true`、通知单条/全部已读与角标同步、连续 5 次错误密码后第 6 次正确密码被锁定提示；浏览器验证 ⌘K 搜索结果分组与通知已读交互并截图。
+
 ---
 
 ## 5. 后续路线图

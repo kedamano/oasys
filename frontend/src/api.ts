@@ -44,6 +44,7 @@ import type {
   ReplyItem,
   ReviewItem,
   ScheduleData,
+  SearchResult,
   SmartFormResult,
   Subscription,
   TaskData,
@@ -301,7 +302,11 @@ export const api = {
     request<{ success: boolean; contacts: AddressContact[] }>(`/api/workspace/address${q ? `?q=${encodeURIComponent(q)}` : ''}`),
   createAddress: (body: any) => request<{ success: boolean; message?: string }>('/api/workspace/address', { method: 'POST', body: JSON.stringify(body) }),
   deleteAddress: (id: number) => request<{ success: boolean }>(`/api/workspace/address/${id}`, { method: 'DELETE' }),
-  briefing: () => request<BriefingResponse>('/ai/briefing'),
+  briefing: (refresh?: boolean) => request<BriefingResponse>(`/ai/briefing${refresh ? '?refresh=true' : ''}`),
+  search: (q: string) => request<SearchResult>(`/api/workspace/search?q=${encodeURIComponent(q)}`),
+  readNotice: (id: number) => request<{ success: boolean }>(`/api/workspace/notices/${id}/read`, { method: 'POST' }),
+  readAllNotices: () =>
+    request<{ success: boolean; updated?: number; message?: string }>('/api/workspace/notices/read-all', { method: 'POST' }),
   conversations: (q?: string) =>
     request<{ success: boolean; conversations: Conversation[] }>(
       `/ai/conversations${q ? `?q=${encodeURIComponent(q)}` : ''}`,

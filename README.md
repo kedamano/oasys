@@ -87,8 +87,11 @@ OASYS 是一个面向 AI 时代的开源 OA 办公自动化系统。它不只是
 ### 🖥️ AI 原生工作台
 
 - **统一设计系统**：参考 GitHub Primer / Linear / Vercel / Ant Design，Light / Dark 双主题、CSS Tokens、响应式布局。
-- **全局 ⌘K 命令面板**：搜索页面或直接输入问题问 AI。
-- **工作台**：AI 今日简报、待办/审批/通知/日程统计、需要关注提醒、今日日程、快捷操作。
+- **全局 ⌘K 命令面板**：输入关键词实时跨模块搜索（任务、审批、通知、联系人、邮件、便签、讨论、计划、文件），分组展示结果并一键跳转；也可直接向 AI 提问或跳转页面。
+- **工作台**：AI 今日简报（按用户按天缓存，支持「重新生成」）、待办/审批/通知/日程统计、需要关注提醒、今日日程、快捷操作。
+- **通知已读**：点击通知或「标为已读」即时标记已读并同步侧边栏角标，支持「全部已读」。
+- **登录安全**：登录失败 5 次后锁定 10 分钟（按账号 + IP 计数），成功登录自动清零。
+- **健康检查**：`GET /api/health` 返回服务、数据库与 AI 配置状态，便于容器编排与监控探活。
 - **全模块页面**：任务、审批（AI 预审 + 智能填单 + 批量审批）、日程、考勤、通知、通讯录（同事通讯录 + 地址簿）、邮件、文件、便签、讨论、计划、流程管理（审批进度时间线）、数据洞察、个人中心、系统管理、AI 审计。
 - **审批增强**：待我审批支持多选与批量批准/驳回；「我发起的」与流程详情提供审批进度时间线（提交 → 审批节点 → 结果）。
 - **AI 评测体系**：AI 助理回答支持 👍/👎 反馈；AI 审计页展示工具调用成功率、AI 预审采纳率、任务闭环率、用户满意度与工具调用排行。
@@ -303,6 +306,25 @@ java -jar target/oasys.jar
 
 浏览器访问：`http://localhost:8088/logins`，进入全新登录页 `/app/login.html`，登录后自动进入 AI 原生工作台 `/workspace`。
 
+健康检查：`curl http://localhost:8088/api/health` 返回 `{"status":"UP","db":true,"aiConfigured":true,...}`。
+
+### 8. Docker 一键部署（可选）
+
+仓库提供多阶段构建的 `Dockerfile` 与 `docker-compose.yml`（MySQL 8.0 + 应用，自动导入 `oasys.sql` 初始化）：
+
+```bash
+# 可选：提供 AI Key 以启用大模型能力
+export ZHIPU_API_KEY="your_api_key_here"
+docker compose up -d --build
+# 访问 http://localhost:8088/logins
+```
+
+`docker-compose.yml` 通过 `SPRING_DATASOURCE_URL` / `SPRING_DATASOURCE_USERNAME` / `SPRING_DATASOURCE_PASSWORD` 覆盖数据库连接，`uploads` 卷持久化上传文件。
+
+### 9. 持续集成
+
+`.github/workflows/ci.yml` 在 push / PR 时自动执行：后端 `mvn -B test`（36 个单元测试）与前端 `npm ci && npm run typecheck && npm run build`。
+
 默认账号：
 
 - 账号：`soli` / 密码：`123456`
@@ -476,6 +498,7 @@ npm run build
 - [x] **审批增强**：批量审批、审批流可视化（审批进度时间线）
 - [x] **移动端 PWA**：可安装到主屏幕、离线壳缓存、响应式适配（小程序待做）
 - [x] **评测体系**：工具调用成功率、AI 预审采纳率、任务闭环率、用户满意度（消息反馈）
+- [x] **体验与工程化**：全局 ⌘K 跨模块搜索、简报按天缓存、通知已读、登录失败限流、`/api/health` 健康检查、Docker Compose 部署与 GitHub Actions CI
 
 ## 🤝 参与贡献
 

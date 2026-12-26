@@ -2417,3 +2417,23 @@ select {
   background: var(--accent-subtle);
   border-color: var(--accent);
 }
+
+/* Command palette sections and search results */
+.cmdk-section {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px 4px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.cmdk-result-title {
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
