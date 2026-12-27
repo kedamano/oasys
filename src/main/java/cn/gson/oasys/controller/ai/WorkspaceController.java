@@ -118,6 +118,10 @@ public class WorkspaceController {
         counts.put("overdueTasks", tasks.get("overdueCount"));
         counts.put("pendingApprovals", approvals.get("count"));
         counts.put("unreadNotices", notices.get("unread"));
+        counts.put("unreadMessages", notices.get("unread"));
+        int pendingTaskCount = tasks.get("openCount") instanceof Number ? ((Number) tasks.get("openCount")).intValue() : 0;
+        int pendingApprovalCount = approvals.get("count") instanceof Number ? ((Number) approvals.get("count")).intValue() : 0;
+        counts.put("pendingTodo", pendingTaskCount + pendingApprovalCount);
         counts.put("todaySchedules", schedules == null ? 0 : schedules.size());
 
         Map<String, Object> result = new LinkedHashMap<>();

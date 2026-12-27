@@ -197,12 +197,12 @@ export function Dashboard() {
           <div className="stat-value">{counts?.pendingApprovals ?? '—'}</div>
           <div className="stat-hint">等待你处理的流程申请</div>
         </button>
-        <button className="card stat-card" onClick={() => navigate('/notices')}>
+        <button className="card stat-card" onClick={() => navigate('/messages')}>
           <div className="stat-label">
-            <Bell size={14} /> 未读通知
+            <Bell size={14} /> 未读消息
           </div>
-          <div className="stat-value">{counts?.unreadNotices ?? '—'}</div>
-          <div className="stat-hint">共 {data?.notices?.total ?? '—'} 条通知</div>
+          <div className="stat-value">{counts?.unreadMessages ?? counts?.unreadNotices ?? '—'}</div>
+          <div className="stat-hint">共 {data?.notices?.total ?? '—'} 条消息 · 待办 {counts?.pendingTodo ?? '—'} 项</div>
         </button>
         <button className="card stat-card" onClick={() => navigate('/schedule')}>
           <div className="stat-label">
@@ -353,6 +353,15 @@ export function Dashboard() {
                   <div>
                     <div className="quick-action-title">创建日程</div>
                     <div className="quick-action-desc">安排会议或提醒</div>
+                  </div>
+                </button>
+                <button className="quick-action" onClick={() => navigate('/todo')}>
+                  <div className="quick-action-icon">
+                    <ClipboardCheck size={16} />
+                  </div>
+                  <div>
+                    <div className="quick-action-title">待办中心</div>
+                    <div className="quick-action-desc">审批、任务、日程与会议</div>
                   </div>
                 </button>
               </div>

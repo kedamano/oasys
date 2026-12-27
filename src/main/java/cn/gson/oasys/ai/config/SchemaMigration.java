@@ -34,6 +34,25 @@ public class SchemaMigration {
         addColumnIfMissing("ai_workflow_task", "due_at", "DATETIME DEFAULT NULL");
         addColumnIfMissing("ai_workflow_task", "sla_level", "INT NOT NULL DEFAULT 0");
         makeColumnNullable("ai_workflow_task", "assignee_id", "BIGINT NULL");
+        createMessageStateTable();
+    }
+
+    private void createMessageStateTable() {
+        try {
+            jdbc.execute("CREATE TABLE IF NOT EXISTS ai_message_state ("
+                    + "id BIGINT NOT NULL AUTO_INCREMENT, "
+                    + "user_id BIGINT NOT NULL, "
+                    + "notice_id BIGINT NOT NULL, "
+                    + "starred TINYINT NOT NULL DEFAULT 0, "
+                    + "archived TINYINT NOT NULL DEFAULT 0, "
+                    + "deleted TINYINT NOT NULL DEFAULT 0, "
+                    + "updated_at DATETIME NOT NULL, "
+                    + "PRIMARY KEY (id), "
+                    + "UNIQUE KEY uk_ai_message_state (user_id, notice_id)"
+                    + ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+        } catch (Exception e) {
+            logger.warn("Schema migration failed to create ai_message_state: {}", e.getMessage());
+        }
     }
 
     private void makeColumnNullable(String table, String column, String definition) {

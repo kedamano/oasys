@@ -12,7 +12,7 @@ const Tasks = lazy(() => import('./pages/Tasks').then((m) => ({ default: m.Tasks
 const Approvals = lazy(() => import('./pages/Approvals').then((m) => ({ default: m.Approvals })));
 const Schedule = lazy(() => import('./pages/Schedule').then((m) => ({ default: m.Schedule })));
 const Attendance = lazy(() => import('./pages/Attendance').then((m) => ({ default: m.Attendance })));
-const Notices = lazy(() => import('./pages/Notices').then((m) => ({ default: m.Notices })));
+const MessageCenter = lazy(() => import('./pages/MessageCenter').then((m) => ({ default: m.MessageCenter })));
 const Contacts = lazy(() => import('./pages/Contacts').then((m) => ({ default: m.Contacts })));
 const Apps = lazy(() => import('./pages/Apps').then((m) => ({ default: m.Apps })));
 const Audit = lazy(() => import('./pages/Audit').then((m) => ({ default: m.Audit })));
@@ -130,13 +130,30 @@ export default function App() {
                 }
               />
               <Route
-                path="notices"
+                path="messages"
                 element={
                   <Suspense fallback={<PageFallback />}>
-                    <Notices />
+                    <MessageCenter />
                   </Suspense>
                 }
               />
+              <Route
+                path="todo"
+                element={
+                  <Suspense fallback={<PageFallback />}>
+                    <MessageCenter />
+                  </Suspense>
+                }
+              />
+              <Route
+                path="done"
+                element={
+                  <Suspense fallback={<PageFallback />}>
+                    <MessageCenter />
+                  </Suspense>
+                }
+              />
+              <Route path="notices" element={<Navigate to="/messages" replace />} />
               <Route
                 path="contacts"
                 element={

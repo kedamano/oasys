@@ -65,6 +65,11 @@ import type {
   MailDetail,
   MailItem,
   MeResponse,
+  MessageCenterSummary,
+  MessageItem,
+  MessageListResponse,
+  DoneResponse,
+  TodoResponse,
   NoteDetail,
   NoteItem,
   NoticeData,
@@ -641,6 +646,75 @@ export const api = {
   readNotice: (id: number) => request<{ success: boolean }>(`/api/workspace/notices/${id}/read`, { method: 'POST' }),
   readAllNotices: () =>
     request<{ success: boolean; updated?: number; message?: string }>('/api/workspace/notices/read-all', { method: 'POST' }),
+  messageCenterSummary: () => request<MessageCenterSummary>('/api/workspace/message-center/summary'),
+  messageCenterMessages: (
+    params: { folder?: string; type?: string; read?: string; keyword?: string; from?: string; to?: string; page?: number; size?: number } = {},
+  ) => {
+    const query = new URLSearchParams();
+    if (params.folder) query.set('folder', params.folder);
+    if (params.type) query.set('type', params.type);
+    if (params.read) query.set('read', params.read);
+    if (params.keyword) query.set('keyword', params.keyword);
+    if (params.from) query.set('from', params.from);
+    if (params.to) query.set('to', params.to);
+    if (params.page) query.set('page', String(params.page));
+    if (params.size) query.set('size', String(params.size));
+    const suffix = query.toString();
+    return request<MessageListResponse>(`/api/workspace/message-center/messages${suffix ? `?${suffix}` : ''}`);
+  },
+  messageCenterMessage: (id: number) =>
+    request<{ success: boolean; message?: MessageItem }>(`/api/workspace/message-center/messages/${id}`),
+  messageCenterRead: (ids: number[]) =>
+    request<{ success: boolean; updated: number; message?: string }>('/api/workspace/message-center/messages/read', {
+      method: 'POST',
+      body: JSON.stringify({ ids }),
+    }),
+  messageCenterReadAll: (type?: string) =>
+    request<{ success: boolean; updated: number; message?: string }>('/api/workspace/message-center/messages/read-all', {
+      method: 'POST',
+      body: JSON.stringify({ type: type || '' }),
+    }),
+  messageCenterBatch: (ids: number[], action: string) =>
+    request<{ success: boolean; updated: number; message?: string }>('/api/workspace/message-center/messages/batch', {
+      method: 'POST',
+      body: JSON.stringify({ ids, action }),
+    }),
+  messageCenterFlag: (id: number, action: 'star' | 'unstar' | 'archive' | 'unarchive' | 'delete' | 'restore') =>
+    request<{ success: boolean; message?: string }>(`/api/workspace/message-center/messages/${id}/${action}`, {
+      method: 'POST',
+      body: JSON.stringify({}),
+    }),
+  messageCenterTodo: (
+    params: { type?: string; keyword?: string; overdue?: boolean; sort?: string; page?: number; size?: number } = {},
+  ) => {
+    const query = new URLSearchParams();
+    if (params.type) query.set('type', params.type);
+    if (params.keyword) query.set('keyword', params.keyword);
+    if (params.overdue) query.set('overdue', 'true');
+    if (params.sort) query.set('sort', params.sort);
+    if (params.page) query.set('page', String(params.page));
+    if (params.size) query.set('size', String(params.size));
+    const suffix = query.toString();
+    return request<TodoResponse>(`/api/workspace/message-center/todo${suffix ? `?${suffix}` : ''}`);
+  },
+  messageCenterDone: (
+    params: { type?: string; status?: string; keyword?: string; from?: string; to?: string; page?: number; size?: number } = {},
+  ) => {
+    const query = new URLSearchParams();
+    if (params.type) query.set('type', params.type);
+    if (params.status) query.set('status', params.status);
+    if (params.keyword) query.set('keyword', params.keyword);
+    if (params.from) query.set('from', params.from);
+    if (params.to) query.set('to', params.to);
+    if (params.page) query.set('page', String(params.page));
+    if (params.size) query.set('size', String(params.size));
+    const suffix = query.toString();
+    return request<DoneResponse>(`/api/workspace/message-center/done${suffix ? `?${suffix}` : ''}`);
+  },
+  acceptTask: (id: number) =>
+    request<{ success: boolean; message?: string }>(`/api/workspace/tasks/${id}/accept`, { method: 'POST', body: JSON.stringify({}) }),
+  completeTask: (id: number) =>
+    request<{ success: boolean; message?: string }>(`/api/workspace/tasks/${id}/complete`, { method: 'POST', body: JSON.stringify({}) }),
   conversations: (q?: string) =>
     request<{ success: boolean; conversations: Conversation[] }>(
       `/ai/conversations${q ? `?q=${encodeURIComponent(q)}` : ''}`,

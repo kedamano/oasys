@@ -515,3 +515,15 @@ CREATE TABLE IF NOT EXISTS ai_process_template_version (
   PRIMARY KEY (id),
   UNIQUE KEY uk_ai_tpl_version (template_id, version)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS ai_message_state (
+  id BIGINT NOT NULL AUTO_INCREMENT,
+  user_id BIGINT NOT NULL,
+  notice_id BIGINT NOT NULL,
+  starred TINYINT NOT NULL DEFAULT 0,
+  archived TINYINT NOT NULL DEFAULT 0,
+  deleted TINYINT NOT NULL DEFAULT 0,
+  updated_at DATETIME NOT NULL,
+  PRIMARY KEY (id),
+  UNIQUE KEY uk_ai_message_state (user_id, notice_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

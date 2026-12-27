@@ -16,6 +16,8 @@ export interface Counts {
   overdueTasks: number;
   pendingApprovals: number;
   unreadNotices: number;
+  unreadMessages?: number;
+  pendingTodo?: number;
   todaySchedules: number;
 }
 
@@ -142,6 +144,144 @@ export interface NoticeData {
   total: number;
   unread: number;
   notices: Notice[];
+}
+
+export interface MessageItem {
+  id: number;
+  title: string;
+  content: string;
+  time: string;
+  read: boolean;
+  top: boolean;
+  type: string;
+  typeLabel: string;
+  sender: string;
+  starred: boolean;
+  archived: boolean;
+  deleted: boolean;
+  route: string;
+}
+
+export interface MessageCenterCounts {
+  all: number;
+  unread: number;
+  approval: number;
+  cc: number;
+  task: number;
+  meeting: number;
+  notice: number;
+  system: number;
+  starred: number;
+  archived: number;
+  trash: number;
+}
+
+export interface MessageListResponse {
+  success: boolean;
+  items: MessageItem[];
+  total: number;
+  page: number;
+  size: number;
+  hasMore: boolean;
+  counts: MessageCenterCounts;
+}
+
+export interface TodoItem {
+  id: string;
+  category: string;
+  categoryLabel: string;
+  title: string;
+  subtitle: string;
+  time: string;
+  dueTime?: string;
+  overdue?: boolean;
+  urgent?: boolean;
+  route: string;
+  applicant?: string;
+  type?: string;
+  urgency?: string;
+  waitedHours?: number;
+  workflowNode?: string;
+  slaLevel?: number;
+  delegatedFrom?: string;
+  reason?: string;
+  processId?: number;
+  taskId?: number;
+  status?: string;
+  publisher?: string;
+  assignees?: string;
+  description?: string;
+  startTime?: string;
+  endTime?: string;
+  room?: string;
+  organizer?: string;
+}
+
+export interface TodoCounts {
+  all: number;
+  approval: number;
+  task: number;
+  schedule: number;
+  meeting: number;
+  overdue: number;
+  urgent: number;
+  actionable: number;
+}
+
+export interface TodoResponse {
+  success: boolean;
+  items: TodoItem[];
+  total: number;
+  page: number;
+  size: number;
+  hasMore: boolean;
+  counts: TodoCounts;
+}
+
+export interface DoneItem {
+  id: string;
+  category: string;
+  categoryLabel: string;
+  title: string;
+  subtitle: string;
+  status: string;
+  statusTone: string;
+  time: string;
+  advice?: string;
+  reason?: string;
+  route: string;
+  processId?: number;
+  taskId?: number;
+  type?: string;
+  applicant?: string;
+  publisher?: string;
+  endTime?: string;
+}
+
+export interface DoneCounts {
+  all: number;
+  approved: number;
+  mine: number;
+  task: number;
+}
+
+export interface DoneResponse {
+  success: boolean;
+  items: DoneItem[];
+  total: number;
+  page: number;
+  size: number;
+  hasMore: boolean;
+  counts: DoneCounts;
+}
+
+export interface MessageCenterSummary {
+  success: boolean;
+  messages: MessageCenterCounts;
+  todo: TodoCounts;
+  done: DoneCounts;
+  unreadMessages: number;
+  pendingTodo: number;
 }
 
 export interface Contact {

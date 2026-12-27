@@ -30,6 +30,7 @@ export function Tasks() {
   const [modalOpen, setModalOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [form, setForm] = useState({ title: '', description: '', assignees: '', due_date: '', type: '公事' });
+  const focusId = searchParams.get('focus');
 
   const load = useCallback(async (status: string) => {
     setLoading(true);
@@ -56,6 +57,16 @@ export function Tasks() {
       setSearchParams({}, { replace: true });
     }
   }, [searchParams, setSearchParams]);
+
+  useEffect(() => {
+    if (!focusId || loading) {
+      return;
+    }
+    const element = document.getElementById(`task-${focusId}`);
+    if (element) {
+      element.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  }, [focusId, loading, tasks]);
 
   const openCount = useMemo(
     () =>
@@ -165,7 +176,7 @@ export function Tasks() {
         ) : (
           <div className="list">
             {filtered.map((task) => (
-              <div className="list-item" key={task.taskId}>
+              <div className={`list-item ${focusId === String(task.taskId) ? 'is-focus' : ''}`} key={task.taskId} id={`task-${task.taskId}`}>
                 <div className="list-main">
                   <div className="list-title">
                     {task.title}

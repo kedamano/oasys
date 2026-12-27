@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle,
   BarChart3,
@@ -61,6 +62,8 @@ const RISK_BADGE: Record<string, string> = {
 export function Approvals() {
   const { refreshMe } = useWorkspace();
   const { toast } = useToast();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const focusHandledRef = useRef<string | null>(null);
   const [tab, setTab] = useState<'pending' | 'mine' | 'analytics'>('pending');
   const [pending, setPending] = useState<Approval[]>([]);
   const [mine, setMine] = useState<Approval[]>([]);
@@ -389,6 +392,37 @@ export function Approvals() {
       setFlowLoading(false);
     }
   };
+
+  useEffect(() => {
+    const focus = searchParams.get('focus');
+    if (!focus || loading) {
+      return;
+    }
+    if (focusHandledRef.current === focus) {
+      return;
+    }
+    const processId = Number(focus);
+    if (!processId) {
+      return;
+    }
+    const pendingItem = pending.find((item) => item.processId === processId);
+    if (pendingItem) {
+      focusHandledRef.current = focus;
+      setTab('pending');
+      openDecision(pendingItem, '批准');
+      setSearchParams({}, { replace: true });
+      return;
+    }
+    const mineItem = mine.find((item) => item.processId === processId);
+    focusHandledRef.current = focus;
+    if (mineItem) {
+      setTab('mine');
+      openFlow(mineItem);
+    } else {
+      openFlow({ processId, title: '', type: '', applicant: '', applyTime: '' } as Approval);
+    }
+    setSearchParams({}, { replace: true });
+  }, [searchParams, loading, pending, mine, setSearchParams]);
 
   const sendSignal = async (processId: number) => {
     if (signalSending) return;
