@@ -148,6 +148,36 @@ export function nodeChips(node: WorkflowNode): NodeChip[] {
   return chips;
 }
 
+const AVATAR_COLORS = [
+  { bg: 'rgba(9, 105, 218, 0.16)', color: '#2f81f7' },
+  { bg: 'rgba(130, 80, 223, 0.16)', color: '#a371f7' },
+  { bg: 'rgba(13, 148, 136, 0.16)', color: '#2dd4bf' },
+  { bg: 'rgba(191, 57, 137, 0.16)', color: '#db61a2' },
+  { bg: 'rgba(188, 76, 0, 0.16)', color: '#f0883e' },
+];
+
+export interface ApproverAvatar {
+  label: string;
+  bg: string;
+  color: string;
+}
+
+export function approverAvatars(node: WorkflowNode): ApproverAvatar[] {
+  if (node.type !== 'approve' && node.type !== 'joint') return [];
+  return (node.approvers || []).map((raw, index) => {
+    const token = String(raw || '').trim();
+    let label = token.slice(0, 1).toUpperCase() || '?';
+    if (token === 'applicant' || token === 'initiator') label = '申';
+    else if (token === 'leader' || token.startsWith('leader:')) label = '上';
+    else if (token.startsWith('role:')) label = '角';
+    else if (token.startsWith('deptleader:')) label = '部';
+    else if (token.startsWith('dept:')) label = '门';
+    else if (token.startsWith('field:')) label = '表';
+    const palette = AVATAR_COLORS[index % AVATAR_COLORS.length];
+    return { label, bg: palette.bg, color: palette.color };
+  });
+}
+
 export function isPillNode(type: string): boolean {
   return type === 'start' || type === 'end';
 }

@@ -7,10 +7,11 @@ import {
   MiniMap,
   ReactFlow,
   ReactFlowProvider,
-  applyNodeChanges,
   useReactFlow,
+  useViewport,
   type Connection,
   type EdgeChange,
+  type IsValidConnection,
   type NodeChange,
   type OnConnect,
   type OnEdgesChange,
@@ -18,9 +19,9 @@ import {
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import {
-  Boxes,
   CheckCircle2,
   Clock3,
+  Copy,
   FlaskConical,
   GitBranch,
   History,
@@ -31,11 +32,12 @@ import {
   PanelRight,
   Plus,
   Radio,
+  Redo2,
   Save,
   Search,
-  Sparkles,
   Timer,
   Trash2,
+  Undo2,
   Users,
   X,
   Zap,
@@ -46,7 +48,6 @@ import { WorkflowReplay } from './WorkflowReplay';
 import { WorkflowNodeCard, type WfFlowNode } from './workflow/WorkflowNodeCard';
 import { WorkflowEdge, type WfFlowEdge } from './workflow/WorkflowEdge';
 import { NODE_META, nodeIcon, nodeWidth } from './workflow/meta';
-import { WORKFLOW_PRESETS, type WorkflowPreset } from '../workflowPresets';
 import type {
   ProcessTemplate,
   ProcessTemplateField,
@@ -94,6 +95,11 @@ const APPROVER_TOKENS = [
   { token: 'dept:2', label: '部门:研发部' },
   { token: 'field:amount', label: '表单字段' },
 ];
+
+interface HistorySnapshot {
+  nodes: WorkflowNode[];
+  edges: WorkflowEdgeModel[];
+}
 
 interface PaletteItem {
   key: string;
@@ -269,7 +275,7 @@ export function WorkflowDesigner(props: Props) {
 
 function WorkflowDesignerInner({ title, workflow, approversHint = [], templateId = null, formFields = [], onSave, onClose }: Props) {
   const { toast } = useToast();
-  const { screenToFlowPosition, fitView, getViewport, setViewport } = useReactFlow();
+  const { screenToFlowPosition, fitView } = useReactFlow();
   const wrapperRef = useRef<HTMLDivElement | null>(null);
   const [templates, setTemplates] = useState<ProcessTemplate[]>([]);
   const [simOpen, setSimOpen] = useState(false);
@@ -298,6 +304,14 @@ function WorkflowDesignerInner({ title, workflow, approversHint = [], templateId
   const [approverText, setApproverText] = useState('');
   const [recipientText, setRecipientText] = useState('');
   const [saving, setSaving] = useState(false);
+  const { zoom } = useViewport();
+  const nodesRef = useRef(nodes);
+  nodesRef.current = nodes;
+  const edgesRef = useRef(edges);
+  edgesRef.current = edges;
+  const historyRef = useRef<{ past: HistorySnapshot[]; future: HistorySnapshot[] }>({ past: [], future: [] });
+  const dragHistoryRef = useRef(false);
+  const [, setHistoryTick] = useState(0);
 
   const selectedNode = useMemo(() => nodes.find((node) => node.id === selectedNodeId) || null, [nodes, selectedNodeId]);
   const selectedEdge = useMemo(() => edges.find((edge) => edge.id === selectedEdgeId) || null, [edges, selectedEdgeId]);
@@ -317,25 +331,79 @@ function WorkflowDesignerInner({ title, workflow, approversHint = [], templateId
   }, []);
 
   const fitViewSmart = useCallback(() => {
-    fitView({ padding: 0.12, maxZoom: 1 }).then(() => {
-      const viewport = getViewport();
-      if (viewport.zoom < 0.52) {
-        setViewport({ x: 40, y: 60, zoom: 0.56 }, { duration: 200 });
-      }
-    });
-  }, [fitView, getViewport, setViewport]);
+    fitView({ padding: 0.1, maxZoom: 1, duration: 200 });
+  }, [fitView]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => fitViewSmart(), 120);
     return () => window.clearTimeout(timer);
   }, [fitViewSmart]);
 
-  const updateNode = useCallback((id: string, patch: Partial<WorkflowNode>) => {
-    setNodes((prev) => prev.map((node) => (node.id === id ? { ...node, ...patch } : node)));
-  }, []);
+  const snapshot = useCallback(
+    (): HistorySnapshot => ({
+      nodes: nodesRef.current.map((node) => ({ ...node })),
+      edges: edgesRef.current.map((edge) => ({ ...edge })),
+    }),
+    [],
+  );
+
+  const pushHistory = useCallback(() => {
+    const history = historyRef.current;
+    const snap = snapshot();
+    const last = history.past[history.past.length - 1];
+    if (last && JSON.stringify(last) === JSON.stringify(snap)) return;
+    history.past.push(snap);
+    if (history.past.length > 60) history.past.shift();
+    history.future = [];
+    setHistoryTick((tick) => tick + 1);
+  }, [snapshot]);
+
+  const undo = useCallback(() => {
+    const history = historyRef.current;
+    const prev = history.past.pop();
+    if (!prev) return;
+    history.future.push(snapshot());
+    setNodes(prev.nodes);
+    setEdges(prev.edges);
+    setSelectedNodeId(null);
+    setSelectedEdgeId(null);
+    setHistoryTick((tick) => tick + 1);
+  }, [snapshot]);
+
+  const redo = useCallback(() => {
+    const history = historyRef.current;
+    const next = history.future.pop();
+    if (!next) return;
+    history.past.push(snapshot());
+    setNodes(next.nodes);
+    setEdges(next.edges);
+    setSelectedNodeId(null);
+    setSelectedEdgeId(null);
+    setHistoryTick((tick) => tick + 1);
+  }, [snapshot]);
+
+  const canUndo = historyRef.current.past.length > 0;
+  const canRedo = historyRef.current.future.length > 0;
+
+  const updateNode = useCallback(
+    (id: string, patch: Partial<WorkflowNode>) => {
+      const current = nodesRef.current.find((node) => node.id === id);
+      if (!current) return;
+      const changed = Object.keys(patch).some(
+        (key) =>
+          JSON.stringify((current as unknown as Record<string, unknown>)[key]) !==
+          JSON.stringify((patch as unknown as Record<string, unknown>)[key]),
+      );
+      if (!changed) return;
+      pushHistory();
+      setNodes((prev) => prev.map((node) => (node.id === id ? { ...node, ...patch } : node)));
+    },
+    [pushHistory],
+  );
 
   const removeNode = useCallback(
-    (id: string) => {
+    (id: string, record = true) => {
+      if (record) pushHistory();
       setNodes((prev) =>
         prev
           .filter((node) => node.id !== id)
@@ -353,23 +421,28 @@ function WorkflowDesignerInner({ title, workflow, approversHint = [], templateId
       setEdges((prev) => prev.filter((edge) => edge.source !== id && edge.target !== id));
       setSelectedNodeId((current) => (current === id ? null : current));
     },
-    [],
+    [pushHistory],
   );
 
-  const removeEdge = useCallback((id: string) => {
-    setEdges((prev) => prev.filter((edge) => edge.id !== id));
-    setSelectedEdgeId((current) => (current === id ? null : current));
-  }, []);
+  const removeEdge = useCallback(
+    (id: string, record = true) => {
+      if (record) pushHistory();
+      setEdges((prev) => prev.filter((edge) => edge.id !== id));
+      setSelectedEdgeId((current) => (current === id ? null : current));
+    },
+    [pushHistory],
+  );
 
   const addNodeAt = useCallback(
     (type: WorkflowNode['type'], x: number, y: number, extra: Partial<WorkflowNode> = {}) => {
       const node = createNode(type, x, y, approversHint, extra);
+      pushHistory();
       setNodes((prev) => [...prev, node]);
       setSelectedNodeId(node.id);
       setSelectedEdgeId(null);
       return node;
     },
-    [approversHint],
+    [approversHint, pushHistory],
   );
 
   const addNodeAtCenter = useCallback(
@@ -388,6 +461,11 @@ function WorkflowDesignerInner({ title, workflow, approversHint = [], templateId
   );
 
   const onNodesChange: OnNodesChange<WfFlowNode> = useCallback((changes: NodeChange<WfFlowNode>[]) => {
+    if (changes.some((change) => change.type === 'remove')) pushHistory();
+    if (changes.some((change) => change.type === 'position' && change.dragging) && !dragHistoryRef.current) {
+      dragHistoryRef.current = true;
+      pushHistory();
+    }
     setNodes((prev) => {
       let next = prev;
       for (const change of changes) {
@@ -400,18 +478,19 @@ function WorkflowDesignerInner({ title, workflow, approversHint = [], templateId
       }
       return next;
     });
-  }, []);
+  }, [pushHistory]);
 
   const onEdgesChange: OnEdgesChange<WfFlowEdge> = useCallback((changes: EdgeChange<WfFlowEdge>[]) => {
     const removed = changes.filter((change) => change.type === 'remove').map((change) => change.id);
     if (removed.length > 0) {
+      pushHistory();
       setEdges((prev) => prev.filter((edge) => !removed.includes(edge.id)));
     }
-  }, []);
+  }, [pushHistory]);
 
   const onNodesDelete = useCallback(
     (deleted: WfFlowNode[]) => {
-      deleted.forEach((node) => removeNode(node.id));
+      deleted.forEach((node) => removeNode(node.id, false));
     },
     [removeNode],
   );
@@ -444,9 +523,10 @@ function WorkflowDesignerInner({ title, workflow, approversHint = [], templateId
         return;
       }
       const id = `e_${Date.now().toString(36)}${Math.floor(Math.random() * 1000)}`;
+      pushHistory();
       setEdges((prev) => [...prev, { id, source, target }]);
     },
-    [nodes, edges, toast],
+    [nodes, edges, toast, pushHistory],
   );
 
   const onDrop = useCallback(
@@ -476,26 +556,96 @@ function WorkflowDesignerInner({ title, workflow, approversHint = [], templateId
       toast('请先添加开始节点', 'error');
       return;
     }
+    pushHistory();
     setNodes((prev) => computeLayout(prev, edges));
     window.setTimeout(() => fitViewSmart(), 60);
-  }, [nodes, edges, fitViewSmart, toast]);
+  }, [nodes, edges, fitViewSmart, toast, pushHistory]);
 
-  const applyPreset = useCallback(
-    (preset: WorkflowPreset) => {
-      if (nodes.length > 0 && !window.confirm(`加载审批场景模板「${preset.name}」将替换当前画布内容，确定继续吗？`)) {
+  const duplicateNode = useCallback(
+    (id: string) => {
+      const source = nodesRef.current.find((node) => node.id === id);
+      if (!source) return;
+      if (source.type === 'start') {
+        toast('流程图只能有一个开始节点', 'error');
         return;
       }
-      const cloned = JSON.parse(JSON.stringify(preset.workflow)) as WorkflowDef;
-      const laidOut = computeLayout(cloned.nodes, cloned.edges || []);
-      setNodes(laidOut);
-      setEdges((cloned.edges || []).map((edge) => ({ ...edge })));
-      setSelectedNodeId(null);
+      pushHistory();
+      const copy = JSON.parse(JSON.stringify(source)) as WorkflowNode;
+      copy.id = `${source.type}_${Date.now().toString(36)}${Math.floor(Math.random() * 1000)}`;
+      copy.name = `${source.name} 副本`;
+      copy.x = source.x + 44;
+      copy.y = source.y + 44;
+      if (copy.type === 'condition') {
+        copy.conditions = [];
+        copy.defaultTarget = '';
+        copy.expressionTarget = '';
+      }
+      if (copy.boundaryTarget) copy.boundaryTarget = '';
+      setNodes((prev) => [...prev, copy]);
+      setSelectedNodeId(copy.id);
       setSelectedEdgeId(null);
-      toast(`已加载审批场景模板「${preset.name}」`, 'success');
-      window.setTimeout(() => fitViewSmart(), 80);
     },
-    [nodes.length, fitView, toast],
+    [pushHistory, toast],
   );
+
+  const insertNodeOnEdge = useCallback(
+    (edgeId: string, source: string, target: string) => {
+      const edge = edgesRef.current.find((item) => item.id === edgeId);
+      if (!edge) return;
+      const sourceNode = nodesRef.current.find((node) => node.id === source);
+      const targetNode = nodesRef.current.find((node) => node.id === target);
+      if (!sourceNode || !targetNode) return;
+      pushHistory();
+      const midX = (sourceNode.x + nodeWidth(sourceNode.type) + targetNode.x - nodeWidth('approve')) / 2;
+      const midY = (sourceNode.y + targetNode.y) / 2;
+      const node = createNode('approve', midX, midY, approversHint);
+      node.name = '审批';
+      const stamp = Date.now().toString(36);
+      const nextEdges = edgesRef.current.filter((item) => item.id !== edgeId);
+      nextEdges.push({ id: `e_${stamp}a${Math.floor(Math.random() * 1000)}`, source, target: node.id });
+      nextEdges.push({ id: `e_${stamp}b${Math.floor(Math.random() * 1000)}`, source: node.id, target });
+      setNodes((prev) => [...prev, node]);
+      setEdges(nextEdges);
+      setSelectedNodeId(node.id);
+      setSelectedEdgeId(null);
+    },
+    [approversHint, pushHistory],
+  );
+
+  const isValidConnection: IsValidConnection = useCallback((connection) => {
+    const { source, target } = connection;
+    if (!source || !target || source === target) return false;
+    const sourceNode = nodesRef.current.find((node) => node.id === source);
+    const targetNode = nodesRef.current.find((node) => node.id === target);
+    if (!sourceNode || !targetNode) return false;
+    if (sourceNode.type === 'end' || sourceNode.type === 'condition' || targetNode.type === 'start') return false;
+    if (edgesRef.current.some((edge) => edge.source === source && edge.target === target)) return false;
+    return true;
+  }, []);
+
+  useEffect(() => {
+    const handler = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable)) {
+        return;
+      }
+      if (!event.ctrlKey && !event.metaKey) return;
+      const key = event.key.toLowerCase();
+      if (key === 'z') {
+        event.preventDefault();
+        if (event.shiftKey) redo();
+        else undo();
+      } else if (key === 'y') {
+        event.preventDefault();
+        redo();
+      } else if (key === 'd') {
+        event.preventDefault();
+        if (selectedNodeId) duplicateNode(selectedNodeId);
+      }
+    };
+    window.addEventListener('keydown', handler);
+    return () => window.removeEventListener('keydown', handler);
+  }, [undo, redo, duplicateNode, selectedNodeId]);
 
   const validate = (): string | null => {
     const startCount = nodes.filter((node) => node.type === 'start').length;
@@ -670,11 +820,11 @@ function WorkflowDesignerInner({ title, workflow, approversHint = [], templateId
         id: node.id,
         type: 'wf',
         position: { x: node.x, y: node.y },
-        data: { node, onDelete: removeNode },
+        data: { node, onDelete: removeNode, onDuplicate: duplicateNode },
         selected: node.id === selectedNodeId,
         draggable: true,
       })),
-    [nodes, selectedNodeId, removeNode],
+    [nodes, selectedNodeId, removeNode, duplicateNode],
   );
 
   const rfEdges = useMemo<WfFlowEdge[]>(() => {
@@ -683,7 +833,7 @@ function WorkflowDesignerInner({ title, workflow, approversHint = [], templateId
       source: edge.source,
       target: edge.target,
       type: 'wf',
-      data: { kind: 'default' },
+      data: { kind: 'default', onDelete: removeEdge, onInsert: insertNodeOnEdge },
       selected: edge.id === selectedEdgeId,
       markerEnd: {
         type: MarkerType.ArrowClosed,
@@ -711,7 +861,7 @@ function WorkflowDesignerInner({ title, workflow, approversHint = [], templateId
       }
     });
     return list;
-  }, [edges, nodes, selectedEdgeId]);
+  }, [edges, nodes, selectedEdgeId, removeEdge, insertNodeOnEdge]);
 
   const targetOptions = selectedNode ? nodes.filter((node) => node.id !== selectedNode.id && node.type !== 'start') : [];
 
@@ -728,12 +878,6 @@ function WorkflowDesignerInner({ title, workflow, approversHint = [], templateId
     setApproverText(list.join(', '));
     updateNode(selectedNode.id, { approvers: list });
   };
-
-  const filteredPresets = useMemo(() => {
-    const q = paletteQuery.trim().toLowerCase();
-    if (!q) return WORKFLOW_PRESETS;
-    return WORKFLOW_PRESETS.filter((preset) => `${preset.name} ${preset.desc}`.toLowerCase().includes(q));
-  }, [paletteQuery]);
 
   const filteredGroups = useMemo(() => {
     const q = paletteQuery.trim().toLowerCase();
@@ -754,7 +898,18 @@ function WorkflowDesignerInner({ title, workflow, approversHint = [], templateId
           可视化流程设计器
           <span className="badge badge-blue">{title}</span>
         </div>
+        <div className="wf-history">
+          <button className="btn btn-sm btn-ghost" onClick={undo} disabled={!canUndo} title="撤销 (Ctrl+Z)">
+            <Undo2 size={14} />
+          </button>
+          <button className="btn btn-sm btn-ghost" onClick={redo} disabled={!canRedo} title="重做 (Ctrl+Shift+Z)">
+            <Redo2 size={14} />
+          </button>
+        </div>
         <div style={{ flex: 1 }} />
+        <span className="wf-zoom" title="当前缩放比例">
+          {Math.round(zoom * 100)}%
+        </span>
         <span className="muted" style={{ fontSize: 12 }}>
           {nodes.length} 个节点 · {edges.length} 条连线
         </span>
@@ -795,32 +950,11 @@ function WorkflowDesignerInner({ title, workflow, approversHint = [], templateId
           <div className="wf-palette-search">
             <Search size={13} />
             <input
-              placeholder="搜索组件 / 审批场景"
+              placeholder="搜索节点组件"
               value={paletteQuery}
               onChange={(event) => setPaletteQuery(event.target.value)}
             />
           </div>
-          {filteredPresets.length > 0 && (
-            <div className="wf-palette-section">
-              <div className="wf-palette-title">
-                <Sparkles size={12} /> 审批场景模板
-              </div>
-              <div className="wf-preset-grid">
-                {filteredPresets.map((preset) => (
-                  <button
-                    key={preset.id}
-                    type="button"
-                    className="wf-preset"
-                    title={preset.desc}
-                    onClick={() => applyPreset(preset)}
-                  >
-                    <span className="wf-preset-name">{preset.name}</span>
-                    <span className="wf-preset-desc">{preset.desc}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
           {filteredGroups.map((group) => (
             <div className="wf-palette-section" key={group.title}>
               <div className="wf-palette-title">{group.title}</div>
@@ -851,9 +985,9 @@ function WorkflowDesignerInner({ title, workflow, approversHint = [], templateId
               </div>
             </div>
           ))}
-          {filteredPresets.length === 0 && filteredGroups.length === 0 && (
+          {filteredGroups.length === 0 && (
             <div className="muted" style={{ fontSize: 12, padding: '8px 4px' }}>
-              没有匹配的组件或场景
+              没有匹配的组件
             </div>
           )}
         </div>
@@ -870,6 +1004,12 @@ function WorkflowDesignerInner({ title, workflow, approversHint = [], templateId
             onNodesDelete={onNodesDelete}
             onEdgesDelete={onEdgesDelete}
             onConnect={onConnect}
+            onNodeDragStop={() => {
+              dragHistoryRef.current = false;
+            }}
+            isValidConnection={isValidConnection}
+            snapToGrid
+            snapGrid={[10, 10]}
             onNodeClick={(_, node) => {
               setSelectedNodeId(node.id);
               setSelectedEdgeId(null);
@@ -927,6 +1067,9 @@ function WorkflowDesignerInner({ title, workflow, approversHint = [], templateId
                 <div style={{ fontWeight: 700, fontSize: 14 }}>节点属性</div>
                 <span className="badge badge-gray">{NODE_META[selectedNode.type]?.label}</span>
                 <div style={{ flex: 1 }} />
+                <button className="btn btn-sm btn-ghost" onClick={() => duplicateNode(selectedNode.id)} title="复制节点 (Ctrl+D)">
+                  <Copy size={13} />
+                </button>
                 <button className="btn btn-sm btn-ghost" onClick={() => removeNode(selectedNode.id)} title="删除节点">
                   <Trash2 size={13} />
                 </button>
@@ -1444,6 +1587,8 @@ function WorkflowDesignerInner({ title, workflow, approversHint = [], templateId
                 点击画布中的节点或连线查看并编辑属性。
                 <br />
                 从左侧组件库拖入节点，或点击组件快速添加；从节点右侧圆点拖到目标节点即可连线。
+                <br />
+                悬停连线可插入审批节点或删除连线；Ctrl+Z 撤销，Ctrl+D 复制节点。
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                 {nodes.map((node) => (
@@ -1480,15 +1625,12 @@ function WorkflowDesignerInner({ title, workflow, approversHint = [], templateId
         <span>
           <CheckCircle2 size={12} /> 拖拽左侧组件到画布添加节点
         </span>
-        <span>拖动节点调整位置</span>
-        <span>从节点右侧圆点拖到另一节点连线</span>
-        <span>选中节点或连线后按 Delete 删除</span>
+        <span>拖动节点调整位置 · 从右侧圆点拖出连线</span>
+        <span>悬停连线可插入审批节点或删除连线</span>
+        <span>Ctrl+Z 撤销 · Ctrl+Shift+Z 重做 · Ctrl+D 复制节点</span>
         <span>条件分支在右侧面板配置目标节点</span>
         <span>
-          <Users size={12} /> 支持审批 / 或签 / 会签 / 依次审批 / 自动审批 / 并行 / 子流程 / 等待 / 信号
-        </span>
-        <span>
-          <Boxes size={12} /> 左侧「审批场景模板」一键加载常见审批流程
+          <Users size={12} /> 审批 / 或签 / 会签 / 依次审批 / 自动审批 / 并行 / 子流程 / 等待 / 信号
         </span>
       </div>
 
