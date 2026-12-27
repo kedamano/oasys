@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   Building2,
+  ChevronDown,
+  ChevronUp,
   Clock,
   KeyRound,
   Loader2,
@@ -14,6 +16,8 @@ import {
 import { api } from '../api';
 import { useToast } from '../components/Toast';
 import type { LoginRecord, ProfileData } from '../types';
+
+const LOGIN_PREVIEW_COUNT = 8;
 
 export function Profile() {
   const { toast } = useToast();
@@ -29,7 +33,9 @@ export function Profile() {
   const [saving, setSaving] = useState(false);
   const [oldPassword, setOldPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [changing, setChanging] = useState(false);
+  const [showAllLogins, setShowAllLogins] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -76,6 +82,10 @@ export function Profile() {
 
   const changePassword = async () => {
     if (changing) return;
+    if (newPassword !== confirmPassword) {
+      toast('两次输入的新密码不一致', 'error');
+      return;
+    }
     setChanging(true);
     try {
       const response = await api.changePassword(oldPassword, newPassword);
@@ -86,6 +96,7 @@ export function Profile() {
       toast('密码已修改', 'success');
       setOldPassword('');
       setNewPassword('');
+      setConfirmPassword('');
     } catch (error: any) {
       toast(error?.message || '修改失败', 'error');
     } finally {
@@ -102,8 +113,11 @@ export function Profile() {
     );
   }
 
+  const visibleLogins = showAllLogins ? logins : logins.slice(0, LOGIN_PREVIEW_COUNT);
+  const passwordMismatch = confirmPassword.length > 0 && newPassword !== confirmPassword;
+
   return (
-    <div>
+    <div className="stack" style={{ gap: 16 }}>
       <div className="page-header">
         <div>
           <h1 className="page-title">个人中心</h1>
@@ -111,47 +125,62 @@ export function Profile() {
         </div>
       </div>
 
-      <div className="card">
+      <div className="card profile-hero">
         <div className="card-body">
-          <div className="row" style={{ gap: 16, alignItems: 'center' }}>
-            <div className="avatar" style={{ width: 56, height: 56, fontSize: 22 }}>
-              {(user?.name || 'O').slice(0, 1)}
-            </div>
-            <div style={{ flex: 1 }}>
-              <div style={{ fontSize: 18, fontWeight: 600 }}>{user?.name}</div>
-              <div className="muted" style={{ fontSize: 13 }}>
-                {user?.username} · {user?.role} · {user?.dept} {user?.position ? `· ${user.position}` : ''}
+          <div className="profile-hero-main">
+            <div className="avatar profile-avatar">{(user?.name || 'O').slice(0, 1)}</div>
+            <div style={{ flex: 1, minWidth: 180 }}>
+              <div className="profile-name-row">
+                <span className="profile-name">{user?.name}</span>
+                {user?.role && <span className="badge badge-blue">{user.role}</span>}
+              </div>
+              <div className="profile-sub">
+                {user?.username}
+                {user?.dept ? ` · ${user.dept}` : ''}
+                {user?.position ? ` · ${user.position}` : ''}
               </div>
             </div>
-            <div className="stack" style={{ gap: 4, fontSize: 12, color: 'var(--text-secondary)' }}>
-              <span className="row">
-                <Building2 size={13} /> 直属上级：{user?.leader || '—'}
-              </span>
-              <span className="row">
-                <Clock size={13} /> 入职时间：{user?.hireTime || '—'}
-              </span>
-              <span className="row">
-                <ShieldCheck size={13} /> 假期余额：{user?.holiday ?? '—'}
-              </span>
+            <div className="profile-facts">
+              <div className="profile-fact">
+                <span className="profile-fact-label">
+                  <Building2 size={13} /> 直属上级
+                </span>
+                <span className="profile-fact-value">{user?.leader || '—'}</span>
+              </div>
+              <div className="profile-fact">
+                <span className="profile-fact-label">
+                  <Clock size={13} /> 入职时间
+                </span>
+                <span className="profile-fact-value">{user?.hireTime || '—'}</span>
+              </div>
+              <div className="profile-fact">
+                <span className="profile-fact-label">
+                  <ShieldCheck size={13} /> 假期余额
+                </span>
+                <span className="profile-fact-value">{user?.holiday ?? '—'}</span>
+              </div>
             </div>
           </div>
         </div>
       </div>
 
-      <div className="dashboard-grid">
+      <div className="profile-grid">
         <div className="card">
           <div className="card-header">
             <div className="card-title">
               <UserCircle size={15} /> 基本资料
             </div>
+            <span className="muted" style={{ fontSize: 12 }}>
+              修改后将同步到通讯录
+            </span>
           </div>
           <div className="card-body stack">
-            <div className="row" style={{ gap: 12 }}>
-              <div className="field" style={{ flex: 1 }}>
+            <div className="field-row">
+              <div className="field">
                 <label className="field-label">姓名</label>
                 <input className="input" value={name} onChange={(event) => setName(event.target.value)} />
               </div>
-              <div className="field" style={{ flex: 1 }}>
+              <div className="field">
                 <label className="field-label">性别</label>
                 <select className="select" value={sex} onChange={(event) => setSex(event.target.value)}>
                   <option value="男">男</option>
@@ -159,17 +188,19 @@ export function Profile() {
                 </select>
               </div>
             </div>
-            <div className="field">
-              <label className="field-label">
-                <Mail size={12} /> 邮箱
-              </label>
-              <input className="input" value={email} onChange={(event) => setEmail(event.target.value)} />
-            </div>
-            <div className="field">
-              <label className="field-label">
-                <Phone size={12} /> 手机号
-              </label>
-              <input className="input" value={phone} onChange={(event) => setPhone(event.target.value)} />
+            <div className="field-row">
+              <div className="field">
+                <label className="field-label">
+                  <Mail size={12} /> 邮箱
+                </label>
+                <input className="input" value={email} onChange={(event) => setEmail(event.target.value)} />
+              </div>
+              <div className="field">
+                <label className="field-label">
+                  <Phone size={12} /> 手机号
+                </label>
+                <input className="input" value={phone} onChange={(event) => setPhone(event.target.value)} />
+              </div>
             </div>
             <div className="field">
               <label className="field-label">
@@ -181,7 +212,7 @@ export function Profile() {
               <label className="field-label">个性签名</label>
               <textarea className="textarea" rows={2} value={sign} onChange={(event) => setSign(event.target.value)} />
             </div>
-            <div className="row">
+            <div className="profile-form-footer">
               <button className="btn btn-primary" onClick={saveProfile} disabled={saving}>
                 {saving ? <Loader2 size={14} className="spin" /> : <Save size={14} />} 保存资料
               </button>
@@ -189,69 +220,108 @@ export function Profile() {
           </div>
         </div>
 
-        <div className="stack">
-          <div className="card">
-            <div className="card-header">
-              <div className="card-title">
-                <KeyRound size={15} /> 修改密码
-              </div>
-            </div>
-            <div className="card-body stack">
-              <div className="field">
-                <label className="field-label">原密码</label>
-                <input
-                  className="input"
-                  type="password"
-                  value={oldPassword}
-                  onChange={(event) => setOldPassword(event.target.value)}
-                />
-              </div>
-              <div className="field">
-                <label className="field-label">新密码（至少 6 位）</label>
-                <input
-                  className="input"
-                  type="password"
-                  value={newPassword}
-                  onChange={(event) => setNewPassword(event.target.value)}
-                />
-              </div>
-              <div className="row">
-                <button
-                  className="btn btn-primary"
-                  onClick={changePassword}
-                  disabled={changing || !oldPassword || newPassword.length < 6}
-                >
-                  {changing ? <Loader2 size={14} className="spin" /> : <KeyRound size={14} />} 修改密码
-                </button>
-              </div>
+        <div className="card">
+          <div className="card-header">
+            <div className="card-title">
+              <KeyRound size={15} /> 修改密码
             </div>
           </div>
+          <div className="card-body stack">
+            <div className="field">
+              <label className="field-label">原密码</label>
+              <input
+                className="input"
+                type="password"
+                value={oldPassword}
+                onChange={(event) => setOldPassword(event.target.value)}
+                autoComplete="current-password"
+              />
+            </div>
+            <div className="field">
+              <label className="field-label">新密码（至少 6 位）</label>
+              <input
+                className="input"
+                type="password"
+                value={newPassword}
+                onChange={(event) => setNewPassword(event.target.value)}
+                autoComplete="new-password"
+              />
+            </div>
+            <div className="field">
+              <label className="field-label">确认新密码</label>
+              <input
+                className="input"
+                type="password"
+                value={confirmPassword}
+                onChange={(event) => setConfirmPassword(event.target.value)}
+                autoComplete="new-password"
+              />
+              {passwordMismatch && <div className="profile-field-error">两次输入的新密码不一致</div>}
+            </div>
+            <div className="profile-form-footer">
+              <button
+                className="btn btn-primary"
+                onClick={changePassword}
+                disabled={changing || !oldPassword || newPassword.length < 6 || passwordMismatch}
+              >
+                {changing ? <Loader2 size={14} className="spin" /> : <KeyRound size={14} />} 修改密码
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
 
-          <div className="card">
-            <div className="card-header">
-              <div className="card-title">
-                <Clock size={15} /> 最近登录记录
-              </div>
-              <span className="badge badge-gray">{logins.length} 条</span>
-            </div>
-            <div className="card-body stack" style={{ gap: 8 }}>
-              {logins.length === 0 ? (
-                <div className="muted">暂无登录记录</div>
-              ) : (
-                logins.map((login) => (
-                  <div key={login.id} className="insight-process-row">
-                    <div className="list-meta">
-                      <span>{login.time}</span>
-                      <span>IP：{login.ip || '—'}</span>
-                    </div>
-                    <div className="muted" style={{ fontSize: 12 }}>
-                      {login.browser || '未知设备'}
-                    </div>
-                  </div>
-                ))
-              )}
-            </div>
+      <div className="card">
+        <div className="card-header">
+          <div className="card-title">
+            <Clock size={15} /> 最近登录记录
           </div>
+          <div className="row" style={{ gap: 8 }}>
+            <span className="badge badge-gray">{logins.length} 条</span>
+            {logins.length > LOGIN_PREVIEW_COUNT && (
+              <button className="btn btn-sm btn-ghost" onClick={() => setShowAllLogins((value) => !value)}>
+                {showAllLogins ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+                {showAllLogins ? '收起' : '展开全部'}
+              </button>
+            )}
+          </div>
+        </div>
+        <div className="card-body" style={{ padding: 0 }}>
+          {logins.length === 0 ? (
+            <div className="empty">
+              <div className="empty-icon">
+                <Clock size={20} />
+              </div>
+              <div className="empty-title">暂无登录记录</div>
+              <div className="empty-desc">登录成功后会自动记录时间、IP 与设备信息</div>
+            </div>
+          ) : (
+            <div className="profile-login-table-wrap">
+              <table className="profile-login-table">
+                <thead>
+                  <tr>
+                    <th>登录时间</th>
+                    <th>IP 地址</th>
+                    <th>设备 / 浏览器</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {visibleLogins.map((login, index) => (
+                    <tr key={login.id}>
+                      <td>
+                        <div className="profile-login-time">
+                          <span>{login.time}</span>
+                          {index === 0 && <span className="badge badge-green">最近</span>}
+                        </div>
+                      </td>
+                      <td className="profile-login-ip">{login.ip || '—'}</td>
+                      <td className="muted">{login.browser || '未知设备'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </div>
       </div>
     </div>
