@@ -24,6 +24,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.bind.annotation.SessionAttribute;
 
+import cn.gson.oasys.ai.security.PasswordHasher;
 import cn.gson.oasys.ai.service.ToolPermissionService;
 import cn.gson.oasys.ai.tool.AiTool;
 import cn.gson.oasys.ai.tool.AiToolRegistry;
@@ -127,12 +128,12 @@ public class AdminController {
             return result;
         }
         List<Map<String, Object>> rows = jdbc.queryForList("SELECT password FROM aoa_user WHERE user_id = ?", userId);
-        if (rows.isEmpty() || !oldPassword.equals(String.valueOf(rows.get(0).get("password")))) {
+        if (rows.isEmpty() || !PasswordHasher.matches(oldPassword, String.valueOf(rows.get(0).get("password")))) {
             result.put("success", false);
             result.put("message", "原密码不正确");
             return result;
         }
-        jdbc.update("UPDATE aoa_user SET password = ? WHERE user_id = ?", newPassword, userId);
+        jdbc.update("UPDATE aoa_user SET password = ? WHERE user_id = ?", PasswordHasher.hash(newPassword), userId);
         result.put("success", true);
         result.put("message", "密码已修改");
         return result;
@@ -213,7 +214,7 @@ public class AdminController {
         Long id = insert(
                 "INSERT INTO aoa_user (user_name, real_name, password, eamil, user_tel, dept_id, position_id, role_id, father_id, "
                         + "sex, hire_time, is_lock, theme_skin, img_path, pinyin) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), 0, 'blue', 'oasys.jpg', ?)",
-                username, name, password.isEmpty() ? "123456" : password, str(body.get("email")), str(body.get("phone")),
+                username, name, PasswordHasher.hash(password.isEmpty() ? "123456" : password), str(body.get("email")), str(body.get("phone")),
                 toLong(body.get("deptId")), toLong(body.get("positionId")), toLong(body.get("roleId")),
                 toLong(body.get("leaderId")), str(body.get("sex")).isEmpty() ? "男" : str(body.get("sex")), username);
         result.put("success", true);

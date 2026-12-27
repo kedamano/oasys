@@ -68,4 +68,8 @@ public interface UserDao extends JpaRepository<User, Long>{
 	/*通过（用户名或者电话号码）+密码查找用户*/
 	@Query("from User u where (u.userName = ?1 or u.userTel = ?1) and u.password =?2")
 	User findOneUser(String userName,String password);
+
+	/*通过用户名或电话号码查找用户（密码由应用层校验，支持哈希与历史明文透明迁移）*/
+	@Query("from User u where u.userName = ?1 or u.userTel = ?1")
+	List<User> findByAccount(String account);
 }

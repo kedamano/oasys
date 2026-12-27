@@ -35,6 +35,46 @@ public class SchemaMigration {
         addColumnIfMissing("ai_workflow_task", "sla_level", "INT NOT NULL DEFAULT 0");
         makeColumnNullable("ai_workflow_task", "assignee_id", "BIGINT NULL");
         createMessageStateTable();
+        ensureIndexes();
+    }
+
+    private void ensureIndexes() {
+        ensureIndex("aoa_notice_user_relation", "idx_notice_rel_user_notice", "relatin_user_id, relatin_notice_id");
+        ensureIndex("aoa_notice_user_relation", "idx_notice_rel_user_read", "relatin_user_id, is_read");
+        ensureIndex("aoa_notice_list", "idx_notice_time", "notice_time");
+        ensureIndex("aoa_reviewed", "idx_reviewed_user_status", "user_id, status_id, del");
+        ensureIndex("aoa_reviewed", "idx_reviewed_pro_user", "pro_id, user_id");
+        ensureIndex("aoa_process_list", "idx_process_user_status", "process_user_id, status_id");
+        ensureIndex("aoa_task_list", "idx_task_list_push_status", "task_push_user_id, status_id");
+        ensureIndex("aoa_task_user", "idx_task_user_user_status", "task_recive_user_id, status_id");
+        ensureIndex("aoa_schedule_list", "idx_schedule_user_time", "user_id, start_time");
+        ensureIndex("aoa_schedule_user", "idx_schedule_user_rcid", "user_id, rcid");
+        ensureIndex("aoa_user_login_record", "idx_login_record_user_time", "user_id, login_time");
+        ensureIndex("aoa_mail_reciver", "idx_mail_reciver_user_del", "mail_reciver_id, is_del");
+        ensureIndex("ai_tool_audit", "idx_ai_tool_audit_created", "created_at");
+        ensureIndex("ai_message", "idx_ai_message_conv_id", "conversation_id, id");
+        ensureIndex("ai_workflow_instance", "idx_ai_wf_instance_process_status", "process_id, status");
+    }
+
+    private void ensureIndex(String table, String indexName, String columns) {
+        try {
+            Integer exists = jdbc.queryForObject(
+                    "SELECT COUNT(*) FROM information_schema.statistics WHERE table_schema = DATABASE() AND table_name = ? AND index_name = ?",
+                    Integer.class, table, indexName);
+            if (exists != null && exists > 0) {
+                return;
+            }
+            Integer tableExists = jdbc.queryForObject(
+                    "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = ?",
+                    Integer.class, table);
+            if (tableExists == null || tableExists == 0) {
+                return;
+            }
+            jdbc.execute("CREATE INDEX " + indexName + " ON " + table + " (" + columns + ")");
+            logger.info("Schema migration: created index {} on {} ({})", indexName, table, columns);
+        } catch (Exception e) {
+            logger.warn("Schema migration failed to create index {} on {}: {}", indexName, table, e.getMessage());
+        }
     }
 
     private void createMessageStateTable() {

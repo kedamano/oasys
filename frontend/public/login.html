@@ -288,7 +288,7 @@
       </section>
 
       <section class="form-panel">
-        <form class="login-card" action="/logins" method="post" onsubmit="return checkForm()">
+        <form class="login-card" id="login-form" action="/logins" method="post">
           <h2>欢迎回来</h2>
           <p class="subtitle">登录你的 OASYS 工作台</p>
           <div class="alert" id="alert">
@@ -307,7 +307,7 @@
             <label for="code">验证码</label>
             <div class="captcha-row">
               <input class="input" id="code" name="code" type="text" placeholder="请输入右侧验证码" maxlength="4" autocomplete="off" />
-              <img id="captcha" src="/captcha" alt="验证码" title="点击刷新验证码" onclick="this.src='/captcha?r=' + Date.now()" />
+              <img id="captcha" src="/captcha" alt="验证码" title="点击刷新验证码" />
             </div>
           </div>
           <button class="submit-btn" id="submit" type="submit">登 录</button>
@@ -315,38 +315,6 @@
         </form>
       </section>
     </div>
-    <script>
-      (function () {
-        var params = new URLSearchParams(window.location.search);
-        var error = params.get('error');
-        if (error) {
-          var alert = document.getElementById('alert');
-          document.getElementById('alert-text').textContent = error;
-          alert.classList.add('show');
-        }
-        var userName = params.get('userName');
-        if (userName) {
-          document.getElementById('userName').value = userName;
-        }
-      })();
-      function checkForm() {
-        var userName = document.getElementById('userName').value.trim();
-        var password = document.getElementById('password').value.trim();
-        var code = document.getElementById('code').value.trim();
-        var alert = document.getElementById('alert');
-        var alertText = document.getElementById('alert-text');
-        function fail(message) {
-          alertText.textContent = message;
-          alert.classList.add('show');
-          return false;
-        }
-        if (!userName) return fail('请输入账号');
-        if (!password) return fail('请输入密码');
-        if (!code) return fail('请输入验证码');
-        document.getElementById('submit').disabled = true;
-        document.getElementById('submit').textContent = '登录中...';
-        return true;
-      }
-    </script>
+    <script src="/app/login.js" defer></script>
   </body>
 </html>

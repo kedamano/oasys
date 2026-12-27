@@ -379,6 +379,17 @@ src/main/resources/static/css/ai-assistant.css                        # 增强
   - 深链：`Approvals` 支持 `?focus=<processId>`（待审批直接打开批准弹窗、我发起的打开流程进度抽屉、否则打开流程进度），`Tasks` 支持 `?focus=<taskId>` 高亮并滚动到任务。
 - **验证**：后端新增 `MessageCenterServiceTest` 13 个用例（消息分类、文件夹与计数、详情自动已读、批量操作、待办聚合与排序、已办查询、任务接收/完成与通知），全量 92 个单元测试通过；真实环境 API 与浏览器端到端验证消息列表/分组/未读高亮/详情自动已读与角标刷新、星标/归档/删除/恢复、待办统计卡与列表、单条与批量批准弹窗、已办统计/搜索/类型筛选、顶栏铃铛消息/提醒弹层、`/approvals?focus=19` 与 `/tasks?focus=50` 深链、浅色主题显示；测试数据已清理并恢复演示数据基线。
 
+### 4.24 生产级安全与稳定性加固（本次追加）
+
+- **密码安全**：新增 `PasswordHasher`（PBKDF2-HMAC-SHA256，120,000 次迭代、16 字节随机盐、256 位密钥，格式 `pbkdf2$iterations$salt$hash`，常量时间比较）；`LoginsController` 改为按账号查询后应用层校验密码，历史明文密码在首次成功登录时自动透明迁移为哈希；`AdminController` 修改密码与创建用户统一写入哈希；登录记录改用真实客户端 IP（支持 `X-Forwarded-For` / `X-Real-IP`）。
+- **安全响应头与缓存**：新增 `SecurityHeadersFilter`（最高优先级）为所有响应附加 `Content-Security-Policy`（`script-src 'self'`，登录页脚本外置为 `/app/login.js` 并移除内联事件）、`X-Content-Type-Options`、`X-Frame-Options`、`Referrer-Policy`、`Permissions-Policy`；为 `/app/assets/*` 设置一年 `immutable` 缓存，HTML、SPA 路由与 `/sw.js` 设置 `no-cache`；生成或透传 `X-Request-Id` 并写入日志 MDC。
+- **统一异常处理**：新增 `ApiExceptionHandler`（`@RestControllerAdvice` 覆盖 `controller.ai`），将参数错误、方法不支持、媒体类型不支持、上传超限与未预期异常统一为 `{success:false,message,status,path}` JSON，未预期异常记录带请求 ID 的错误日志且不返回堆栈。
+- **会话与稳定性**：`application.properties` 增加优雅停机（20 秒）、会话 8 小时超时、Cookie `HttpOnly` + `SameSite=Lax`、关闭 `spring.jpa.open-in-view`、上传限制收紧为 100MB/120MB、错误响应不包含堆栈与消息、数据库连接支持 `DB_URL` / `DB_USERNAME` / `DB_PASSWORD` 环境变量覆盖；`recordInterceptor` 在旧会话检查前提前返回，避免每请求多次 Bean 查找，并移除 `InetAddress.getLocalHost()` 调用。
+- **数据库索引**：`SchemaMigration` 新增幂等 `ensureIndex`，启动时补齐 15 个复合索引（`aoa_notice_user_relation`、`aoa_notice_list`、`aoa_reviewed`、`aoa_process_list`、`aoa_task_list`、`aoa_task_user`、`aoa_schedule_list`、`aoa_schedule_user`、`aoa_user_login_record`、`aoa_mail_reciver`、`ai_tool_audit`、`ai_message`、`ai_workflow_instance`）。
+- **日志与健康检查**：新增 `logback-spring.xml`（控制台 + `logs/oasys.log` 按天/10MB 滚动，保留 7 天，总量 200MB，日志行含请求 ID）；`/api/health` 增加 `version` 与 `uptimeSeconds` 并返回 `Cache-Control: no-store`；Dockerfile 安装 curl、增加 `HEALTHCHECK` 与 `JAVA_OPTS`，docker-compose 为 app 服务增加健康检查。
+- **前端容错**：新增 `ErrorBoundary` 包裹路由，捕获渲染异常与发版后的懒加载失败，展示刷新页面与返回工作台入口；登录页脚本外置为 `login.js` 以兼容严格 CSP。
+- **验证**：新增 `PasswordHasherTest`（6 个用例：格式、随机盐、错误密码、历史明文兼容、升级判定、篡改/畸形哈希）与 `SecurityHeadersFilterTest`（4 个用例：安全头与请求 ID、请求 ID 透传与非法值拒绝、缓存策略、MDC 清理），全量 102 个单元测试通过；真实环境验证登录页外置脚本与 CSP 生效（内联脚本被拦截并触发 `securitypolicyviolation`）、安全响应头与缓存头、健康检查新字段、15 个索引创建、日志文件滚动、明文密码首次登录自动迁移为哈希、修改密码（哈希校验 + 新密码哈希）、管理员创建用户写入哈希并可正常登录、API 400/401 统一 JSON；测试用户与登录记录已清理。
+
 ---
 
 ## 5. 后续路线图

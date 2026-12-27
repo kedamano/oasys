@@ -1,11 +1,11 @@
 package cn.gson.oasys.controller.login;
 
 import java.io.IOException;
-import java.net.InetAddress;
 import java.net.URLEncoder;
 import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
 import java.util.Date;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
@@ -15,10 +15,12 @@ import javax.servlet.http.HttpServletResponse;
 import javax.servlet.http.HttpSession;
 
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestMethod;
 
+import cn.gson.oasys.ai.security.PasswordHasher;
 import cn.gson.oasys.model.dao.user.UserDao;
 import cn.gson.oasys.model.entity.user.LoginRecord;
 import cn.gson.oasys.model.entity.user.User;
@@ -36,6 +38,9 @@ public class LoginsController {
 
     @Autowired
     UserLongRecordService ulService;
+
+    @Autowired
+    private JdbcTemplate jdbc;
 
     public static final String CAPTCHA_KEY = "session_captcha";
 
@@ -83,14 +88,17 @@ public class LoginsController {
         if (sessionCode == null || !ca.equals(sessionCode.toLowerCase())) {
             return loginError("验证码输入错误，请重新输入", userName);
         }
-        User user = uDao.findOneUser(userName, password);
-        if (Objects.isNull(user)) {
+        User user = findUserByAccount(userName);
+        if (Objects.isNull(user) || !PasswordHasher.matches(password, user.getPassword())) {
             recordFailure(attemptKey);
             return loginError("账号或密码错误", userName);
         }
         attempts.remove(attemptKey);
         if (user.getIsLock() == 1) {
             return loginError("账号已被冻结，请联系管理员", userName);
+        }
+        if (PasswordHasher.needsUpgrade(user.getPassword())) {
+            jdbc.update("UPDATE aoa_user SET password = ? WHERE user_id = ?", PasswordHasher.hash(password), user.getUserId());
         }
         Object sessionId = session.getAttribute("userId");
         if (sessionId != null && sessionId.equals(user.getUserId())) {
@@ -101,9 +109,28 @@ public class LoginsController {
         Browser browser = UserAgent.parseUserAgentString(userAgent).getBrowser();
         Version version = browser.getVersion(userAgent);
         String info = browser.getName() + "/" + (version != null ? version.getVersion() : "unknown");
-        String ip = InetAddress.getLocalHost().getHostAddress();
-        ulService.save(new LoginRecord(ip, new Date(), info, user));
+        ulService.save(new LoginRecord(clientIp(req), new Date(), info, user));
         return "redirect:/workspace";
+    }
+
+    private User findUserByAccount(String account) {
+        if (account == null || account.isEmpty()) {
+            return null;
+        }
+        List<User> users = uDao.findByAccount(account);
+        return users == null || users.isEmpty() ? null : users.get(0);
+    }
+
+    private String clientIp(HttpServletRequest request) {
+        String forwarded = request.getHeader("X-Forwarded-For");
+        if (forwarded != null && !forwarded.trim().isEmpty()) {
+            return forwarded.split(",")[0].trim();
+        }
+        String realIp = request.getHeader("X-Real-IP");
+        if (realIp != null && !realIp.trim().isEmpty()) {
+            return realIp.trim();
+        }
+        return request.getRemoteAddr() == null ? "" : request.getRemoteAddr();
     }
 
     @RequestMapping("handlehas")

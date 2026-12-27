@@ -31,6 +31,7 @@
 - [技术栈](#-技术栈)
 - [快速开始](#-快速开始)
 - [配置说明](#-配置说明)
+- [生产级加固与运维](#-生产级加固与运维)
 - [项目结构](#-项目结构)
 - [测试](#-测试)
 - [文档](#-文档)
@@ -144,6 +145,12 @@ OASYS 是一个面向 AI 时代的开源 OA 办公自动化系统。它不只是
 - **顶栏消息铃铛**：消息 / 提醒双 Tab 弹层——未读消息前 6 条、全部已读、查看全部；提醒列表复用主动提醒（逾期任务、待审批、审批超时、未签到），铃铛显示未读数角标。
 - **深链直达**：消息中心与待办「去处理」支持 `/approvals?focus=<流程ID>`（待审批直接打开批准弹窗、我发起的打开流程进度抽屉）与 `/tasks?focus=<任务ID>`（高亮并滚动到任务）。
 - **个人中心重构**：顶部个人资料卡（头像、姓名、角色徽标、账号/部门/职位与直属上级、入职时间、假期余额三项信息块）；基本资料改为双列表单（姓名/性别、邮箱/手机号同行，地址与个性签名通栏）；修改密码新增「确认新密码」实时一致性校验；最近登录记录由大卡片改为紧凑表格（登录时间含「最近」标记、IP 等宽字体、设备/浏览器），默认展示 8 条并支持展开全部/收起。
+- **密码哈希与透明迁移**：登录密码使用 PBKDF2-HMAC-SHA256（120,000 次迭代 + 16 字节随机盐）存储为 `pbkdf2$迭代次数$盐$哈希`；历史明文密码在首次成功登录时自动透明迁移为哈希，修改密码与管理员创建用户统一写入哈希；登录记录取真实客户端 IP（支持 `X-Forwarded-For` / `X-Real-IP`）。
+- **安全响应头与 CSP**：全站响应附加 `Content-Security-Policy`（`script-src 'self'`，登录页脚本外置为 `/app/login.js`）、`X-Content-Type-Options: nosniff`、`X-Frame-Options: SAMEORIGIN`、`Referrer-Policy`、`Permissions-Policy`；哈希静态资源 `Cache-Control: public, max-age=31536000, immutable`，HTML 与 Service Worker `no-cache`。
+- **统一异常与请求追踪**：API 异常统一返回 `{success:false,message,status,path}` JSON（400/405/413/415/500），不泄露堆栈；每个响应带 `X-Request-Id` 并写入日志 MDC，便于按请求排查。
+- **会话与稳定性**：会话 Cookie `HttpOnly` + `SameSite=Lax`、8 小时超时；优雅停机（20 秒）；关闭 Open Session In View；上传限制 100MB / 请求 120MB；前端 `ErrorBoundary` 捕获渲染异常与发版后的懒加载失败并提供刷新入口。
+- **数据库索引与日志**：`SchemaMigration` 幂等补齐 15 个高频查询复合索引（消息、待办、已办、审批、任务、日程、登录记录、审计等）；Logback 控制台 + 按天滚动文件日志（`logs/oasys.log`，单文件 10MB、保留 7 天、总量 200MB）。
+- **健康检查与容器**：`/api/health` 返回状态、数据库、AI 配置、版本号与运行时长；Dockerfile 与 docker-compose 增加健康检查与 JVM 内存参数。
 - **登录安全**：登录失败 5 次后锁定 10 分钟（按账号 + IP 计数），成功登录自动清零。
 - **健康检查**：`GET /api/health` 返回服务、数据库与 AI 配置状态，便于容器编排与监控探活。
 - **全模块页面**：任务、审批（AI 预审 + 智能填单 + 批量审批）、消息中心 / 待办 / 已办、日程、考勤、通讯录（同事通讯录 + 地址簿）、邮件、文件、便签、讨论、计划、流程管理（审批进度时间线）、数据洞察、个人中心、系统管理、AI 审计。
@@ -403,7 +410,7 @@ docker compose up -d --build
 
 ### 9. 持续集成
 
-`.github/workflows/ci.yml` 在 push / PR 时自动执行：后端 `mvn -B test`（79 个单元测试）与前端 `npm ci && npm run typecheck && npm run build`。
+`.github/workflows/ci.yml` 在 push / PR 时自动执行：后端 `mvn -B test`（102 个单元测试）与前端 `npm ci && npm run typecheck && npm run build`。
 
 默认账号：
 
@@ -520,6 +527,46 @@ ai.push.webhook-type=generic
 app.file.root=./uploads
 ```
 
+## 🛡️ 生产级加固与运维
+
+### 环境变量
+
+| 变量 | 说明 | 默认值 |
+| --- | --- | --- |
+| `DB_URL` | 数据库 JDBC 地址 | `jdbc:mysql://localhost:3306/oasys?...` |
+| `DB_USERNAME` | 数据库账号 | `root` |
+| `DB_PASSWORD` | 数据库密码 | `123456` |
+| `ZHIPU_API_KEY` | 智谱 GLM API Key（不写入仓库） | 空 |
+| `LOG_FILE` | 滚动日志文件路径 | `logs/oasys.log` |
+| `JAVA_OPTS` | JVM 参数（Docker 镜像默认 `-XX:MaxRAMPercentage=75 -XX:+UseG1GC`） | — |
+
+### 安全基线
+
+- **密码存储**：PBKDF2-HMAC-SHA256（120,000 次迭代、16 字节随机盐、256 位密钥），格式 `pbkdf2$120000$<salt>$<hash>`；历史明文密码在首次登录成功时自动升级为哈希，无需人工重置。演示账号 `soli / 123456` 首次登录后数据库中的密码即为哈希值，登录方式不变。
+- **会话**：Cookie `HttpOnly` + `SameSite=Lax`，会话 8 小时过期；未登录访问 `/api/*`、`/ai/*` 返回 401 JSON；登录失败 5 次锁定 10 分钟。
+- **响应头**：`Content-Security-Policy`（`default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; connect-src 'self'; frame-ancestors 'self'`）、`X-Content-Type-Options: nosniff`、`X-Frame-Options: SAMEORIGIN`、`Referrer-Policy: strict-origin-when-cross-origin`、`Permissions-Policy`。
+- **上传限制**：单文件 100MB、单请求 120MB，超限返回 413 JSON。
+- **异常处理**：API 异常统一为 `{success:false,message,status,path}`，服务端记录带 `X-Request-Id` 的错误日志，不向客户端暴露堆栈。
+
+### 日志与健康检查
+
+- 日志同时输出到控制台与 `logs/oasys.log`（按天 + 10MB 滚动，保留 7 天，总量上限 200MB），每行包含请求 ID。
+- 健康检查：`curl http://127.0.0.1:8088/api/health` 返回 `status`、`db`、`aiConfigured`、`version`、`uptimeSeconds`；Docker 镜像与 compose 已配置 `HEALTHCHECK`。
+- 优雅停机：`server.shutdown=graceful`，停机时等待进行中的请求完成（最长 20 秒）。
+
+### 数据库索引与备份
+
+- 启动时 `SchemaMigration` 幂等创建 15 个复合索引（消息关系、已办、流程、任务、日程、登录记录、邮件、审计、会话消息、工作流实例等），已存在则跳过。
+- 备份与恢复示例：
+
+```bash
+# 备份
+mysqldump -uroot -p --single-transaction --routines --triggers oasys > backup_$(date +%Y%m%d).sql
+# 恢复
+mysql -uroot -p oasys < backup_20261227.sql
+# 上传文件目录（app.file.root，默认 ./uploads）一并备份
+```
+
 ## 📁 项目结构
 
 ```text
@@ -553,11 +600,11 @@ oasys/
 
 ## ✅ 测试
 
-后端 92 个单元测试覆盖 Agent 循环、确认/取消、越权、知识检索、审批预审、数据洞察、智能填单、模型网关降级与用量、角色工具权限、费控校验、敏感脱敏、审批规则、消息中心（消息分类/文件夹/批量操作/待办聚合/已办查询/任务接收完成）与可视化工作流校验（含条件表达式求值、信号节点与多级 SLA 校验、流程变更影响分析、依次审批/自动审批/等待延迟节点规范化与模拟）：
+后端 102 个单元测试覆盖 Agent 循环、确认/取消、越权、知识检索、审批预审、数据洞察、智能填单、模型网关降级与用量、角色工具权限、费控校验、敏感脱敏、审批规则、消息中心（消息分类/文件夹/批量操作/待办聚合/已办查询/任务接收完成）、密码哈希与明文透明迁移、安全响应头与缓存策略，以及可视化工作流校验（含条件表达式求值、信号节点与多级 SLA 校验、流程变更影响分析、依次审批/自动审批/等待延迟节点规范化与模拟）：
 
 ```bash
 mvn -DskipTests=false \
-  -Dtest=AiToolRegistryTest,OaToolSupportTest,AiAgentServiceTest,KnowledgeServiceTest,ApprovalCopilotServiceTest,SmartFormServiceTest,InsightsServiceTest,LlmGatewayTest,ToolPermissionTest,ExpenseControlServiceTest,SensitiveMaskerTest,ApprovalRuleServiceTest,WorkflowServiceTest,MessageCenterServiceTest \
+  -Dtest=AiToolRegistryTest,OaToolSupportTest,AiAgentServiceTest,KnowledgeServiceTest,ApprovalCopilotServiceTest,SmartFormServiceTest,InsightsServiceTest,LlmGatewayTest,ToolPermissionTest,ExpenseControlServiceTest,SensitiveMaskerTest,ApprovalRuleServiceTest,WorkflowServiceTest,MessageCenterServiceTest,PasswordHasherTest,SecurityHeadersFilterTest \
   test
 ```
 
@@ -596,6 +643,7 @@ npm run build
 - [x] **可视化工作流引擎**：拖拽式流程设计器（开始/审批/会审/条件分支/消息/抄送/并行分支/汇聚/子流程/结束）、会签与或签、条件分支与默认分支、消息/抄送通知、驳回终止与撤回取消、工作流节点状态与流转日志
 - [x] **工作流高级能力**：并行网关与汇聚、子流程嵌套、超时边界与自动升级/批准/驳回、流程版本发布/灰度/回滚、表单字段级权限矩阵、流程模拟运行与图形回放、实例监控看板与超时催办
 - [x] **消息中心 / 待办 / 已办**：对标金蝶云星空信息中心与用友 BPM 消息中心，统一消息中心（收件箱/星标/归档/废件箱、分类筛选、批量操作、详情抽屉）、待办工作台（审批/任务/日程/会议聚合、逾期优先、批量批准/驳回、任务接收/完成）、已办查询（我审批的/我发起的/已完成任务、状态与日期筛选）、顶栏消息/提醒双 Tab 弹层与深链直达
+- [x] **生产级加固**：PBKDF2 密码哈希与明文透明迁移、安全响应头与 CSP、统一 API 异常与请求 ID、会话 Cookie 加固与优雅停机、15 个复合索引、滚动日志、健康检查增强、前端错误边界、Docker 健康检查
 
 ## 🤝 参与贡献
 

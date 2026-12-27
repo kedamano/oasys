@@ -16,7 +16,6 @@ import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
 import javax.servlet.http.HttpSession;
 import javax.transaction.Transactional;
-import java.net.InetAddress;
 import java.util.Date;
 import java.util.List;
 
@@ -52,6 +51,11 @@ public class recordInterceptor extends HandlerInterceptorAdapter{
 	public void afterCompletion(HttpServletRequest request, HttpServletResponse response,  Object handler, Exception ex)
 			throws Exception {
 		HttpSession session=request.getSession();
+		//还没有登陆不能获取session
+		Long id = (Long) session.getAttribute("id");
+		if(StringUtils.isEmpty(id)){
+			return ;
+		}
 		//导入dao类
 		UserDao userDao=tool.getBean(UserDao.class, request);
 		SystemMenuDao systemMenuDao=tool.getBean(SystemMenuDao.class, request);
@@ -59,18 +63,11 @@ public class recordInterceptor extends HandlerInterceptorAdapter{
 
 		UserLog uLog= new UserLog();
 		//首先就获取ip
-		InetAddress ia=null;
-		ia=ia.getLocalHost();
-		String ip=ia.getHostAddress();
+		String ip = request.getRemoteAddr() == null ? "" : request.getRemoteAddr();
 		uLog.setIpAddr(ip);
 		uLog.setUrl(request.getServletPath());
 		uLog.setLogTime(new Date());
 
-		//还没有登陆不能获取session
-		Long id = (Long) session.getAttribute("id");
-		if(StringUtils.isEmpty(id)){
-			return ;
-		}
 		uLog.setUser(userDao.findById(id).orElse(null));
 		//从菜单表里面匹配
 		List<SystemMenu> sMenus=(List<SystemMenu>) systemMenuDao.findAll();

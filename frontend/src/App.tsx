@@ -4,6 +4,7 @@ import { api } from './api';
 import { WorkspaceContext } from './context';
 import type { MeResponse } from './types';
 import { Layout } from './components/Layout';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { ToastProvider } from './components/Toast';
 
 const Dashboard = lazy(() => import('./pages/Dashboard').then((m) => ({ default: m.Dashboard })));
@@ -79,7 +80,8 @@ export default function App() {
     <WorkspaceContext.Provider value={{ me, loading, refreshMe, theme, toggleTheme }}>
       <ToastProvider>
         <BrowserRouter basename="/workspace">
-          <Routes>
+          <ErrorBoundary>
+            <Routes>
             <Route element={<Layout />}>
               <Route
                 index
@@ -309,6 +311,7 @@ export default function App() {
               <Route path="*" element={<Navigate to="/" replace />} />
             </Route>
           </Routes>
+          </ErrorBoundary>
         </BrowserRouter>
       </ToastProvider>
     </WorkspaceContext.Provider>
