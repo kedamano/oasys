@@ -2437,3 +2437,438 @@ select {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* ---------- Workflow designer (React Flow) ---------- */
+.wf-toolbar {
+  height: 56px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-elevated);
+  flex-shrink: 0;
+}
+.wf-toolbar-logo {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--accent-subtle);
+  color: var(--accent);
+}
+.wf-palette {
+  width: 240px;
+  border-right: 1px solid var(--border);
+  background: var(--bg-elevated);
+  padding: 12px;
+  overflow: auto;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.wf-palette-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-inset);
+  color: var(--text-muted);
+}
+.wf-palette-search input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--text);
+  font-size: 12px;
+  font-family: var(--font);
+}
+.wf-palette-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.wf-palette-title {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-secondary);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  letter-spacing: 0.03em;
+}
+.wf-preset-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+.wf-preset {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 7px 8px;
+  border: 1px solid var(--border-muted);
+  border-radius: 8px;
+  background: var(--bg-inset);
+  cursor: pointer;
+  text-align: left;
+  color: var(--text);
+  font-family: var(--font);
+  transition: border-color 0.15s, background 0.15s;
+}
+.wf-preset:hover {
+  border-color: var(--accent);
+  background: var(--accent-subtle);
+}
+.wf-preset-name {
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.wf-preset-desc {
+  font-size: 10px;
+  color: var(--text-muted);
+  line-height: 1.35;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.wf-palette-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.wf-palette-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 9px;
+  border: 1px solid var(--border-muted);
+  border-left: 3px solid var(--wf-color);
+  border-radius: 8px;
+  background: var(--bg-inset);
+  cursor: grab;
+  user-select: none;
+  transition: border-color 0.15s, transform 0.12s, background 0.15s;
+}
+.wf-palette-item:hover {
+  border-color: var(--wf-color);
+  background: var(--wf-bg);
+  transform: translateX(2px);
+}
+.wf-palette-item:active {
+  cursor: grabbing;
+}
+.wf-palette-icon {
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--wf-bg);
+  color: var(--wf-color);
+  flex-shrink: 0;
+}
+.wf-palette-label {
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.wf-palette-desc {
+  font-size: 10.5px;
+  color: var(--text-muted);
+  line-height: 1.35;
+}
+.wf-canvas {
+  flex: 1;
+  min-width: 0;
+  position: relative;
+  background: var(--bg);
+}
+.wf-props {
+  width: 300px;
+  border-left: 1px solid var(--border);
+  background: var(--bg-elevated);
+  padding: 14px;
+  overflow: auto;
+  flex-shrink: 0;
+}
+.wf-footer {
+  height: 34px;
+  border-top: 1px solid var(--border);
+  background: var(--bg-elevated);
+  display: flex;
+  align-items: center;
+  padding: 0 16px;
+  font-size: 12px;
+  color: var(--text-muted);
+  gap: 16px;
+  flex-shrink: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.wf-footer span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.wf-token-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 6px;
+}
+.wf-token {
+  font-size: 10.5px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg-inset);
+  color: var(--text-secondary);
+  cursor: pointer;
+  font-family: var(--font);
+  transition: all 0.12s;
+}
+.wf-token:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--accent-subtle);
+}
+
+/* React Flow node cards */
+.wf-canvas .react-flow__node {
+  border: none;
+  background: transparent;
+  padding: 0;
+  width: auto;
+  font-family: var(--font);
+}
+.wf-node {
+  width: 244px;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  border-top: 3px solid var(--wf-color);
+  background: linear-gradient(180deg, var(--wf-bg), transparent 62%), var(--bg-elevated);
+  box-shadow: 0 1px 2px rgba(1, 4, 9, 0.08), 0 6px 16px rgba(1, 4, 9, 0.08);
+  padding: 9px 12px 10px;
+  position: relative;
+  transition: box-shadow 0.15s, border-color 0.15s, transform 0.12s;
+}
+.wf-node:hover {
+  box-shadow: 0 2px 4px rgba(1, 4, 9, 0.1), 0 10px 24px rgba(1, 4, 9, 0.14);
+}
+.wf-node.is-selected {
+  border-color: var(--wf-color);
+  box-shadow: 0 0 0 3px var(--wf-bg), 0 10px 26px rgba(1, 4, 9, 0.18);
+}
+.wf-node-pill {
+  width: 172px;
+  border-radius: 999px;
+  border: 1.5px solid var(--wf-color);
+  border-top-width: 1.5px;
+  padding: 8px 14px;
+  background: linear-gradient(180deg, var(--wf-bg), var(--bg-elevated));
+}
+.wf-pill-body {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+.wf-pill-icon {
+  color: var(--wf-color);
+  display: inline-flex;
+}
+.wf-pill-name {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wf-node-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.wf-node-icon {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--wf-bg);
+  color: var(--wf-color);
+  flex-shrink: 0;
+}
+.wf-node-titles {
+  flex: 1;
+  min-width: 0;
+}
+.wf-node-type {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--wf-color);
+  line-height: 1.3;
+}
+.wf-node-name {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  margin-top: 1px;
+}
+.wf-node-del {
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  padding: 3px;
+  border-radius: 5px;
+  display: inline-flex;
+  flex-shrink: 0;
+}
+.wf-node-del:hover {
+  color: var(--danger);
+  background: var(--danger-subtle);
+}
+.wf-node-summary {
+  font-size: 11px;
+  color: var(--text-secondary);
+  margin-top: 6px;
+  line-height: 1.45;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  word-break: break-all;
+}
+.wf-node-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 6px;
+}
+.wf-chip {
+  font-size: 10px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 999px;
+  line-height: 1.5;
+  border: 1px solid transparent;
+  white-space: nowrap;
+}
+.wf-chip-blue {
+  color: var(--accent);
+  background: var(--accent-subtle);
+}
+.wf-chip-purple {
+  color: var(--purple);
+  background: var(--purple-subtle);
+}
+.wf-chip-amber {
+  color: var(--warning);
+  background: var(--warning-subtle);
+}
+.wf-chip-pink {
+  color: #bf3989;
+  background: rgba(191, 57, 137, 0.14);
+}
+.wf-chip-green {
+  color: var(--success);
+  background: var(--success-subtle);
+}
+.wf-chip-gray {
+  color: var(--text-secondary);
+  background: var(--bg-inset);
+}
+.wf-canvas .react-flow__handle.wf-handle {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: var(--bg-elevated);
+  border: 2px solid var(--wf-color, var(--accent));
+  transition: transform 0.12s, box-shadow 0.12s;
+}
+.wf-canvas .react-flow__handle.wf-handle:hover {
+  transform: scale(1.3);
+  box-shadow: 0 0 0 4px var(--wf-bg, var(--accent-subtle));
+}
+.wf-canvas .react-flow__handle.wf-handle-target {
+  left: -6px;
+}
+.wf-canvas .react-flow__handle.wf-handle-source {
+  right: -6px;
+}
+.wf-edge-label {
+  position: absolute;
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+  pointer-events: none;
+  white-space: nowrap;
+  box-shadow: var(--shadow-sm);
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.wf-edge-label-condition {
+  color: var(--warning);
+  border-color: rgba(210, 153, 34, 0.55);
+  background: var(--warning-subtle);
+}
+.wf-edge-label-boundary {
+  color: #db61a2;
+  border-color: rgba(219, 97, 162, 0.55);
+  background: rgba(219, 97, 162, 0.12);
+}
+.wf-canvas .react-flow__controls {
+  box-shadow: var(--shadow-md);
+  border-radius: 8px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+}
+.wf-canvas .react-flow__controls-button {
+  background: var(--bg-elevated);
+  border-bottom: 1px solid var(--border-muted);
+  color: var(--text-secondary);
+  fill: var(--text-secondary);
+}
+.wf-canvas .react-flow__controls-button:hover {
+  background: var(--bg-inset);
+}
+.wf-canvas .react-flow__minimap {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.wf-canvas .react-flow__attribution {
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 9px;
+}
+.wf-canvas .react-flow__attribution a {
+  color: var(--text-muted);
+}

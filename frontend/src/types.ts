@@ -814,6 +814,8 @@ export interface WorkflowNode {
     | 'join'
     | 'subprocess'
     | 'signal'
+    | 'auto'
+    | 'timer'
     | 'end';
   name: string;
   x: number;
@@ -835,6 +837,8 @@ export interface WorkflowNode {
   templateId?: number | null;
   templateName?: string;
   signalName?: string;
+  autoAction?: string;
+  delayHours?: number;
 }
 
 export interface WorkflowEdge {

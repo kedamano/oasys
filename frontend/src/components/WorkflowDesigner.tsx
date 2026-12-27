@@ -1,67 +1,64 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Background,
+  BackgroundVariant,
+  Controls,
+  MarkerType,
+  MiniMap,
+  ReactFlow,
+  ReactFlowProvider,
+  applyNodeChanges,
+  useReactFlow,
+  type Connection,
+  type EdgeChange,
+  type NodeChange,
+  type OnConnect,
+  type OnEdgesChange,
+  type OnNodesChange,
+} from '@xyflow/react';
+import '@xyflow/react/dist/style.css';
 import {
   Boxes,
   CheckCircle2,
+  Clock3,
   FlaskConical,
-  Flag,
   GitBranch,
-  GitMerge,
   History,
-  Layers,
   LayoutGrid,
   Link2,
-  MessageSquare,
-  MousePointer2,
-  PlayCircle,
+  Maximize2,
+  PanelLeft,
+  PanelRight,
   Plus,
   Radio,
   Save,
-  Send,
+  Search,
+  Sparkles,
   Timer,
   Trash2,
   Users,
   X,
+  Zap,
 } from 'lucide-react';
 import { api } from '../api';
 import { useToast } from './Toast';
 import { WorkflowReplay } from './WorkflowReplay';
+import { WorkflowNodeCard, type WfFlowNode } from './workflow/WorkflowNodeCard';
+import { WorkflowEdge, type WfFlowEdge } from './workflow/WorkflowEdge';
+import { NODE_META, nodeIcon, nodeWidth } from './workflow/meta';
+import { WORKFLOW_PRESETS, type WorkflowPreset } from '../workflowPresets';
 import type {
   ProcessTemplate,
   ProcessTemplateField,
   WorkflowCondition,
   WorkflowDef,
-  WorkflowEdge,
+  WorkflowEdge as WorkflowEdgeModel,
   WorkflowNode,
   WorkflowSimulationResult,
 } from '../types';
 
-const NODE_W = 176;
-const NODE_H = 60;
-const CANVAS_W = 2400;
-const CANVAS_H = 1400;
-
-const NODE_META: Record<string, { label: string; color: string; bg: string; desc: string }> = {
-  start: { label: '开始', color: '#1a7f37', bg: 'var(--success-subtle)', desc: '流程入口，唯一' },
-  approve: { label: '审批', color: '#0969da', bg: 'var(--accent-subtle)', desc: '指定审批人处理' },
-  joint: { label: '会审', color: '#8250df', bg: 'var(--purple-subtle)', desc: '多人会签或或签' },
-  condition: { label: '条件分支', color: '#9a6700', bg: 'var(--warning-subtle)', desc: '按表单字段分流' },
-  message: { label: '消息', color: '#0d9488', bg: 'rgba(13, 148, 136, 0.12)', desc: '发送站内消息' },
-  cc: { label: '抄送', color: '#59636e', bg: 'var(--bg-inset)', desc: '抄送知会相关人员' },
-  parallel: { label: '并行分支', color: '#0969da', bg: 'var(--accent-subtle)', desc: '同时进入多条分支' },
-  join: { label: '汇聚', color: '#0969da', bg: 'var(--accent-subtle)', desc: '等待所有分支到达' },
-  subprocess: { label: '子流程', color: '#8250df', bg: 'var(--purple-subtle)', desc: '嵌套调用其他流程' },
-  signal: { label: '信号捕获', color: '#bf3989', bg: 'rgba(191, 57, 137, 0.12)', desc: '等待外部信号触发' },
-  end: { label: '结束', color: '#cf222e', bg: 'var(--danger-subtle)', desc: '流程终点' },
-};
-
-const PALETTE_TYPES = ['start', 'approve', 'joint', 'condition', 'message', 'cc', 'parallel', 'join', 'subprocess', 'signal', 'end'];
-
-const SLA_ACTIONS = [
-  { value: 'notify', label: '提醒审批人' },
-  { value: 'escalate', label: '升级给指定审批人' },
-  { value: 'approve', label: '自动批准' },
-  { value: 'reject', label: '自动驳回' },
-];
+const NODE_TYPES = { wf: WorkflowNodeCard };
+const EDGE_TYPES = { wf: WorkflowEdge };
 
 const CONDITION_FIELDS = [
   { value: 'amount', label: '金额 amount' },
@@ -81,49 +78,82 @@ const CONDITION_OPERATORS = [
   { value: 'contains', label: '包含' },
 ];
 
-function nodeIcon(type: string, size = 14) {
-  switch (type) {
-    case 'start':
-      return <PlayCircle size={size} />;
-    case 'approve':
-      return <CheckCircle2 size={size} />;
-    case 'joint':
-      return <Users size={size} />;
-    case 'condition':
-      return <GitBranch size={size} />;
-    case 'message':
-      return <MessageSquare size={size} />;
-    case 'cc':
-      return <Send size={size} />;
-    case 'parallel':
-      return <GitMerge size={size} />;
-    case 'join':
-      return <Layers size={size} />;
-    case 'subprocess':
-      return <Boxes size={size} />;
-    case 'signal':
-      return <Radio size={size} />;
-    default:
-      return <Flag size={size} />;
-  }
+const SLA_ACTIONS = [
+  { value: 'notify', label: '提醒审批人' },
+  { value: 'escalate', label: '升级给指定审批人' },
+  { value: 'approve', label: '自动批准' },
+  { value: 'reject', label: '自动驳回' },
+];
+
+const APPROVER_TOKENS = [
+  { token: 'applicant', label: '申请人' },
+  { token: 'leader', label: '直属上级' },
+  { token: 'leader:2', label: '上两级' },
+  { token: 'deptleader:2', label: '部门负责人' },
+  { token: 'role:4', label: '角色:部门经理' },
+  { token: 'dept:2', label: '部门:研发部' },
+  { token: 'field:amount', label: '表单字段' },
+];
+
+interface PaletteItem {
+  key: string;
+  type: WorkflowNode['type'];
+  label: string;
+  desc: string;
+  iconType: string;
+  extra?: Partial<WorkflowNode>;
 }
 
-function newNode(type: string, x: number, y: number, approversHint: string[]): WorkflowNode {
-  const meta = NODE_META[type];
+const PALETTE_GROUPS: { title: string; items: PaletteItem[] }[] = [
+  {
+    title: '审批节点',
+    items: [
+      { key: 'approve', type: 'approve', label: '审批', desc: '指定审批人处理', iconType: 'approve' },
+      { key: 'joint-any', type: 'joint', label: '或签', desc: '任一审批人通过即可', iconType: 'joint', extra: { mode: 'any', name: '或签' } },
+      { key: 'joint-all', type: 'joint', label: '会签', desc: '全部审批人通过', iconType: 'joint', extra: { mode: 'all', name: '会签' } },
+      { key: 'joint-seq', type: 'joint', label: '依次审批', desc: '按顺序逐人审批', iconType: 'joint', extra: { mode: 'seq', name: '依次审批' } },
+      { key: 'auto', type: 'auto', label: '自动审批', desc: '按规则自动通过或驳回', iconType: 'auto' },
+    ],
+  },
+  {
+    title: '流程控制',
+    items: [
+      { key: 'start', type: 'start', label: '开始', desc: '流程入口，唯一', iconType: 'start' },
+      { key: 'end', type: 'end', label: '结束', desc: '流程终点', iconType: 'end' },
+      { key: 'condition', type: 'condition', label: '条件分支', desc: '按字段或表达式分流', iconType: 'condition' },
+      { key: 'parallel', type: 'parallel', label: '并行分支', desc: '同时进入多条分支', iconType: 'parallel' },
+      { key: 'join', type: 'join', label: '汇聚', desc: '等待所有分支到达', iconType: 'join' },
+      { key: 'timer', type: 'timer', label: '等待延迟', desc: '等待指定时长后继续', iconType: 'timer' },
+      { key: 'signal', type: 'signal', label: '信号捕获', desc: '等待外部信号触发', iconType: 'signal' },
+      { key: 'subprocess', type: 'subprocess', label: '子流程', desc: '嵌套调用其他流程', iconType: 'subprocess' },
+    ],
+  },
+  {
+    title: '通知协作',
+    items: [
+      { key: 'cc', type: 'cc', label: '抄送', desc: '抄送知会相关人员', iconType: 'cc' },
+      { key: 'message', type: 'message', label: '消息', desc: '发送站内消息', iconType: 'message' },
+    ],
+  },
+];
+
+function createNode(type: WorkflowNode['type'], x: number, y: number, approversHint: string[], extra: Partial<WorkflowNode> = {}): WorkflowNode {
+  const meta = NODE_META[type] || NODE_META.approve;
   const id = `${type}_${Date.now().toString(36)}${Math.floor(Math.random() * 1000)}`;
   const node: WorkflowNode = {
     id,
-    type: type as WorkflowNode['type'],
-    name: meta.label,
-    x: Math.max(0, Math.round(x / 10) * 10),
-    y: Math.max(0, Math.round(y / 10) * 10),
+    type,
+    name: extra.name || meta.label,
+    x: Math.max(0, Math.round(x)),
+    y: Math.max(0, Math.round(y)),
+    ...extra,
   };
   if (type === 'approve') {
-    node.approvers = approversHint.length > 0 ? [approversHint[0]] : [];
-    node.mode = 'single';
+    node.approvers = extra.approvers || (approversHint.length > 0 ? [approversHint[0]] : []);
+    node.mode = extra.mode || 'single';
   } else if (type === 'joint') {
-    node.approvers = approversHint.slice(0, 2);
-    node.mode = 'all';
+    node.approvers = extra.approvers || approversHint.slice(0, 2);
+    node.mode = extra.mode || 'all';
   } else if (type === 'condition') {
     node.conditions = [];
     node.defaultTarget = '';
@@ -135,22 +165,27 @@ function newNode(type: string, x: number, y: number, approversHint: string[]): W
     node.templateName = '';
   } else if (type === 'signal') {
     node.signalName = '';
+  } else if (type === 'auto') {
+    node.autoAction = 'approve';
+    node.expression = '';
+  } else if (type === 'timer') {
+    node.delayHours = 1;
   }
   return node;
 }
 
 export function defaultWorkflow(approversHint: string[] = []): WorkflowDef {
-  const start: WorkflowNode = { id: 'start_1', type: 'start', name: '开始', x: 80, y: 180 };
+  const start: WorkflowNode = { id: 'start_1', type: 'start', name: '开始', x: 80, y: 200 };
   const approve: WorkflowNode = {
     id: 'approve_1',
     type: 'approve',
     name: '审批',
-    x: 360,
-    y: 180,
+    x: 380,
+    y: 200,
     approvers: approversHint.length > 0 ? [approversHint[0]] : [],
     mode: 'single',
   };
-  const end: WorkflowNode = { id: 'end_1', type: 'end', name: '结束', x: 640, y: 180 };
+  const end: WorkflowNode = { id: 'end_1', type: 'end', name: '结束', x: 680, y: 200 };
   return {
     nodes: [start, approve, end],
     edges: [
@@ -158,6 +193,60 @@ export function defaultWorkflow(approversHint: string[] = []): WorkflowDef {
       { id: 'e_2', source: 'approve_1', target: 'end_1' },
     ],
   };
+}
+
+function derivedEdge(id: string, source: string, target: string, kind: 'condition' | 'boundary', label: string): WfFlowEdge {
+  return {
+    id,
+    source,
+    target,
+    type: 'wf',
+    data: { kind, label },
+    selectable: false,
+    deletable: false,
+    focusable: false,
+    markerEnd: { type: MarkerType.ArrowClosed, color: kind === 'boundary' ? '#db61a2' : '#d29922', width: 16, height: 16 },
+  };
+}
+
+function computeLayout(list: WorkflowNode[], edgeList: WorkflowEdgeModel[]): WorkflowNode[] {
+  const start = list.find((node) => node.type === 'start') || list[0];
+  if (!start) return list;
+  const adjacency = new Map<string, string[]>();
+  list.forEach((node) => adjacency.set(node.id, []));
+  edgeList.forEach((edge) => adjacency.get(edge.source)?.push(edge.target));
+  list.forEach((node) => {
+    if (node.type === 'condition') {
+      (node.conditions || []).forEach((cond) => {
+        if (cond.target) adjacency.get(node.id)?.push(cond.target);
+      });
+      if (node.expressionTarget) adjacency.get(node.id)?.push(node.expressionTarget);
+      if (node.defaultTarget) adjacency.get(node.id)?.push(node.defaultTarget);
+    }
+    if (node.boundaryTarget) adjacency.get(node.id)?.push(node.boundaryTarget);
+  });
+  const layer = new Map<string, number>();
+  layer.set(start.id, 0);
+  const queue = [start.id];
+  while (queue.length > 0) {
+    const current = queue.shift() as string;
+    const currentLayer = layer.get(current) || 0;
+    (adjacency.get(current) || []).forEach((next) => {
+      if (!layer.has(next)) {
+        layer.set(next, currentLayer + 1);
+        queue.push(next);
+      }
+    });
+  }
+  const rows = new Map<number, number>();
+  const positioned = new Map<string, { x: number; y: number }>();
+  list.forEach((node) => {
+    const l = layer.has(node.id) ? (layer.get(node.id) as number) : 0;
+    const row = rows.get(l) || 0;
+    rows.set(l, row + 1);
+    positioned.set(node.id, { x: 80 + l * 290, y: 120 + row * 140 });
+  });
+  return list.map((node) => ({ ...node, ...(positioned.get(node.id) || {}) }));
 }
 
 interface Props {
@@ -170,8 +259,18 @@ interface Props {
   onClose: () => void;
 }
 
-export function WorkflowDesigner({ title, workflow, approversHint = [], templateId = null, formFields = [], onSave, onClose }: Props) {
+export function WorkflowDesigner(props: Props) {
+  return (
+    <ReactFlowProvider>
+      <WorkflowDesignerInner {...props} />
+    </ReactFlowProvider>
+  );
+}
+
+function WorkflowDesignerInner({ title, workflow, approversHint = [], templateId = null, formFields = [], onSave, onClose }: Props) {
   const { toast } = useToast();
+  const { screenToFlowPosition, fitView, getViewport, setViewport } = useReactFlow();
+  const wrapperRef = useRef<HTMLDivElement | null>(null);
   const [templates, setTemplates] = useState<ProcessTemplate[]>([]);
   const [simOpen, setSimOpen] = useState(false);
   const [simValues, setSimValues] = useState<Record<string, string>>({});
@@ -179,13 +278,16 @@ export function WorkflowDesigner({ title, workflow, approversHint = [], template
   const [simResult, setSimResult] = useState<WorkflowSimulationResult | null>(null);
   const [simRunning, setSimRunning] = useState(false);
   const [replayOpen, setReplayOpen] = useState(false);
+  const [paletteQuery, setPaletteQuery] = useState('');
+  const [paletteOpen, setPaletteOpen] = useState(true);
+  const [propsOpen, setPropsOpen] = useState(true);
   const [nodes, setNodes] = useState<WorkflowNode[]>(() => {
     if (workflow && workflow.nodes && workflow.nodes.length > 0) {
       return workflow.nodes.map((node) => ({ ...node }));
     }
     return defaultWorkflow(approversHint).nodes;
   });
-  const [edges, setEdges] = useState<WorkflowEdge[]>(() => {
+  const [edges, setEdges] = useState<WorkflowEdgeModel[]>(() => {
     if (workflow && workflow.nodes && workflow.nodes.length > 0) {
       return (workflow.edges || []).map((edge) => ({ ...edge }));
     }
@@ -193,14 +295,9 @@ export function WorkflowDesigner({ title, workflow, approversHint = [], template
   });
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
-  const [connecting, setConnecting] = useState<{ from: string; x: number; y: number } | null>(null);
   const [approverText, setApproverText] = useState('');
   const [recipientText, setRecipientText] = useState('');
   const [saving, setSaving] = useState(false);
-
-  const innerRef = useRef<HTMLDivElement | null>(null);
-  const dragRef = useRef<{ id: string; startX: number; startY: number; origX: number; origY: number } | null>(null);
-  const connectingRef = useRef<{ from: string } | null>(null);
 
   const selectedNode = useMemo(() => nodes.find((node) => node.id === selectedNodeId) || null, [nodes, selectedNodeId]);
   const selectedEdge = useMemo(() => edges.find((edge) => edge.id === selectedEdgeId) || null, [edges, selectedEdgeId]);
@@ -219,190 +316,186 @@ export function WorkflowDesigner({ title, workflow, approversHint = [], template
       .catch(() => undefined);
   }, []);
 
-  const toCanvasPoint = (clientX: number, clientY: number) => {
-    const rect = innerRef.current?.getBoundingClientRect();
-    if (!rect) return { x: 0, y: 0 };
-    return { x: clientX - rect.left, y: clientY - rect.top };
-  };
-
-  const updateNode = (id: string, patch: Partial<WorkflowNode>) => {
-    setNodes((prev) => prev.map((node) => (node.id === id ? { ...node, ...patch } : node)));
-  };
-
-  const removeNode = (id: string) => {
-    setNodes((prev) =>
-      prev
-        .filter((node) => node.id !== id)
-        .map((node) => {
-          const next: WorkflowNode = { ...node };
-          if (next.type === 'condition') {
-            next.conditions = (next.conditions || []).filter((cond) => cond.target !== id);
-            if (next.defaultTarget === id) next.defaultTarget = '';
-            if (next.expressionTarget === id) next.expressionTarget = '';
-          }
-          if (next.boundaryTarget === id) next.boundaryTarget = '';
-          return next;
-        }),
-    );
-    setEdges((prev) => prev.filter((edge) => edge.source !== id && edge.target !== id));
-    if (selectedNodeId === id) setSelectedNodeId(null);
-  };
-
-  const removeEdge = (id: string) => {
-    setEdges((prev) => prev.filter((edge) => edge.id !== id));
-    if (selectedEdgeId === id) setSelectedEdgeId(null);
-  };
-
-  const addEdge = (source: string, target: string) => {
-    if (source === target) return;
-    const sourceNode = nodes.find((node) => node.id === source);
-    const targetNode = nodes.find((node) => node.id === target);
-    if (!sourceNode || !targetNode) return;
-    if (sourceNode.type === 'end') {
-      toast('结束节点不能再连线', 'error');
-      return;
-    }
-    if (sourceNode.type === 'condition') {
-      toast('条件分支请在右侧属性面板配置分支目标', 'error');
-      return;
-    }
-    if (targetNode.type === 'start') {
-      toast('不能连线到开始节点', 'error');
-      return;
-    }
-    if (edges.some((edge) => edge.source === source && edge.target === target)) {
-      return;
-    }
-    const id = `e_${Date.now().toString(36)}${Math.floor(Math.random() * 1000)}`;
-    setEdges((prev) => [...prev, { id, source, target }]);
-  };
-
-  const startNodeDrag = (event: React.MouseEvent, node: WorkflowNode) => {
-    if (event.button !== 0) return;
-    event.stopPropagation();
-    setSelectedNodeId(node.id);
-    setSelectedEdgeId(null);
-    dragRef.current = { id: node.id, startX: event.clientX, startY: event.clientY, origX: node.x, origY: node.y };
-    const onMove = (moveEvent: MouseEvent) => {
-      const drag = dragRef.current;
-      if (!drag) return;
-      const dx = moveEvent.clientX - drag.startX;
-      const dy = moveEvent.clientY - drag.startY;
-      const nextX = Math.max(0, Math.min(CANVAS_W - NODE_W, drag.origX + dx));
-      const nextY = Math.max(0, Math.min(CANVAS_H - NODE_H, drag.origY + dy));
-      setNodes((prev) => prev.map((item) => (item.id === drag.id ? { ...item, x: nextX, y: nextY } : item)));
-    };
-    const onUp = () => {
-      dragRef.current = null;
-      window.removeEventListener('mousemove', onMove);
-      window.removeEventListener('mouseup', onUp);
-    };
-    window.addEventListener('mousemove', onMove);
-    window.addEventListener('mouseup', onUp);
-  };
-
-  const startConnecting = (event: React.MouseEvent, node: WorkflowNode) => {
-    if (event.button !== 0) return;
-    event.stopPropagation();
-    event.preventDefault();
-    const point = toCanvasPoint(event.clientX, event.clientY);
-    connectingRef.current = { from: node.id };
-    setConnecting({ from: node.id, x: point.x, y: point.y });
-    const onMove = (moveEvent: MouseEvent) => {
-      const p = toCanvasPoint(moveEvent.clientX, moveEvent.clientY);
-      setConnecting({ from: node.id, x: p.x, y: p.y });
-    };
-    const onUp = (upEvent: MouseEvent) => {
-      const el = document.elementFromPoint(upEvent.clientX, upEvent.clientY) as HTMLElement | null;
-      const targetEl = el?.closest('[data-node-id]') as HTMLElement | null;
-      const targetId = targetEl?.getAttribute('data-node-id');
-      if (targetId && targetId !== node.id) {
-        addEdge(node.id, targetId);
+  const fitViewSmart = useCallback(() => {
+    fitView({ padding: 0.12, maxZoom: 1 }).then(() => {
+      const viewport = getViewport();
+      if (viewport.zoom < 0.52) {
+        setViewport({ x: 40, y: 60, zoom: 0.56 }, { duration: 200 });
       }
-      connectingRef.current = null;
-      setConnecting(null);
-      window.removeEventListener('mousemove', onMove);
-      window.removeEventListener('mouseup', onUp);
-    };
-    window.addEventListener('mousemove', onMove);
-    window.addEventListener('mouseup', onUp);
-  };
+    });
+  }, [fitView, getViewport, setViewport]);
 
   useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      const target = event.target as HTMLElement | null;
-      const tag = target?.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target?.isContentEditable) return;
-      if (event.key !== 'Delete' && event.key !== 'Backspace') return;
-      if (selectedNodeId) {
-        event.preventDefault();
-        removeNode(selectedNodeId);
-      } else if (selectedEdgeId) {
-        event.preventDefault();
-        removeEdge(selectedEdgeId);
+    const timer = window.setTimeout(() => fitViewSmart(), 120);
+    return () => window.clearTimeout(timer);
+  }, [fitViewSmart]);
+
+  const updateNode = useCallback((id: string, patch: Partial<WorkflowNode>) => {
+    setNodes((prev) => prev.map((node) => (node.id === id ? { ...node, ...patch } : node)));
+  }, []);
+
+  const removeNode = useCallback(
+    (id: string) => {
+      setNodes((prev) =>
+        prev
+          .filter((node) => node.id !== id)
+          .map((node) => {
+            const next: WorkflowNode = { ...node };
+            if (next.type === 'condition') {
+              next.conditions = (next.conditions || []).filter((cond) => cond.target !== id);
+              if (next.defaultTarget === id) next.defaultTarget = '';
+              if (next.expressionTarget === id) next.expressionTarget = '';
+            }
+            if (next.boundaryTarget === id) next.boundaryTarget = '';
+            return next;
+          }),
+      );
+      setEdges((prev) => prev.filter((edge) => edge.source !== id && edge.target !== id));
+      setSelectedNodeId((current) => (current === id ? null : current));
+    },
+    [],
+  );
+
+  const removeEdge = useCallback((id: string) => {
+    setEdges((prev) => prev.filter((edge) => edge.id !== id));
+    setSelectedEdgeId((current) => (current === id ? null : current));
+  }, []);
+
+  const addNodeAt = useCallback(
+    (type: WorkflowNode['type'], x: number, y: number, extra: Partial<WorkflowNode> = {}) => {
+      const node = createNode(type, x, y, approversHint, extra);
+      setNodes((prev) => [...prev, node]);
+      setSelectedNodeId(node.id);
+      setSelectedEdgeId(null);
+      return node;
+    },
+    [approversHint],
+  );
+
+  const addNodeAtCenter = useCallback(
+    (item: PaletteItem) => {
+      if (item.type === 'start' && nodes.some((node) => node.type === 'start')) {
+        toast('流程图只能有一个开始节点', 'error');
+        return;
       }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [selectedNodeId, selectedEdgeId, edges, nodes]);
+      const rect = wrapperRef.current?.getBoundingClientRect();
+      if (!rect) return;
+      const point = screenToFlowPosition({ x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 });
+      const jitter = (nodes.length % 5) * 26;
+      addNodeAt(item.type, point.x - nodeWidth(item.type) / 2 + jitter, point.y - 34 + jitter, item.extra || {});
+    },
+    [nodes, screenToFlowPosition, addNodeAt, toast],
+  );
 
-  const onDrop = (event: React.DragEvent) => {
-    event.preventDefault();
-    const type = event.dataTransfer.getData('text/wf-node');
-    if (!type || !NODE_META[type]) return;
-    if (type === 'start' && nodes.some((node) => node.type === 'start')) {
-      toast('流程图只能有一个开始节点', 'error');
-      return;
+  const onNodesChange: OnNodesChange<WfFlowNode> = useCallback((changes: NodeChange<WfFlowNode>[]) => {
+    setNodes((prev) => {
+      let next = prev;
+      for (const change of changes) {
+        if (change.type === 'position' && change.position) {
+          const position = change.position;
+          next = next.map((node) => (node.id === change.id ? { ...node, x: position.x, y: position.y } : node));
+        } else if (change.type === 'remove') {
+          next = next.filter((node) => node.id !== change.id);
+        }
+      }
+      return next;
+    });
+  }, []);
+
+  const onEdgesChange: OnEdgesChange<WfFlowEdge> = useCallback((changes: EdgeChange<WfFlowEdge>[]) => {
+    const removed = changes.filter((change) => change.type === 'remove').map((change) => change.id);
+    if (removed.length > 0) {
+      setEdges((prev) => prev.filter((edge) => !removed.includes(edge.id)));
     }
-    const point = toCanvasPoint(event.clientX, event.clientY);
-    const node = newNode(type, point.x - NODE_W / 2, point.y - NODE_H / 2, approversHint);
-    setNodes((prev) => [...prev, node]);
-    setSelectedNodeId(node.id);
-    setSelectedEdgeId(null);
-  };
+  }, []);
 
-  const autoLayout = () => {
-    const start = nodes.find((node) => node.type === 'start');
-    if (!start) {
+  const onNodesDelete = useCallback(
+    (deleted: WfFlowNode[]) => {
+      deleted.forEach((node) => removeNode(node.id));
+    },
+    [removeNode],
+  );
+
+  const onEdgesDelete = useCallback((deleted: WfFlowEdge[]) => {
+    const ids = deleted.map((edge) => edge.id);
+    setEdges((prev) => prev.filter((edge) => !ids.includes(edge.id)));
+  }, []);
+
+  const onConnect: OnConnect = useCallback(
+    (connection: Connection) => {
+      const { source, target } = connection;
+      if (!source || !target || source === target) return;
+      const sourceNode = nodes.find((node) => node.id === source);
+      const targetNode = nodes.find((node) => node.id === target);
+      if (!sourceNode || !targetNode) return;
+      if (sourceNode.type === 'end') {
+        toast('结束节点不能再连线', 'error');
+        return;
+      }
+      if (sourceNode.type === 'condition') {
+        toast('条件分支请在右侧属性面板配置分支目标', 'error');
+        return;
+      }
+      if (targetNode.type === 'start') {
+        toast('不能连线到开始节点', 'error');
+        return;
+      }
+      if (edges.some((edge) => edge.source === source && edge.target === target)) {
+        return;
+      }
+      const id = `e_${Date.now().toString(36)}${Math.floor(Math.random() * 1000)}`;
+      setEdges((prev) => [...prev, { id, source, target }]);
+    },
+    [nodes, edges, toast],
+  );
+
+  const onDrop = useCallback(
+    (event: React.DragEvent) => {
+      event.preventDefault();
+      const raw = event.dataTransfer.getData('application/oasys-node');
+      if (!raw) return;
+      let payload: { type: WorkflowNode['type']; extra?: Partial<WorkflowNode> };
+      try {
+        payload = JSON.parse(raw);
+      } catch {
+        return;
+      }
+      if (!payload || !NODE_META[payload.type]) return;
+      if (payload.type === 'start' && nodes.some((node) => node.type === 'start')) {
+        toast('流程图只能有一个开始节点', 'error');
+        return;
+      }
+      const point = screenToFlowPosition({ x: event.clientX, y: event.clientY });
+      addNodeAt(payload.type, point.x - nodeWidth(payload.type) / 2, point.y - 34, payload.extra || {});
+    },
+    [nodes, screenToFlowPosition, addNodeAt, toast],
+  );
+
+  const autoLayout = useCallback(() => {
+    if (!nodes.some((node) => node.type === 'start')) {
       toast('请先添加开始节点', 'error');
       return;
     }
-    const adjacency = new Map<string, string[]>();
-    nodes.forEach((node) => adjacency.set(node.id, []));
-    edges.forEach((edge) => adjacency.get(edge.source)?.push(edge.target));
-    nodes.forEach((node) => {
-      if (node.type === 'condition') {
-        (node.conditions || []).forEach((cond) => {
-          if (cond.target && adjacency.has(node.id)) adjacency.get(node.id)!.push(cond.target);
-        });
-        if (node.defaultTarget && adjacency.has(node.id)) adjacency.get(node.id)!.push(node.defaultTarget);
-        if (node.expressionTarget && adjacency.has(node.id)) adjacency.get(node.id)!.push(node.expressionTarget);
+    setNodes((prev) => computeLayout(prev, edges));
+    window.setTimeout(() => fitViewSmart(), 60);
+  }, [nodes, edges, fitViewSmart, toast]);
+
+  const applyPreset = useCallback(
+    (preset: WorkflowPreset) => {
+      if (nodes.length > 0 && !window.confirm(`加载审批场景模板「${preset.name}」将替换当前画布内容，确定继续吗？`)) {
+        return;
       }
-      if (node.boundaryTarget && adjacency.has(node.id)) adjacency.get(node.id)!.push(node.boundaryTarget);
-    });
-    const layer = new Map<string, number>();
-    layer.set(start.id, 0);
-    const queue = [start.id];
-    while (queue.length > 0) {
-      const current = queue.shift() as string;
-      const currentLayer = layer.get(current) || 0;
-      (adjacency.get(current) || []).forEach((next) => {
-        if (!layer.has(next)) {
-          layer.set(next, currentLayer + 1);
-          queue.push(next);
-        }
-      });
-    }
-    const rows = new Map<number, number>();
-    const positioned = new Map<string, { x: number; y: number }>();
-    nodes.forEach((node) => {
-      const l = layer.has(node.id) ? (layer.get(node.id) as number) : 0;
-      const row = rows.get(l) || 0;
-      rows.set(l, row + 1);
-      positioned.set(node.id, { x: 60 + l * 250, y: 80 + row * 120 });
-    });
-    setNodes((prev) => prev.map((node) => ({ ...node, ...(positioned.get(node.id) || {}) })));
-  };
+      const cloned = JSON.parse(JSON.stringify(preset.workflow)) as WorkflowDef;
+      const laidOut = computeLayout(cloned.nodes, cloned.edges || []);
+      setNodes(laidOut);
+      setEdges((cloned.edges || []).map((edge) => ({ ...edge })));
+      setSelectedNodeId(null);
+      setSelectedEdgeId(null);
+      toast(`已加载审批场景模板「${preset.name}」`, 'success');
+      window.setTimeout(() => fitViewSmart(), 80);
+    },
+    [nodes.length, fitView, toast],
+  );
 
   const validate = (): string | null => {
     const startCount = nodes.filter((node) => node.type === 'start').length;
@@ -432,7 +525,22 @@ export function WorkflowDesigner({ title, workflow, approversHint = [], template
           last = level.afterHours;
         }
       }
-      if (node.type === 'condition') {
+      if (node.type === 'auto') {
+        const expression = (node.expression || '').trim();
+        if (expression && (expression.match(/\(/g) || []).length !== (expression.match(/\)/g) || []).length) {
+          return `自动审批节点「${node.name}」的表达式括号不匹配`;
+        }
+        if (!edges.some((edge) => edge.source === node.id)) {
+          return `节点「${node.name}」还没有连线到下一个节点`;
+        }
+      } else if (node.type === 'timer') {
+        if (!((node.delayHours || 0) > 0)) {
+          return `等待节点「${node.name}」需要填写大于 0 的等待时长`;
+        }
+        if (!edges.some((edge) => edge.source === node.id)) {
+          return `节点「${node.name}」还没有连线到下一个节点`;
+        }
+      } else if (node.type === 'condition') {
         const expression = (node.expression || '').trim();
         if (expression) {
           if (!node.expressionTarget) {
@@ -472,7 +580,9 @@ export function WorkflowDesigner({ title, workflow, approversHint = [], template
           nodes.filter(
             (item) =>
               item.type === 'condition' &&
-              ((item.conditions || []).some((cond) => cond.target === node.id) || item.defaultTarget === node.id),
+              ((item.conditions || []).some((cond) => cond.target === node.id) ||
+                item.defaultTarget === node.id ||
+                item.expressionTarget === node.id),
           ).length;
         if (incoming < 2) {
           return `汇聚节点「${node.name}」至少需要两条分支汇入`;
@@ -504,7 +614,7 @@ export function WorkflowDesigner({ title, workflow, approversHint = [], template
       return;
     }
     const cleanNodes = nodes.map((node) => {
-      const copy: WorkflowNode = { ...node };
+      const copy: WorkflowNode = { ...node, x: Math.round(node.x), y: Math.round(node.y) };
       if (copy.type === 'condition') {
         copy.conditions = (copy.conditions || []).filter((cond) => cond.field && cond.operator && cond.value && cond.target);
         copy.defaultTarget = copy.defaultTarget || '';
@@ -527,11 +637,19 @@ export function WorkflowDesigner({ title, workflow, approversHint = [], template
       if (copy.type === 'signal') {
         copy.signalName = (copy.signalName || '').trim();
       }
+      if (copy.type === 'auto') {
+        copy.autoAction = copy.autoAction === 'reject' ? 'reject' : 'approve';
+        copy.expression = (copy.expression || '').trim();
+      }
+      if (copy.type === 'timer') {
+        copy.delayHours = copy.delayHours && copy.delayHours > 0 ? copy.delayHours : 1;
+      }
       return copy;
     });
     const cleanEdges = edges.filter((edge) => {
       const source = cleanNodes.find((node) => node.id === edge.source);
-      return source && source.type !== 'condition' && source.type !== 'end';
+      const target = cleanNodes.find((node) => node.id === edge.target);
+      return source && target && source.type !== 'condition' && source.type !== 'end';
     });
     setSaving(true);
     try {
@@ -546,62 +664,54 @@ export function WorkflowDesigner({ title, workflow, approversHint = [], template
     }
   };
 
-  const renderEdgePath = (x1: number, y1: number, x2: number, y2: number) => {
-    const dx = Math.max(50, Math.abs(x2 - x1) / 2);
-    return `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`;
-  };
+  const rfNodes = useMemo<WfFlowNode[]>(
+    () =>
+      nodes.map((node) => ({
+        id: node.id,
+        type: 'wf',
+        position: { x: node.x, y: node.y },
+        data: { node, onDelete: removeNode },
+        selected: node.id === selectedNodeId,
+        draggable: true,
+      })),
+    [nodes, selectedNodeId, removeNode],
+  );
 
-  const nodeCenter = (node: WorkflowNode) => ({ x: node.x + NODE_W / 2, y: node.y + NODE_H / 2 });
-
-  const renderNodeSummary = (node: WorkflowNode) => {
-    if (node.type === 'approve' || node.type === 'joint') {
-      const mode = node.type === 'approve' ? (node.mode === 'any' ? '或签' : '单人') : node.mode === 'any' ? '或签' : '会签';
-      const levels = (node.slaLevels || []).filter((level) => level.afterHours > 0);
-      const sla = levels.length > 0 ? ` · ${levels.length} 级SLA` : (node.timeoutHours || 0) > 0 ? ` · 超时${node.timeoutHours}h` : '';
-      const boundary = node.boundarySignal ? ` · 信号「${node.boundarySignal}」` : '';
-      return `${(node.approvers || []).join('、') || '未配置审批人'} · ${mode}${sla}${boundary}`;
-    }
-    if (node.type === 'condition') {
-      if ((node.expression || '').trim()) {
-        return `表达式：${node.expression}`;
+  const rfEdges = useMemo<WfFlowEdge[]>(() => {
+    const list: WfFlowEdge[] = edges.map((edge) => ({
+      id: edge.id,
+      source: edge.source,
+      target: edge.target,
+      type: 'wf',
+      data: { kind: 'default' },
+      selected: edge.id === selectedEdgeId,
+      markerEnd: {
+        type: MarkerType.ArrowClosed,
+        color: edge.id === selectedEdgeId ? '#58a6ff' : '#6e7681',
+        width: 16,
+        height: 16,
+      },
+    }));
+    nodes.forEach((node) => {
+      if (node.type === 'condition') {
+        (node.conditions || []).forEach((cond, index) => {
+          if (cond.target) {
+            list.push(derivedEdge(`cond:${node.id}:${index}:${cond.target}`, node.id, cond.target, 'condition', `${cond.field} ${cond.operator} ${cond.value}`));
+          }
+        });
+        if ((node.expression || '').trim() && node.expressionTarget) {
+          list.push(derivedEdge(`expr:${node.id}:${node.expressionTarget}`, node.id, node.expressionTarget, 'condition', `表达式：${node.expression}`));
+        }
+        if (node.defaultTarget) {
+          list.push(derivedEdge(`default:${node.id}:${node.defaultTarget}`, node.id, node.defaultTarget, 'condition', '默认'));
+        }
       }
-      const count = (node.conditions || []).filter((cond) => cond.target).length;
-      return `${count} 个条件${node.defaultTarget ? ' + 默认分支' : ''}`;
-    }
-    if (node.type === 'signal') {
-      return `等待信号：${node.signalName || '未配置'}`;
-    }
-    if (node.type === 'message' || node.type === 'cc') {
-      return `收件人：${(node.recipients || []).join('、') || '未配置'}`;
-    }
-    if (node.type === 'parallel') {
-      return `并行 ${edges.filter((edge) => edge.source === node.id).length} 条分支`;
-    }
-    if (node.type === 'join') {
-      return `汇聚 ${edges.filter((edge) => edge.target === node.id).length} 条分支`;
-    }
-    if (node.type === 'subprocess') {
-      return `子流程：${node.templateName || (node.templateId ? `模板 #${node.templateId}` : '未选择模板')}`;
-    }
-    if (node.type === 'start') return '流程入口';
-    return '流程终点';
-  };
-
-  const conditionTargets = (node: WorkflowNode) => {
-    if (node.type !== 'condition') return [];
-    const list: { target: string; label: string }[] = [];
-    (node.conditions || []).forEach((cond) => {
-      if (cond.target) list.push({ target: cond.target, label: `${cond.field} ${cond.operator} ${cond.value}` });
+      if ((node.type === 'approve' || node.type === 'joint') && node.boundarySignal && node.boundaryTarget) {
+        list.push(derivedEdge(`boundary:${node.id}:${node.boundaryTarget}`, node.id, node.boundaryTarget, 'boundary', `信号「${node.boundarySignal}」`));
+      }
     });
-    if (node.expressionTarget) list.push({ target: node.expressionTarget, label: '表达式' });
-    if (node.defaultTarget) list.push({ target: node.defaultTarget, label: '默认' });
     return list;
-  };
-
-  const boundaryTargets = (node: WorkflowNode) => {
-    if ((node.type !== 'approve' && node.type !== 'joint') || !node.boundaryTarget) return [];
-    return [{ target: node.boundaryTarget, label: `信号「${node.boundarySignal || ''}」` }];
-  };
+  }, [edges, nodes, selectedEdgeId]);
 
   const targetOptions = selectedNode ? nodes.filter((node) => node.id !== selectedNode.id && node.type !== 'start') : [];
 
@@ -611,22 +721,37 @@ export function WorkflowDesigner({ title, workflow, approversHint = [], template
     updateNode(selectedNode.id, { conditions: next });
   };
 
+  const appendApproverToken = (token: string) => {
+    if (!selectedNode) return;
+    const list = (selectedNode.approvers || []).slice();
+    if (!list.includes(token)) list.push(token);
+    setApproverText(list.join(', '));
+    updateNode(selectedNode.id, { approvers: list });
+  };
+
+  const filteredPresets = useMemo(() => {
+    const q = paletteQuery.trim().toLowerCase();
+    if (!q) return WORKFLOW_PRESETS;
+    return WORKFLOW_PRESETS.filter((preset) => `${preset.name} ${preset.desc}`.toLowerCase().includes(q));
+  }, [paletteQuery]);
+
+  const filteredGroups = useMemo(() => {
+    const q = paletteQuery.trim().toLowerCase();
+    if (!q) return PALETTE_GROUPS;
+    return PALETTE_GROUPS.map((group) => ({
+      ...group,
+      items: group.items.filter((item) => `${item.label} ${item.desc}`.toLowerCase().includes(q)),
+    })).filter((group) => group.items.length > 0);
+  }, [paletteQuery]);
+
   return (
     <div style={{ position: 'fixed', inset: 0, zIndex: 200, background: 'var(--bg)', display: 'flex', flexDirection: 'column' }}>
-      <div
-        style={{
-          height: 56,
-          display: 'flex',
-          alignItems: 'center',
-          gap: 12,
-          padding: '0 16px',
-          borderBottom: '1px solid var(--border)',
-          background: 'var(--bg-elevated)',
-          flexShrink: 0,
-        }}
-      >
+      <div className="wf-toolbar">
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, fontSize: 15 }}>
-          <GitBranch size={16} /> 可视化流程设计器
+          <span className="wf-toolbar-logo">
+            <GitBranch size={15} />
+          </span>
+          可视化流程设计器
           <span className="badge badge-blue">{title}</span>
         </div>
         <div style={{ flex: 1 }} />
@@ -634,12 +759,27 @@ export function WorkflowDesigner({ title, workflow, approversHint = [], template
           {nodes.length} 个节点 · {edges.length} 条连线
         </span>
         {templateId && (
-          <button className="btn btn-sm" onClick={() => { setSimOpen(true); setSimResult(null); }}>
+          <button
+            className="btn btn-sm"
+            onClick={() => {
+              setSimOpen(true);
+              setSimResult(null);
+            }}
+          >
             <FlaskConical size={13} /> 模拟运行
           </button>
         )}
         <button className="btn btn-sm" onClick={autoLayout}>
           <LayoutGrid size={13} /> 自动布局
+        </button>
+        <button className="btn btn-sm btn-ghost" onClick={() => setPaletteOpen((v) => !v)} title={paletteOpen ? '收起组件库' : '展开组件库'}>
+          <PanelLeft size={14} />
+        </button>
+        <button className="btn btn-sm btn-ghost" onClick={() => setPropsOpen((v) => !v)} title={propsOpen ? '收起属性面板' : '展开属性面板'}>
+          <PanelRight size={14} />
+        </button>
+        <button className="btn btn-sm" onClick={() => fitView({ padding: 0.12, duration: 300 })}>
+          <Maximize2 size={13} /> 适应画布
         </button>
         <button className="btn btn-sm btn-primary" onClick={save} disabled={saving}>
           <Save size={13} /> {saving ? '保存中...' : '校验并保存'}
@@ -650,337 +790,136 @@ export function WorkflowDesigner({ title, workflow, approversHint = [], template
       </div>
 
       <div style={{ flex: 1, display: 'flex', minHeight: 0 }}>
-        <div
-          style={{
-            width: 208,
-            borderRight: '1px solid var(--border)',
-            background: 'var(--bg-elevated)',
-            padding: 12,
-            overflow: 'auto',
-            flexShrink: 0,
-          }}
-        >
-          <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-secondary)', marginBottom: 8 }}>组件库</div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            {PALETTE_TYPES.map((type) => {
-              const meta = NODE_META[type];
-              return (
-                <div
-                  key={type}
-                  draggable
-                  onDragStart={(event) => {
-                    event.dataTransfer.setData('text/wf-node', type);
-                    event.dataTransfer.effectAllowed = 'copy';
-                  }}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 8,
-                    padding: '8px 10px',
-                    border: `1px solid ${meta.color}55`,
-                    borderLeft: `3px solid ${meta.color}`,
-                    borderRadius: 8,
-                    background: meta.bg,
-                    cursor: 'grab',
-                    userSelect: 'none',
-                  }}
-                  title="拖拽到画布"
-                >
-                  <span style={{ color: meta.color, display: 'flex' }}>{nodeIcon(type, 15)}</span>
-                  <div style={{ minWidth: 0 }}>
-                    <div style={{ fontSize: 13, fontWeight: 600 }}>{meta.label}</div>
-                    <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{meta.desc}</div>
-                  </div>
-                </div>
-              );
-            })}
+        {paletteOpen && (
+        <div className="wf-palette">
+          <div className="wf-palette-search">
+            <Search size={13} />
+            <input
+              placeholder="搜索组件 / 审批场景"
+              value={paletteQuery}
+              onChange={(event) => setPaletteQuery(event.target.value)}
+            />
           </div>
-          <div
-            style={{
-              marginTop: 14,
-              padding: 10,
-              borderRadius: 8,
-              background: 'var(--bg-inset)',
-              fontSize: 11,
-              color: 'var(--text-secondary)',
-              lineHeight: 1.7,
-            }}
-          >
-            <div style={{ fontWeight: 700, marginBottom: 4, display: 'flex', alignItems: 'center', gap: 4 }}>
-              <MousePointer2 size={12} /> 操作说明
-            </div>
-            1. 从组件库拖拽节点到画布
-            <br />
-            2. 拖动节点调整位置
-            <br />
-            3. 从节点右侧圆点拖到另一节点连线
-            <br />
-            4. 点击节点/连线后按 Delete 删除
-            <br />
-            5. 条件分支在右侧面板配置目标
-          </div>
-        </div>
-
-        <div
-          ref={innerRef}
-          onClick={() => {
-            setSelectedNodeId(null);
-            setSelectedEdgeId(null);
-          }}
-          onDragOver={(event) => {
-            event.preventDefault();
-            event.dataTransfer.dropEffect = 'copy';
-          }}
-          onDrop={onDrop}
-          style={{
-            flex: 1,
-            position: 'relative',
-            overflow: 'auto',
-            background: 'var(--bg)',
-          }}
-        >
-          <div
-            style={{
-              position: 'relative',
-              width: CANVAS_W,
-              height: CANVAS_H,
-              backgroundImage:
-                'linear-gradient(var(--border-muted) 1px, transparent 1px), linear-gradient(90deg, var(--border-muted) 1px, transparent 1px)',
-              backgroundSize: '20px 20px',
-            }}
-          >
-            <svg width={CANVAS_W} height={CANVAS_H} style={{ position: 'absolute', inset: 0, pointerEvents: 'none' }}>
-              <defs>
-                <marker id="wf-arrow" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto" markerUnits="strokeWidth">
-                  <path d="M0,0 L0,6 L9,3 z" fill="#818b98" />
-                </marker>
-                <marker id="wf-arrow-sel" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto" markerUnits="strokeWidth">
-                  <path d="M0,0 L0,6 L9,3 z" fill="#0969da" />
-                </marker>
-                <marker id="wf-arrow-cond" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto" markerUnits="strokeWidth">
-                  <path d="M0,0 L0,6 L9,3 z" fill="#9a6700" />
-                </marker>
-              </defs>
-              {edges.map((edge) => {
-                const source = nodes.find((node) => node.id === edge.source);
-                const target = nodes.find((node) => node.id === edge.target);
-                if (!source || !target) return null;
-                const x1 = source.x + NODE_W;
-                const y1 = source.y + NODE_H / 2;
-                const x2 = target.x;
-                const y2 = target.y + NODE_H / 2;
-                const d = renderEdgePath(x1, y1, x2, y2);
-                const selected = selectedEdgeId === edge.id;
-                return (
-                  <g key={edge.id}>
-                    <path
-                      d={d}
-                      fill="none"
-                      stroke="transparent"
-                      strokeWidth={16}
-                      style={{ pointerEvents: 'stroke', cursor: 'pointer' }}
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        setSelectedEdgeId(edge.id);
-                        setSelectedNodeId(null);
-                      }}
-                    />
-                    <path
-                      d={d}
-                      fill="none"
-                      stroke={selected ? '#0969da' : '#818b98'}
-                      strokeWidth={selected ? 2.5 : 1.8}
-                      markerEnd={selected ? 'url(#wf-arrow-sel)' : 'url(#wf-arrow)'}
-                      style={{ pointerEvents: 'none' }}
-                    />
-                  </g>
-                );
-              })}
-              {nodes.map((node) =>
-                conditionTargets(node).map((item, index) => {
-                  const target = nodes.find((n) => n.id === item.target);
-                  if (!target) return null;
-                  const x1 = node.x + NODE_W;
-                  const y1 = node.y + NODE_H / 2;
-                  const x2 = target.x;
-                  const y2 = target.y + NODE_H / 2;
-                  const d = renderEdgePath(x1, y1, x2, y2);
-                  const midX = (x1 + x2) / 2;
-                  const midY = (y1 + y2) / 2 - 6 - index * 2;
-                  return (
-                    <g key={`${node.id}-cond-${index}`}>
-                      <path
-                        d={d}
-                        fill="none"
-                        stroke="#9a6700"
-                        strokeWidth={1.5}
-                        strokeDasharray="6 4"
-                        markerEnd="url(#wf-arrow-cond)"
-                        style={{ pointerEvents: 'none' }}
-                      />
-                      <text
-                        x={midX}
-                        y={midY}
-                        textAnchor="middle"
-                        fontSize={11}
-                        fill="#9a6700"
-                        style={{ pointerEvents: 'none', userSelect: 'none' }}
-                      >
-                        {item.label}
-                      </text>
-                    </g>
-                  );
-                }),
-              )}
-              {nodes.map((node) =>
-                boundaryTargets(node).map((item, index) => {
-                  const target = nodes.find((n) => n.id === item.target);
-                  if (!target) return null;
-                  const x1 = node.x + NODE_W;
-                  const y1 = node.y + NODE_H / 2;
-                  const x2 = target.x;
-                  const y2 = target.y + NODE_H / 2;
-                  const d = renderEdgePath(x1, y1, x2, y2);
-                  const midX = (x1 + x2) / 2;
-                  const midY = (y1 + y2) / 2 + 12 + index * 2;
-                  return (
-                    <g key={`${node.id}-boundary-${index}`}>
-                      <path
-                        d={d}
-                        fill="none"
-                        stroke="#bf3989"
-                        strokeWidth={1.5}
-                        strokeDasharray="3 4"
-                        markerEnd="url(#wf-arrow-cond)"
-                        style={{ pointerEvents: 'none' }}
-                      />
-                      <text
-                        x={midX}
-                        y={midY}
-                        textAnchor="middle"
-                        fontSize={11}
-                        fill="#bf3989"
-                        style={{ pointerEvents: 'none', userSelect: 'none' }}
-                      >
-                        {item.label}
-                      </text>
-                    </g>
-                  );
-                }),
-              )}
-              {connecting &&
-                (() => {
-                  const source = nodes.find((node) => node.id === connecting.from);
-                  if (!source) return null;
-                  const x1 = source.x + NODE_W;
-                  const y1 = source.y + NODE_H / 2;
-                  return (
-                    <path
-                      d={renderEdgePath(x1, y1, connecting.x, connecting.y)}
-                      fill="none"
-                      stroke="#0969da"
-                      strokeWidth={2}
-                      strokeDasharray="5 4"
-                      style={{ pointerEvents: 'none' }}
-                    />
-                  );
-                })()}
-            </svg>
-
-            {nodes.map((node) => {
-              const meta = NODE_META[node.type] || NODE_META.approve;
-              const selected = selectedNodeId === node.id;
-              return (
-                <div
-                  key={node.id}
-                  data-node-id={node.id}
-                  onMouseDown={(event) => startNodeDrag(event, node)}
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    setSelectedNodeId(node.id);
-                    setSelectedEdgeId(null);
-                  }}
-                  style={{
-                    position: 'absolute',
-                    left: node.x,
-                    top: node.y,
-                    width: NODE_W,
-                    minHeight: NODE_H,
-                    borderRadius: 10,
-                    border: `1.5px solid ${selected ? '#0969da' : meta.color + '88'}`,
-                    borderLeft: `4px solid ${meta.color}`,
-                    background: 'var(--bg-elevated)',
-                    boxShadow: selected ? '0 0 0 3px rgba(9, 105, 218, 0.18), var(--shadow-md)' : 'var(--shadow-sm)',
-                    padding: '8px 10px',
-                    cursor: 'move',
-                    userSelect: 'none',
-                    zIndex: selected ? 3 : 2,
-                  }}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 700 }}>
-                    <span style={{ color: meta.color, display: 'flex' }}>{nodeIcon(node.type, 14)}</span>
-                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{node.name}</span>
-                  </div>
-                  <div
-                    style={{
-                      fontSize: 11,
-                      color: 'var(--text-muted)',
-                      marginTop: 3,
-                      overflow: 'hidden',
-                      textOverflow: 'ellipsis',
-                      whiteSpace: 'nowrap',
-                    }}
+          {filteredPresets.length > 0 && (
+            <div className="wf-palette-section">
+              <div className="wf-palette-title">
+                <Sparkles size={12} /> 审批场景模板
+              </div>
+              <div className="wf-preset-grid">
+                {filteredPresets.map((preset) => (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    className="wf-preset"
+                    title={preset.desc}
+                    onClick={() => applyPreset(preset)}
                   >
-                    {renderNodeSummary(node)}
-                  </div>
-                  {node.type !== 'start' && (
+                    <span className="wf-preset-name">{preset.name}</span>
+                    <span className="wf-preset-desc">{preset.desc}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+          {filteredGroups.map((group) => (
+            <div className="wf-palette-section" key={group.title}>
+              <div className="wf-palette-title">{group.title}</div>
+              <div className="wf-palette-list">
+                {group.items.map((item) => {
+                  const meta = NODE_META[item.type] || NODE_META.approve;
+                  return (
                     <div
-                      style={{
-                        position: 'absolute',
-                        left: -7,
-                        top: NODE_H / 2 - 7,
-                        width: 12,
-                        height: 12,
-                        borderRadius: '50%',
-                        background: 'var(--bg-elevated)',
-                        border: `2px solid ${meta.color}`,
+                      key={item.key}
+                      className="wf-palette-item"
+                      draggable
+                      onDragStart={(event) => {
+                        event.dataTransfer.setData('application/oasys-node', JSON.stringify({ type: item.type, extra: item.extra || {} }));
+                        event.dataTransfer.effectAllowed = 'copy';
                       }}
-                    />
-                  )}
-                  {node.type !== 'end' && node.type !== 'condition' && (
-                    <div
-                      onMouseDown={(event) => startConnecting(event, node)}
-                      title="拖动连线到下一个节点"
-                      style={{
-                        position: 'absolute',
-                        right: -8,
-                        top: NODE_H / 2 - 8,
-                        width: 15,
-                        height: 15,
-                        borderRadius: '50%',
-                        background: meta.color,
-                        border: '2px solid var(--bg-elevated)',
-                        cursor: 'crosshair',
-                        boxShadow: '0 0 0 1px ' + meta.color,
-                      }}
-                    />
-                  )}
-                </div>
-              );
-            })}
-          </div>
+                      onClick={() => addNodeAtCenter(item)}
+                      title="拖拽到画布，或点击添加"
+                      style={{ ['--wf-color' as string]: meta.color, ['--wf-bg' as string]: meta.bg }}
+                    >
+                      <span className="wf-palette-icon">{nodeIcon(item.iconType, 15)}</span>
+                      <div style={{ minWidth: 0 }}>
+                        <div className="wf-palette-label">{item.label}</div>
+                        <div className="wf-palette-desc">{item.desc}</div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+          {filteredPresets.length === 0 && filteredGroups.length === 0 && (
+            <div className="muted" style={{ fontSize: 12, padding: '8px 4px' }}>
+              没有匹配的组件或场景
+            </div>
+          )}
+        </div>
+        )}
+
+        <div className="wf-canvas" ref={wrapperRef}>
+          <ReactFlow
+            nodes={rfNodes}
+            edges={rfEdges}
+            nodeTypes={NODE_TYPES}
+            edgeTypes={EDGE_TYPES}
+            onNodesChange={onNodesChange}
+            onEdgesChange={onEdgesChange}
+            onNodesDelete={onNodesDelete}
+            onEdgesDelete={onEdgesDelete}
+            onConnect={onConnect}
+            onNodeClick={(_, node) => {
+              setSelectedNodeId(node.id);
+              setSelectedEdgeId(null);
+            }}
+            onEdgeClick={(_, edge) => {
+              if (edge.data?.kind === 'default') {
+                setSelectedEdgeId(edge.id);
+                setSelectedNodeId(null);
+              }
+            }}
+            onPaneClick={() => {
+              setSelectedNodeId(null);
+              setSelectedEdgeId(null);
+            }}
+            onDrop={onDrop}
+            onDragOver={(event) => {
+              event.preventDefault();
+              event.dataTransfer.dropEffect = 'copy';
+            }}
+            fitView
+            fitViewOptions={{ padding: 0.12, maxZoom: 1 }}
+            minZoom={0.25}
+            maxZoom={1.8}
+            deleteKeyCode={['Backspace', 'Delete']}
+            defaultEdgeOptions={{ type: 'wf' }}
+            connectionLineStyle={{ stroke: '#58a6ff', strokeWidth: 2, strokeDasharray: '6 4' }}
+            nodesConnectable
+            elementsSelectable
+            panOnScroll
+            zoomOnDoubleClick={false}
+          >
+            <Background variant={BackgroundVariant.Dots} gap={18} size={1.2} color="var(--border)" />
+            <Controls showInteractive={false} position="bottom-left" />
+            <MiniMap
+              pannable
+              zoomable
+              position="bottom-right"
+              style={{ width: 150, height: 100 }}
+              nodeColor={(node) => {
+                const data = node.data as { node?: WorkflowNode } | undefined;
+                return NODE_META[data?.node?.type || '']?.color || '#6e7681';
+              }}
+              nodeStrokeWidth={2}
+              maskColor="rgba(0, 0, 0, 0.08)"
+            />
+          </ReactFlow>
         </div>
 
-        <div
-          style={{
-            width: 300,
-            borderLeft: '1px solid var(--border)',
-            background: 'var(--bg-elevated)',
-            padding: 14,
-            overflow: 'auto',
-            flexShrink: 0,
-          }}
-        >
+        {propsOpen && (
+        <div className="wf-props">
           {selectedNode ? (
             <div className="stack" style={{ gap: 12 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -1004,7 +943,7 @@ export function WorkflowDesigner({ title, workflow, approversHint = [], template
               {(selectedNode.type === 'approve' || selectedNode.type === 'joint') && (
                 <>
                   <div className="field">
-                    <label className="field-label">审批人（账号或姓名，多个用逗号分隔）</label>
+                    <label className="field-label">审批人（账号/姓名，或动态令牌，多个用逗号分隔）</label>
                     <input
                       className="input"
                       placeholder="例如：soli, role:4, deptleader:2, leader, field:manager"
@@ -1018,6 +957,19 @@ export function WorkflowDesigner({ title, workflow, approversHint = [], template
                         updateNode(selectedNode.id, { approvers: list });
                       }}
                     />
+                    <div className="wf-token-row">
+                      {APPROVER_TOKENS.map((item) => (
+                        <button
+                          key={item.token}
+                          type="button"
+                          className="wf-token"
+                          title={item.token}
+                          onClick={() => appendApproverToken(item.token)}
+                        >
+                          {item.label}
+                        </button>
+                      ))}
+                    </div>
                     <div className="muted" style={{ fontSize: 11, marginTop: 4, lineHeight: 1.6 }}>
                       支持动态解析：applicant 申请人、leader 直属上级、leader:2 上溯两级、role:4 按角色、dept:2 按部门、deptleader:2 部门负责人、field:字段key 取表单字段；留空回退申请人直属上级
                     </div>
@@ -1038,6 +990,7 @@ export function WorkflowDesigner({ title, workflow, approversHint = [], template
                         <>
                           <option value="all">会签（全部审批人通过）</option>
                           <option value="any">或签（任一审批人通过即可）</option>
+                          <option value="seq">依次审批（按顺序逐人审批）</option>
                         </>
                       )}
                     </select>
@@ -1175,6 +1128,53 @@ export function WorkflowDesigner({ title, workflow, approversHint = [], template
                     </div>
                   )}
                 </>
+              )}
+
+              {selectedNode.type === 'auto' && (
+                <>
+                  <div className="field">
+                    <label className="field-label">自动动作</label>
+                    <select
+                      className="select"
+                      value={selectedNode.autoAction || 'approve'}
+                      onChange={(event) => updateNode(selectedNode.id, { autoAction: event.target.value })}
+                    >
+                      <option value="approve">自动通过（继续流转）</option>
+                      <option value="reject">自动驳回（终止流程）</option>
+                    </select>
+                  </div>
+                  <div className="field">
+                    <label className="field-label">触发条件表达式（可选，留空表示始终执行）</label>
+                    <input
+                      className="input"
+                      placeholder="例如：amount <= 500"
+                      value={selectedNode.expression || ''}
+                      onChange={(event) => updateNode(selectedNode.id, { expression: event.target.value })}
+                    />
+                    <div className="muted" style={{ fontSize: 11, marginTop: 4, lineHeight: 1.6 }}>
+                      表达式为真时执行自动动作；为假时不执行动作，直接流转到下一节点（可用于「满足条件自动通过，否则人工审批」）
+                    </div>
+                  </div>
+                </>
+              )}
+
+              {selectedNode.type === 'timer' && (
+                <div className="field">
+                  <label className="field-label" style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                    <Clock3 size={12} /> 等待时长（小时，支持小数）
+                  </label>
+                  <input
+                    className="input"
+                    type="number"
+                    min={0.1}
+                    step={0.5}
+                    value={selectedNode.delayHours ?? 1}
+                    onChange={(event) => updateNode(selectedNode.id, { delayHours: Number(event.target.value) || 0 })}
+                  />
+                  <div className="muted" style={{ fontSize: 11, marginTop: 4 }}>
+                    流程到达该节点后暂停，等待时长到期后自动继续流转（由超时扫描任务处理）
+                  </div>
+                </div>
               )}
 
               {selectedNode.type === 'subprocess' && (
@@ -1368,20 +1368,18 @@ export function WorkflowDesigner({ title, workflow, approversHint = [], template
               )}
 
               {selectedNode.type === 'signal' && (
-                <>
-                  <div className="field">
-                    <label className="field-label">信号名称</label>
-                    <input
-                      className="input"
-                      placeholder="例如：goods_received"
-                      value={selectedNode.signalName || ''}
-                      onChange={(event) => updateNode(selectedNode.id, { signalName: event.target.value })}
-                    />
-                    <div className="muted" style={{ fontSize: 11, marginTop: 4, lineHeight: 1.6 }}>
-                      流程运行到该节点会暂停等待信号，收到同名信号后继续流转；审批节点也可配置边界信号实现中断跳转
-                    </div>
+                <div className="field">
+                  <label className="field-label">信号名称</label>
+                  <input
+                    className="input"
+                    placeholder="例如：goods_received"
+                    value={selectedNode.signalName || ''}
+                    onChange={(event) => updateNode(selectedNode.id, { signalName: event.target.value })}
+                  />
+                  <div className="muted" style={{ fontSize: 11, marginTop: 4, lineHeight: 1.6 }}>
+                    流程运行到该节点会暂停等待信号，收到同名信号后继续流转；审批节点也可配置边界信号实现中断跳转
                   </div>
-                </>
+                </div>
               )}
 
               {(selectedNode.type === 'message' || selectedNode.type === 'cc') && (
@@ -1445,7 +1443,7 @@ export function WorkflowDesigner({ title, workflow, approversHint = [], template
               <div className="muted" style={{ fontSize: 12, lineHeight: 1.8 }}>
                 点击画布中的节点或连线查看并编辑属性。
                 <br />
-                从左侧组件库拖入节点，从节点右侧圆点拖到目标节点即可连线。
+                从左侧组件库拖入节点，或点击组件快速添加；从节点右侧圆点拖到目标节点即可连线。
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                 {nodes.map((node) => (
@@ -1475,27 +1473,23 @@ export function WorkflowDesigner({ title, workflow, approversHint = [], template
             </div>
           )}
         </div>
+        )}
       </div>
 
-      <div
-        style={{
-          height: 34,
-          borderTop: '1px solid var(--border)',
-          background: 'var(--bg-elevated)',
-          display: 'flex',
-          alignItems: 'center',
-          padding: '0 16px',
-          fontSize: 12,
-          color: 'var(--text-muted)',
-          gap: 16,
-          flexShrink: 0,
-        }}
-      >
-        <span>拖拽左侧组件到画布添加节点</span>
+      <div className="wf-footer">
+        <span>
+          <CheckCircle2 size={12} /> 拖拽左侧组件到画布添加节点
+        </span>
         <span>拖动节点调整位置</span>
         <span>从节点右侧圆点拖到另一节点连线</span>
         <span>选中节点或连线后按 Delete 删除</span>
         <span>条件分支在右侧面板配置目标节点</span>
+        <span>
+          <Users size={12} /> 支持审批 / 或签 / 会签 / 依次审批 / 自动审批 / 并行 / 子流程 / 等待 / 信号
+        </span>
+        <span>
+          <Boxes size={12} /> 左侧「审批场景模板」一键加载常见审批流程
+        </span>
       </div>
 
       {simOpen && (

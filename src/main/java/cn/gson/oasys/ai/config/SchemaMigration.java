@@ -33,6 +33,21 @@ public class SchemaMigration {
         addColumnIfMissing("ai_workflow_task", "reviewed_id", "BIGINT DEFAULT NULL");
         addColumnIfMissing("ai_workflow_task", "due_at", "DATETIME DEFAULT NULL");
         addColumnIfMissing("ai_workflow_task", "sla_level", "INT NOT NULL DEFAULT 0");
+        makeColumnNullable("ai_workflow_task", "assignee_id", "BIGINT NULL");
+    }
+
+    private void makeColumnNullable(String table, String column, String definition) {
+        try {
+            String nullable = jdbc.queryForObject(
+                    "SELECT IS_NULLABLE FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = ? AND column_name = ?",
+                    String.class, table, column);
+            if ("NO".equalsIgnoreCase(nullable)) {
+                jdbc.execute("ALTER TABLE " + table + " MODIFY COLUMN " + column + " " + definition);
+                logger.info("Schema migration: made column {}.{} nullable", table, column);
+            }
+        } catch (Exception e) {
+            logger.warn("Schema migration failed to alter {}.{}: {}", table, column, e.getMessage());
+        }
     }
 
     private void addColumnIfMissing(String table, String column, String definition) {

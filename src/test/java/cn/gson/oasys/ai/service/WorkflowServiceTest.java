@@ -638,4 +638,122 @@ class WorkflowServiceTest {
         assertEquals(1, ((List<?>) impact.get("addedEdges")).size());
         assertEquals(1, ((List<?>) impact.get("removedEdges")).size());
     }
+
+    private JSONObject scenarioWorkflow(String autoAction, String autoExpression, double delayHours) {
+        JSONArray nodes = new JSONArray();
+        nodes.add(node("s", "start", "开始"));
+        JSONObject joint = node("j1", "joint", "依次审批");
+        joint.put("approvers", JSON.parseArray("[\"soli\",\"小李父斯基\"]"));
+        joint.put("mode", "seq");
+        nodes.add(joint);
+        JSONObject auto = node("auto1", "auto", "自动审批");
+        auto.put("autoAction", autoAction);
+        if (autoExpression != null) {
+            auto.put("expression", autoExpression);
+        }
+        nodes.add(auto);
+        JSONObject timer = node("t1", "timer", "等待公示");
+        timer.put("delayHours", delayHours);
+        nodes.add(timer);
+        nodes.add(node("e", "end", "结束"));
+        JSONArray edges = new JSONArray();
+        edges.add(edge("s", "j1"));
+        edges.add(edge("j1", "auto1"));
+        edges.add(edge("auto1", "t1"));
+        edges.add(edge("t1", "e"));
+        return workflow(nodes, edges);
+    }
+
+    @Test
+    void normalizesSequentialAutoAndTimerNodes() {
+        Map<String, Object> result = service.normalize(scenarioWorkflow("approve", "amount <= 500", 2));
+        assertEquals(true, result.get("success"), String.valueOf(result.get("message")));
+        JSONObject parsed = JSON.parseObject(String.valueOf(result.get("workflowJson")));
+        JSONObject joint = null;
+        JSONObject auto = null;
+        JSONObject timer = null;
+        for (int i = 0; i < parsed.getJSONArray("nodes").size(); i++) {
+            JSONObject item = parsed.getJSONArray("nodes").getJSONObject(i);
+            if ("j1".equals(item.getString("id"))) {
+                joint = item;
+            }
+            if ("auto1".equals(item.getString("id"))) {
+                auto = item;
+            }
+            if ("t1".equals(item.getString("id"))) {
+                timer = item;
+            }
+        }
+        assertNotNull(joint);
+        assertNotNull(auto);
+        assertNotNull(timer);
+        assertEquals("seq", joint.getString("mode"));
+        assertEquals("approve", auto.getString("autoAction"));
+        assertEquals("amount <= 500", auto.getString("expression"));
+        assertEquals(2.0, timer.getDoubleValue("delayHours"), 0.001);
+
+        Map<String, Object> badExpr = service.normalize(scenarioWorkflow("approve", "amount > ", 2));
+        assertEquals(false, badExpr.get("success"));
+        assertTrue(String.valueOf(badExpr.get("message")).contains("自动审批节点"));
+
+        Map<String, Object> defaultDelay = service.normalize(scenarioWorkflow("reject", null, 0));
+        assertEquals(true, defaultDelay.get("success"), String.valueOf(defaultDelay.get("message")));
+        JSONObject parsedDelay = JSON.parseObject(String.valueOf(defaultDelay.get("workflowJson")));
+        for (int i = 0; i < parsedDelay.getJSONArray("nodes").size(); i++) {
+            JSONObject item = parsedDelay.getJSONArray("nodes").getJSONObject(i);
+            if ("t1".equals(item.getString("id"))) {
+                assertEquals(1.0, item.getDoubleValue("delayHours"), 0.001);
+            }
+            if ("auto1".equals(item.getString("id"))) {
+                assertEquals("reject", item.getString("autoAction"));
+            }
+        }
+    }
+
+    @Test
+    void simulatesSequentialAutoAndTimerNodes() {
+        String wfJson = String.valueOf(service.normalize(scenarioWorkflow("approve", "amount <= 500", 2)).get("workflowJson"));
+        Map<String, Object> values = new HashMap<>();
+        values.put("amount", "300");
+        Map<String, Object> hit = service.simulate(wfJson, values, new HashMap<>());
+        assertEquals(true, hit.get("success"), String.valueOf(hit.get("message")));
+        assertEquals(true, hit.get("approved"));
+        List<?> steps = (List<?>) hit.get("steps");
+        boolean hasSeq = false;
+        boolean hasAutoPass = false;
+        boolean hasTimer = false;
+        for (Object item : steps) {
+            Map<?, ?> step = (Map<?, ?>) item;
+            String detail = String.valueOf(step.get("detail"));
+            if ("approve".equals(step.get("action")) && detail.contains("依次审批")) {
+                hasSeq = true;
+            }
+            if ("auto".equals(step.get("action")) && detail.contains("自动通过")) {
+                hasAutoPass = true;
+            }
+            if ("timer".equals(step.get("action")) && detail.contains("等待 2 小时")) {
+                hasTimer = true;
+            }
+        }
+        assertTrue(hasSeq);
+        assertTrue(hasAutoPass);
+        assertTrue(hasTimer);
+
+        values.put("amount", "1000");
+        Map<String, Object> miss = service.simulate(wfJson, values, new HashMap<>());
+        assertEquals(true, miss.get("approved"));
+        boolean hasAutoSkip = false;
+        for (Object item : (List<?>) miss.get("steps")) {
+            Map<?, ?> step = (Map<?, ?>) item;
+            if ("auto".equals(step.get("action")) && String.valueOf(step.get("detail")).contains("未命中条件表达式")) {
+                hasAutoSkip = true;
+            }
+        }
+        assertTrue(hasAutoSkip);
+
+        String rejectJson = String.valueOf(service.normalize(scenarioWorkflow("reject", null, 1)).get("workflowJson"));
+        Map<String, Object> rejected = service.simulate(rejectJson, values, new HashMap<>());
+        assertEquals(true, rejected.get("rejected"));
+        assertEquals(false, rejected.get("approved"));
+    }
 }

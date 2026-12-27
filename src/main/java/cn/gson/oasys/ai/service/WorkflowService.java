@@ -46,7 +46,7 @@ public class WorkflowService {
     private static final DateTimeFormatter DT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
     private static final Set<String> NODE_TYPES = new HashSet<>(Arrays.asList(
-            "start", "approve", "joint", "condition", "message", "cc", "parallel", "join", "subprocess", "signal", "end"));
+            "start", "approve", "joint", "condition", "message", "cc", "parallel", "join", "subprocess", "signal", "auto", "timer", "end"));
     private static final Set<String> OPERATORS = new HashSet<>(Arrays.asList("<=", "<", ">=", ">", "=", "!=", "contains"));
     private static final Set<String> TIMEOUT_ACTIONS = new HashSet<>(Arrays.asList("notify", "escalate", "approve", "reject"));
     private static final Set<String> FIELD_PERMISSIONS = new HashSet<>(Arrays.asList("editable", "readonly", "hidden", "required"));
@@ -152,7 +152,7 @@ public class WorkflowService {
                 if ("approve".equals(type)) {
                     node.put("mode", "any".equals(mode) ? "any" : "single");
                 } else {
-                    node.put("mode", "any".equals(mode) ? "any" : "all");
+                    node.put("mode", "any".equals(mode) ? "any" : ("seq".equals(mode) ? "seq" : "all"));
                 }
                 JSONArray slaLevels = new JSONArray();
                 JSONArray rawLevels = rawNode.getJSONArray("slaLevels");
@@ -288,6 +288,26 @@ public class WorkflowService {
                     return result;
                 }
                 node.put("signalName", signalName);
+            } else if ("auto".equals(type)) {
+                String autoAction = trim(rawNode.getString("autoAction"));
+                node.put("autoAction", "reject".equals(autoAction) ? "reject" : "approve");
+                String expression = trim(rawNode.getString("expression"));
+                if (!expression.isEmpty()) {
+                    try {
+                        evaluateExpression(expression, new HashMap<>());
+                    } catch (Exception e) {
+                        result.put("success", false);
+                        result.put("message", "自动审批节点「" + node.getString("name") + "」表达式语法错误：" + e.getMessage());
+                        return result;
+                    }
+                    node.put("expression", expression);
+                }
+            } else if ("timer".equals(type)) {
+                double delayHours = rawNode.getDoubleValue("delayHours");
+                if (delayHours <= 0) {
+                    delayHours = 1;
+                }
+                node.put("delayHours", delayHours);
             }
             nodes.add(node);
             nodeMap.put(id, node);
@@ -652,6 +672,37 @@ public class WorkflowService {
         }
 
         String mode = node.getString("mode");
+        if ("joint".equals(nodeType) && "seq".equals(mode)) {
+            Map<String, Object> seqValues = loadFormValues(processId);
+            Map<String, Object> seqCtx = buildContext(process, seqValues);
+            List<User> allApprovers = resolveNodeApprovers(node, process, seqCtx);
+            Set<Long> acted = new HashSet<>();
+            for (Map<String, Object> row : jdbc.queryForList(
+                    "SELECT assignee_id FROM ai_workflow_task WHERE instance_id = ? AND node_id = ? AND status IN ('approved','rejected')",
+                    instanceId, nodeId)) {
+                Long uid = toLong(row.get("assignee_id"));
+                if (uid != null) {
+                    acted.add(uid);
+                }
+            }
+            User nextApprover = null;
+            for (User candidate : allApprovers) {
+                if (!acted.contains(candidate.getUserId())) {
+                    nextApprover = candidate;
+                    break;
+                }
+            }
+            if (nextApprover != null) {
+                createTaskForApprover(instanceId, process, node, nextApprover, operatorId);
+                process.setStatusId(24L);
+                processListDao.save(process);
+                result.put("finished", false);
+                result.put("approved", false);
+                result.put("nextNode", nodeName);
+                result.put("summary", "已提交依次审批意见（节点「" + nodeName + "」），等待下一位审批人「" + nextApprover.getRealName() + "」处理");
+                return result;
+            }
+        }
         if ("joint".equals(nodeType) && "all".equals(mode)) {
             Integer pending = jdbc.queryForObject(
                     "SELECT COUNT(*) FROM ai_workflow_task WHERE instance_id = ? AND node_id = ? AND status = 'pending'",
@@ -758,7 +809,9 @@ public class WorkflowService {
             item.put("nodeName", task.get("node_name"));
             item.put("nodeType", task.get("node_type"));
             item.put("assigneeId", toLong(task.get("assignee_id")));
-            item.put("assignee", userName(toLong(task.get("assignee_id"))));
+            item.put("assignee", toLong(task.get("assignee_id")) == null
+                    ? ("timer".equals(String.valueOf(task.get("node_type"))) ? "系统" : "")
+                    : userName(toLong(task.get("assignee_id"))));
             item.put("status", task.get("status"));
             item.put("advice", task.get("advice") == null ? "" : task.get("advice"));
             item.put("dueAt", fmt(task.get("due_at")));
@@ -894,7 +947,7 @@ public class WorkflowService {
         if (ec.completed) {
             AdvanceResult ar = new AdvanceResult();
             ar.finished = true;
-            ar.approved = true;
+            ar.approved = false;
             return ar;
         }
         if (ec.active.isEmpty()) {
@@ -922,7 +975,7 @@ public class WorkflowService {
         if (ec.completed) {
             AdvanceResult ar = new AdvanceResult();
             ar.finished = true;
-            ar.approved = true;
+            ar.approved = false;
             return ar;
         }
         if (ec.active.isEmpty()) {
@@ -961,7 +1014,8 @@ public class WorkflowService {
                     followOutgoing(ec, id, depth);
                     return;
                 }
-                if ("approve".equals(type) && !"any".equals(node.getString("mode"))) {
+                if (("approve".equals(type) && !"any".equals(node.getString("mode")))
+                        || ("joint".equals(type) && "seq".equals(node.getString("mode")))) {
                     approvers = approvers.subList(0, 1);
                 }
                 createTasks(ec, node, approvers);
@@ -1014,6 +1068,49 @@ public class WorkflowService {
                 current = target;
                 edgeKey = key;
                 continue;
+            }
+            if ("auto".equals(type)) {
+                String expression = node.getString("expression");
+                boolean hit = true;
+                if (expression != null && !expression.trim().isEmpty()) {
+                    try {
+                        hit = evaluateExpression(expression, ec.ctx);
+                    } catch (Exception ignored) {
+                        hit = false;
+                    }
+                }
+                String autoAction = "reject".equals(node.getString("autoAction")) ? "reject" : "approve";
+                if (!hit) {
+                    log(ec.instanceId, ec.process.getProcessId(), id, name, "auto",
+                            "自动审批节点「" + name + "」未命中条件表达式，继续流转", ec.operatorId);
+                    followOutgoing(ec, id, depth);
+                    return;
+                }
+                if ("reject".equals(autoAction)) {
+                    log(ec.instanceId, ec.process.getProcessId(), id, name, "auto",
+                            "自动审批节点「" + name + "」命中规则，自动驳回", ec.operatorId);
+                    rejectInstance(ec.instanceId, ec.process, ec.operatorId, "自动审批驳回", id, name);
+                    ec.completed = true;
+                    return;
+                }
+                log(ec.instanceId, ec.process.getProcessId(), id, name, "auto",
+                        "自动审批节点「" + name + "」命中规则，自动通过", ec.operatorId);
+                followOutgoing(ec, id, depth);
+                return;
+            }
+            if ("timer".equals(type)) {
+                double delayHours = node.getDoubleValue("delayHours");
+                if (delayHours <= 0) {
+                    delayHours = 1;
+                }
+                long minutes = Math.max(1L, Math.round(delayHours * 60));
+                jdbc.update("INSERT INTO ai_workflow_task (instance_id, process_id, node_id, node_name, node_type, status, due_at, sla_level, created_at) "
+                        + "VALUES (?, ?, ?, ?, 'timer', 'pending', DATE_ADD(NOW(), INTERVAL ? MINUTE), 0, NOW())",
+                        ec.instanceId, ec.process.getProcessId(), id, name, minutes);
+                log(ec.instanceId, ec.process.getProcessId(), id, name, "timer_wait",
+                        "节点「" + name + "」等待 " + formatHours(delayHours) + " 小时后继续", ec.operatorId);
+                ec.active.add(id);
+                return;
             }
             if ("message".equals(type) || "cc".equals(type)) {
                 sendMessageOrCc(ec, node);
@@ -1086,6 +1183,69 @@ public class WorkflowService {
         }
     }
 
+    private String formatHours(double hours) {
+        if (hours == Math.floor(hours)) {
+            return String.valueOf((long) hours);
+        }
+        return String.valueOf(hours);
+    }
+
+    private void rejectInstance(Long instanceId, ProcessList process, Long operatorId, String reason, String nodeId, String nodeName) {
+        Long processId = process.getProcessId();
+        jdbc.update("UPDATE ai_workflow_task SET status = 'skipped' WHERE instance_id = ? AND status = 'pending'", instanceId);
+        skipDescendantTasks(instanceId);
+        jdbc.update("UPDATE aoa_reviewed SET status_id = 32, advice = ?, reviewed_time = NOW() WHERE pro_id = ? AND status_id = 23",
+                reason, processId);
+        process.setStatusId(26L);
+        processListDao.save(process);
+        jdbc.update("UPDATE ai_workflow_instance SET status = 'rejected', current_node_ids = NULL, finished_at = NOW() WHERE id = ?", instanceId);
+        log(instanceId, processId, nodeId, nodeName, "end", "流程被驳回：" + reason, operatorId);
+        Map<String, Object> inst = instanceRow(instanceId);
+        if (inst != null && inst.get("parent_instance_id") != null) {
+            rejectParentChain(toLong(inst.get("parent_instance_id")), process, operatorId, "子流程被驳回");
+        }
+        notify(operatorId, process.getUserId() == null ? null : process.getUserId().getUserId(),
+                "【审批驳回】" + process.getProcessName(), "流程在「" + nodeName + "」被自动驳回：" + reason);
+    }
+
+    private void createTaskForApprover(Long instanceId, ProcessList process, JSONObject node, User approver, Long operatorId) {
+        Long processId = process.getProcessId();
+        String nodeId = node.getString("id");
+        String nodeName = node.getString("name");
+        String type = node.getString("type");
+        double firstHours = 0;
+        JSONArray slaLevels = node.getJSONArray("slaLevels");
+        if (slaLevels != null && !slaLevels.isEmpty()) {
+            firstHours = slaLevels.getJSONObject(0).getDoubleValue("afterHours");
+        } else {
+            firstHours = node.getDoubleValue("timeoutHours");
+        }
+        Reviewed reviewed = new Reviewed();
+        reviewed.setUserId(approver);
+        reviewed.setStatusId(23L);
+        reviewed.setProId(process);
+        reviewed.setDel(false);
+        reviewed = reviewedDao.save(reviewed);
+        if (firstHours > 0) {
+            long minutes = Math.max(1L, Math.round(firstHours * 60));
+            jdbc.update("INSERT INTO ai_workflow_task (instance_id, process_id, node_id, node_name, node_type, assignee_id, reviewed_id, status, due_at, sla_level, created_at) "
+                    + "VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', DATE_ADD(NOW(), INTERVAL ? MINUTE), 0, NOW())",
+                    instanceId, processId, nodeId, nodeName, type, approver.getUserId(), reviewed.getReviewedId(), minutes);
+        } else {
+            jdbc.update("INSERT INTO ai_workflow_task (instance_id, process_id, node_id, node_name, node_type, assignee_id, reviewed_id, status, sla_level, created_at) "
+                    + "VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', 0, NOW())",
+                    instanceId, processId, nodeId, nodeName, type, approver.getUserId(), reviewed.getReviewedId());
+        }
+        Long applicantId = process.getUserId() == null ? null : process.getUserId().getUserId();
+        if (!approver.getUserId().equals(applicantId)) {
+            notify(applicantId, approver.getUserId(),
+                    "【待审批】" + (process.getUserId() == null ? "" : process.getUserId().getRealName())
+                            + " 提交了「" + process.getTypeNmae() + "」",
+                    "当前节点：" + nodeName + "（依次审批）；" + (process.getProcessDescribe() == null ? "" : process.getProcessDescribe()));
+        }
+        log(instanceId, processId, nodeId, nodeName, "seq", "依次审批：下一位审批人「" + approver.getRealName() + "」", operatorId);
+    }
+
     private void createTasks(ExecContext ec, JSONObject node, List<User> approvers) {
         Long processId = ec.process.getProcessId();
         String nodeId = node.getString("id");
@@ -1126,8 +1286,11 @@ public class WorkflowService {
                         "当前节点：" + nodeName + "；" + (ec.process.getProcessDescribe() == null ? "" : ec.process.getProcessDescribe()));
             }
         }
+        String enterLabel = "joint".equals(type)
+                ? ("seq".equals(node.getString("mode")) ? "进入依次审批节点「" : "进入会审节点「")
+                : "进入审批节点「";
         log(ec.instanceId, processId, nodeId, nodeName, "enter",
-                ("joint".equals(type) ? "进入会审节点「" : "进入审批节点「") + nodeName + "」，审批人：" + String.join("、", names), ec.operatorId);
+                enterLabel + nodeName + "」，审批人：" + String.join("、", names), ec.operatorId);
     }
 
     private void sendMessageOrCc(ExecContext ec, JSONObject node) {
@@ -1803,6 +1966,10 @@ public class WorkflowService {
                 return "子流程";
             case "signal":
                 return "信号捕获";
+            case "auto":
+                return "自动审批";
+            case "timer":
+                return "等待延迟";
             case "end":
                 return "结束";
             default:
@@ -1847,6 +2014,50 @@ public class WorkflowService {
                 int slaLevel = (int) num(row.get("sla_level"));
                 JSONObject wf = JSON.parseObject(String.valueOf(row.get("workflow_json")));
                 JSONObject node = findNode(wf, nodeId);
+                if (node != null && "timer".equals(node.getString("type"))) {
+                    ProcessList timerProcess = processListDao.findById(processId).orElse(null);
+                    if (timerProcess == null) {
+                        jdbc.update("UPDATE ai_workflow_task SET due_at = NULL WHERE id = ?", taskId);
+                        continue;
+                    }
+                    jdbc.update("UPDATE ai_workflow_task SET status = 'approved', advice = '等待结束', acted_at = NOW() WHERE id = ?", taskId);
+                    log(instanceId, processId, nodeId, nodeName, "timer", "节点「" + nodeName + "」等待结束，继续流转", null);
+                    ExecContext ec = new ExecContext();
+                    ec.instanceId = instanceId;
+                    ec.process = timerProcess;
+                    ec.wf = wf;
+                    ec.ctx = buildContext(timerProcess, loadFormValues(processId));
+                    Map<String, Object> instRow = instanceRow(instanceId);
+                    ec.active = parseActive(instRow == null ? null : instRow.get("current_node_ids"));
+                    ec.active.remove(nodeId);
+                    followOutgoing(ec, nodeId, 0);
+                    if (!ec.completed) {
+                        if (ec.active.isEmpty()) {
+                            completeInstance(instanceId, timerProcess, true, null, "流程结束");
+                            Integer runningCount = jdbc.queryForObject(
+                                    "SELECT COUNT(*) FROM ai_workflow_instance WHERE process_id = ? AND status = 'running'", Integer.class, processId);
+                            if (runningCount == null || runningCount == 0) {
+                                timerProcess.setStatusId(25L);
+                                processListDao.save(timerProcess);
+                            }
+                        } else {
+                            saveActive(instanceId, ec.active);
+                            if (timerProcess.getStatusId() != null && timerProcess.getStatusId() == 23L) {
+                                timerProcess.setStatusId(24L);
+                                processListDao.save(timerProcess);
+                            }
+                        }
+                    }
+                    processed++;
+                    Map<String, Object> timerDetail = new LinkedHashMap<>();
+                    timerDetail.put("taskId", taskId);
+                    timerDetail.put("processId", processId);
+                    timerDetail.put("nodeName", nodeName);
+                    timerDetail.put("action", "timer");
+                    timerDetail.put("level", 1);
+                    details.add(timerDetail);
+                    continue;
+                }
                 JSONArray levels = node == null ? null : node.getJSONArray("slaLevels");
                 if (levels == null || levels.isEmpty()) {
                     levels = new JSONArray();
@@ -2431,7 +2642,10 @@ public class WorkflowService {
                 stepItem.put("nodeName", name);
                 stepItem.put("type", type);
                 stepItem.put("action", reject ? "reject" : "approve");
-                stepItem.put("detail", ("joint".equals(type) ? "会审" : "审批") + "：" + String.join("、", names) + " · " + decision);
+                String simLabel = "joint".equals(type)
+                        ? ("seq".equals(node.getString("mode")) ? "依次审批" : "会审")
+                        : "审批";
+                stepItem.put("detail", simLabel + "：" + String.join("、", names) + " · " + decision);
                 sc.steps.add(stepItem);
                 if (reject) {
                     sc.rejected = true;
@@ -2490,6 +2704,54 @@ public class WorkflowService {
                 current = target;
                 incoming = key;
                 continue;
+            }
+            if ("auto".equals(type)) {
+                String expression = node.getString("expression");
+                boolean hit = true;
+                if (expression != null && !expression.trim().isEmpty()) {
+                    try {
+                        hit = evaluateExpression(expression, sc.ctx);
+                    } catch (Exception ignored) {
+                        hit = false;
+                    }
+                }
+                String autoAction = "reject".equals(node.getString("autoAction")) ? "reject" : "approve";
+                Map<String, Object> stepItem = new LinkedHashMap<>();
+                stepItem.put("nodeId", id);
+                stepItem.put("nodeName", name);
+                stepItem.put("type", type);
+                stepItem.put("action", "auto");
+                if (!hit) {
+                    stepItem.put("detail", "自动审批节点「" + name + "」未命中条件表达式，继续流转");
+                    sc.steps.add(stepItem);
+                    simFollow(sc, id, depth);
+                    return;
+                }
+                if ("reject".equals(autoAction)) {
+                    stepItem.put("detail", "自动审批节点「" + name + "」命中规则，自动驳回");
+                    sc.steps.add(stepItem);
+                    sc.rejected = true;
+                    return;
+                }
+                stepItem.put("detail", "自动审批节点「" + name + "」命中规则，自动通过");
+                sc.steps.add(stepItem);
+                simFollow(sc, id, depth);
+                return;
+            }
+            if ("timer".equals(type)) {
+                double delayHours = node.getDoubleValue("delayHours");
+                if (delayHours <= 0) {
+                    delayHours = 1;
+                }
+                Map<String, Object> stepItem = new LinkedHashMap<>();
+                stepItem.put("nodeId", id);
+                stepItem.put("nodeName", name);
+                stepItem.put("type", type);
+                stepItem.put("action", "timer");
+                stepItem.put("detail", "等待 " + formatHours(delayHours) + " 小时（模拟视为已到期）");
+                sc.steps.add(stepItem);
+                simFollow(sc, id, depth);
+                return;
             }
             if ("message".equals(type) || "cc".equals(type)) {
                 String content = node.getString("content") == null ? "" : node.getString("content");
@@ -2659,8 +2921,8 @@ public class WorkflowService {
         StringBuilder sql = new StringBuilder(
                 "SELECT i.id, i.process_id, i.template_id, i.template_version, i.status, i.current_node_ids, i.workflow_json, i.created_at, i.finished_at, "
                         + "p.process_name, p.type_name, u.real_name AS applicant, t.name AS template_name, "
-                        + "(SELECT COUNT(*) FROM ai_workflow_task k WHERE k.instance_id = i.id AND k.status = 'pending') AS pending_tasks, "
-                        + "(SELECT COUNT(*) FROM ai_workflow_task k WHERE k.instance_id = i.id AND k.status = 'pending' AND k.due_at IS NOT NULL AND k.due_at <= NOW()) AS overdue_tasks "
+                        + "(SELECT COUNT(*) FROM ai_workflow_task k WHERE k.instance_id = i.id AND k.status = 'pending' AND k.node_type <> 'timer') AS pending_tasks, "
+                        + "(SELECT COUNT(*) FROM ai_workflow_task k WHERE k.instance_id = i.id AND k.status = 'pending' AND k.node_type <> 'timer' AND k.due_at IS NOT NULL AND k.due_at <= NOW()) AS overdue_tasks "
                         + "FROM ai_workflow_instance i LEFT JOIN aoa_process_list p ON p.process_id = i.process_id "
                         + "LEFT JOIN aoa_user u ON u.user_id = p.process_user_id LEFT JOIN ai_process_template t ON t.id = i.template_id "
                         + "WHERE i.parent_instance_id IS NULL");
@@ -2721,9 +2983,9 @@ public class WorkflowService {
         stats.put("approved", num(counts.get("approved")));
         stats.put("rejected", num(counts.get("rejected")));
         stats.put("cancelled", num(counts.get("cancelled")));
-        Long pending = jdbc.queryForObject("SELECT COUNT(*) FROM ai_workflow_task WHERE status = 'pending'", Long.class);
+        Long pending = jdbc.queryForObject("SELECT COUNT(*) FROM ai_workflow_task WHERE status = 'pending' AND node_type <> 'timer'", Long.class);
         Long overdue = jdbc.queryForObject(
-                "SELECT COUNT(*) FROM ai_workflow_task WHERE status = 'pending' AND due_at IS NOT NULL AND due_at <= NOW()", Long.class);
+                "SELECT COUNT(*) FROM ai_workflow_task WHERE status = 'pending' AND node_type <> 'timer' AND due_at IS NOT NULL AND due_at <= NOW()", Long.class);
         stats.put("pendingTasks", pending == null ? 0 : pending);
         stats.put("overdueTasks", overdue == null ? 0 : overdue);
         Double avg = jdbc.queryForObject(
@@ -2749,7 +3011,7 @@ public class WorkflowService {
         List<Map<String, Object>> bottlenecks = new ArrayList<>();
         for (Map<String, Object> row : jdbc.queryForList(
                 "SELECT node_name, COUNT(*) AS pending, COALESCE(SUM(due_at IS NOT NULL AND due_at <= NOW()), 0) AS overdue "
-                        + "FROM ai_workflow_task WHERE status = 'pending' GROUP BY node_name ORDER BY pending DESC LIMIT 8")) {
+                        + "FROM ai_workflow_task WHERE status = 'pending' AND node_type <> 'timer' GROUP BY node_name ORDER BY pending DESC LIMIT 8")) {
             Map<String, Object> item = new LinkedHashMap<>();
             item.put("nodeName", row.get("node_name"));
             item.put("pending", num(row.get("pending")));
@@ -2766,7 +3028,7 @@ public class WorkflowService {
                 "SELECT t.id, t.instance_id, t.process_id, t.node_id, t.node_name, t.assignee_id, p.process_name, p.type_name, p.process_user_id "
                         + "FROM ai_workflow_task t JOIN ai_workflow_instance i ON i.id = t.instance_id "
                         + "LEFT JOIN aoa_process_list p ON p.process_id = t.process_id "
-                        + "WHERE t.status = 'pending' AND t.due_at IS NOT NULL AND t.due_at <= NOW() AND i.status = 'running' ORDER BY t.id");
+                        + "WHERE t.status = 'pending' AND t.node_type <> 'timer' AND t.due_at IS NOT NULL AND t.due_at <= NOW() AND i.status = 'running' ORDER BY t.id");
         int urged = 0;
         for (Map<String, Object> row : rows) {
             try {
@@ -3640,7 +3902,7 @@ public class WorkflowService {
                 List<Map<String, Object>> tasks = jdbc.queryForList(
                         "SELECT t.id, t.instance_id, t.node_id, t.node_name, t.assignee_id, t.reviewed_id FROM ai_workflow_task t "
                                 + "JOIN ai_workflow_instance i ON i.id = t.instance_id "
-                                + "WHERE t.process_id = ? AND t.status = 'pending' AND i.status = 'running'", processId);
+                                + "WHERE t.process_id = ? AND t.status = 'pending' AND t.node_type <> 'timer' AND i.status = 'running'", processId);
                 if (tasks.isEmpty()) {
                     skipped.add(processId);
                     continue;

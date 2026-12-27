@@ -462,7 +462,7 @@ CREATE TABLE IF NOT EXISTS ai_workflow_task (
   node_id VARCHAR(60) NOT NULL,
   node_name VARCHAR(120) NOT NULL,
   node_type VARCHAR(20) NOT NULL,
-  assignee_id BIGINT NOT NULL,
+  assignee_id BIGINT NULL,
   reviewed_id BIGINT DEFAULT NULL,
   status VARCHAR(20) NOT NULL DEFAULT 'pending',
   advice VARCHAR(500) DEFAULT NULL,

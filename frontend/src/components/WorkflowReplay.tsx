@@ -15,6 +15,9 @@ const TYPE_COLORS: Record<string, string> = {
   parallel: '#0969da',
   join: '#0969da',
   subprocess: '#8250df',
+  auto: '#0d9488',
+  timer: '#bc4c00',
+  signal: '#bf3989',
   end: '#cf222e',
 };
 
@@ -28,6 +31,9 @@ const TYPE_LABELS: Record<string, string> = {
   parallel: '并行分支',
   join: '汇聚',
   subprocess: '子流程',
+  auto: '自动审批',
+  timer: '等待延迟',
+  signal: '信号捕获',
   end: '结束',
 };
 
@@ -60,8 +66,10 @@ function layoutWorkflow(workflow: WorkflowDef | null): { positions: Map<string, 
       (node.conditions || []).forEach((cond) => {
         if (cond.target) adjacency.get(node.id)?.push(cond.target);
       });
+      if (node.expressionTarget) adjacency.get(node.id)?.push(node.expressionTarget);
       if (node.defaultTarget) adjacency.get(node.id)?.push(node.defaultTarget);
     }
+    if (node.boundaryTarget) adjacency.get(node.id)?.push(node.boundaryTarget);
   });
   const start = workflow.nodes.find((node) => node.type === 'start') || workflow.nodes[0];
   const layer = new Map<string, number>();
@@ -106,9 +114,9 @@ function statusesAt(workflow: WorkflowDef | null, steps: ReplayStep[], index: nu
     const action = step.action;
     if (action === 'reject') {
       statuses[nodeId] = 'rejected';
-    } else if (action === 'approve' || action === 'condition' || action === 'message' || action === 'cc' || action === 'fork' || action === 'join' || action === 'subprocess_end' || action === 'end' || action === 'branch_end' || action === 'skip') {
+    } else if (action === 'approve' || action === 'condition' || action === 'message' || action === 'cc' || action === 'fork' || action === 'join' || action === 'subprocess_end' || action === 'end' || action === 'branch_end' || action === 'skip' || action === 'auto' || action === 'timer' || action === 'signal' || action === 'boundary' || action === 'seq') {
       statuses[nodeId] = 'done';
-    } else if (action === 'enter' || action === 'subprocess' || action === 'timeout' || action === 'urge' || action === 'form_edit') {
+    } else if (action === 'enter' || action === 'subprocess' || action === 'timeout' || action === 'urge' || action === 'form_edit' || action === 'timer_wait' || action === 'signal_wait') {
       if (statuses[nodeId] !== 'done' && statuses[nodeId] !== 'rejected') {
         statuses[nodeId] = 'active';
       }
@@ -238,6 +246,7 @@ export function WorkflowReplay({ title, workflow, steps, onClose }: Props) {
                   if (!source) return null;
                   const targets = new Set<string>();
                   (node.conditions || []).forEach((cond) => cond.target && targets.add(cond.target));
+                  if (node.expressionTarget) targets.add(node.expressionTarget);
                   if (node.defaultTarget) targets.add(node.defaultTarget);
                   return Array.from(targets).map((targetId) => {
                     const target = layout.positions.get(targetId);
