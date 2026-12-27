@@ -40,6 +40,10 @@ public class PromptService {
         KEY_DESCRIPTIONS.put("smart_form", "从自然语言提取表单字段，要求输出 JSON");
         KEY_LABELS.put("rule_gen", "审批规则生成");
         KEY_DESCRIPTIONS.put("rule_gen", "把一句话需求转换为自动审批规则，要求输出 JSON");
+        KEY_LABELS.put("workflow_gen", "AI 流程生成");
+        KEY_DESCRIPTIONS.put("workflow_gen", "把一句话审批需求转换为可视化流程草稿（表单字段、审批人与节点连线），要求输出 JSON");
+        KEY_LABELS.put("mail_assist", "邮件助手");
+        KEY_DESCRIPTIONS.put("mail_assist", "邮件摘要、待办提取与回复草稿，要求输出 JSON");
     }
 
     @Autowired

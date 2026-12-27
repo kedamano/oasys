@@ -120,6 +120,9 @@ export function ProcessDesigner() {
   const [submitValues, setSubmitValues] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
 
+  const [aiText, setAiText] = useState('');
+  const [aiGenerating, setAiGenerating] = useState(false);
+  const [aiHint, setAiHint] = useState('');
   const [ruleText, setRuleText] = useState('');
   const [ruleGenerating, setRuleGenerating] = useState(false);
   const [ruleName, setRuleName] = useState('');
@@ -160,6 +163,8 @@ export function ProcessDesigner() {
     setTplApprovers('');
     setDraftWorkflow(null);
     setTplFieldPerms({});
+    setAiText('');
+    setAiHint('');
     setEditorOpen(true);
   };
 
@@ -180,11 +185,58 @@ export function ProcessDesigner() {
     setTplApprovers((tpl.approvers || []).join(';'));
     setDraftWorkflow(tpl.workflow || null);
     setTplFieldPerms(tpl.fieldPermissions || {});
+    setAiText('');
+    setAiHint('');
     setEditorOpen(true);
   };
 
   const updateField = (index: number, patch: Partial<FieldDraft>) => {
     setTplFields((prev) => prev.map((field, i) => (i === index ? { ...field, ...patch } : field)));
+  };
+
+  const generateWorkflowDraft = async () => {
+    if (aiGenerating) return;
+    if (!aiText.trim()) {
+      toast('请用一句话描述审批需求，例如：请假 3 天以上需要部门经理审批', 'error');
+      return;
+    }
+    setAiGenerating(true);
+    try {
+      const response = await api.generateWorkflow(aiText.trim());
+      if (!response.success) {
+        toast(response.message || '生成失败', 'error');
+        return;
+      }
+      if (response.name) setTplName(response.name);
+      if (response.category !== undefined) setTplCategory(response.category || '');
+      if (response.description !== undefined) setTplDescription(response.description || '');
+      if (response.formFields && response.formFields.length > 0) {
+        setTplFields(
+          response.formFields.map((field) => ({
+            key: field.key,
+            label: field.label,
+            type: field.type || 'text',
+            required: !!field.required,
+            options: field.options || '',
+          })),
+        );
+      }
+      if (response.approvers && response.approvers.length > 0) {
+        setTplApprovers(response.approvers.join(';'));
+      }
+      if (response.workflow) {
+        setDraftWorkflow(response.workflow);
+      }
+      setTplFieldPerms({});
+      setAiHint(
+        `${response.summary || '已生成流程草稿'}${response.generatedBy === 'ai' ? '（AI 生成）' : '（规则生成）'}，可打开流程设计器继续调整`,
+      );
+      toast(response.message || '已生成流程草稿', 'success');
+    } catch (error: any) {
+      toast(error?.message || '生成失败', 'error');
+    } finally {
+      setAiGenerating(false);
+    }
   };
 
   const saveTemplate = async () => {
@@ -1216,6 +1268,28 @@ export function ProcessDesigner() {
           }
         >
           <div className="stack">
+            <div className="field">
+              <label className="field-label">AI 一句话生成流程</label>
+              <div className="row" style={{ gap: 8, alignItems: 'flex-start' }}>
+                <textarea
+                  className="textarea"
+                  rows={2}
+                  style={{ flex: 1 }}
+                  placeholder="例如：员工请假 3 天以上需要部门经理审批，超过 5 天加总经理审批；或：采购 1000 元以下由部门经理审批，1000 到 5000 元由财务经理审批，超过 5000 元由总经理审批"
+                  value={aiText}
+                  onChange={(event) => setAiText(event.target.value)}
+                />
+                <button className="btn btn-primary" onClick={generateWorkflowDraft} disabled={aiGenerating} style={{ whiteSpace: 'nowrap' }}>
+                  {aiGenerating ? <Loader2 size={14} className="spin" /> : <Sparkles size={14} />}
+                  {aiGenerating ? '生成中...' : '生成流程草稿'}
+                </button>
+              </div>
+              {aiHint ? (
+                <div className="field-hint" style={{ color: 'var(--success)' }}>{aiHint}</div>
+              ) : (
+                <div className="field-hint">描述审批人、金额/天数阈值与抄送要求，自动生成表单字段、审批节点与条件分支（AI 生成约需 10–20 秒），可在设计器中继续拖拽调整</div>
+              )}
+            </div>
             <div className="row" style={{ gap: 8 }}>
               <div className="field" style={{ flex: 2 }}>
                 <label className="field-label">流程名称</label>

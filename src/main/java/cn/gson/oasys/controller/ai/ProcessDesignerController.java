@@ -28,6 +28,7 @@ import com.alibaba.fastjson.JSONObject;
 
 import cn.gson.oasys.ai.service.ApprovalRuleService;
 import cn.gson.oasys.ai.service.EvidenceService;
+import cn.gson.oasys.ai.service.WorkflowGenerationService;
 import cn.gson.oasys.ai.service.WorkflowService;
 import cn.gson.oasys.model.dao.processdao.ProcessListDao;
 import cn.gson.oasys.model.dao.processdao.ReviewedDao;
@@ -62,6 +63,9 @@ public class ProcessDesignerController {
 
     @Autowired
     private WorkflowService workflowService;
+
+    @Autowired
+    private WorkflowGenerationService workflowGenerationService;
 
     // ------------------------------------------------------------------
     // Process templates (low-code designer)
@@ -99,6 +103,11 @@ public class ProcessDesignerController {
         result.put("success", true);
         result.put("template", templateItem(rows.get(0)));
         return result;
+    }
+
+    @PostMapping("/process-templates/ai-generate")
+    public Map<String, Object> generateTemplate(@RequestBody(required = false) Map<String, Object> body) {
+        return workflowGenerationService.suggest(optString(body, "text"));
     }
 
     @PostMapping("/process-templates")

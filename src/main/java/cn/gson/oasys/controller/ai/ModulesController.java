@@ -39,6 +39,7 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.bind.annotation.SessionAttribute;
 import org.springframework.web.multipart.MultipartFile;
 
+import cn.gson.oasys.ai.service.MailAssistantService;
 import cn.gson.oasys.ai.tool.OaToolSupport;
 
 /**
@@ -51,6 +52,9 @@ public class ModulesController {
 
     @Autowired
     private JdbcTemplate jdbc;
+
+    @Autowired
+    private MailAssistantService mailAssistantService;
 
     @Value("${app.file.root:./uploads}")
     private String fileRoot;
@@ -208,6 +212,11 @@ public class ModulesController {
         result.put("success", true);
         result.put("mail", mail);
         return result;
+    }
+
+    @PostMapping("/mail/{id}/ai-assist")
+    public Map<String, Object> mailAssist(@SessionAttribute("userId") Long userId, @PathVariable("id") Long id) {
+        return mailAssistantService.assist(id, userId);
     }
 
     @PostMapping("/mail/send")

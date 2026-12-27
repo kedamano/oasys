@@ -29,6 +29,8 @@ import type {
   InvoiceRecord,
   ProcessTemplate,
   WorkflowDef,
+  WorkflowDraft,
+  MailAssistResult,
   WorkflowFormData,
   WorkflowImpact,
   WorkflowInstanceDetail,
@@ -218,6 +220,11 @@ export const api = {
   contractReview: (text: string) =>
     request<ContractReviewResult>('/api/workspace/ai/contract-review', { method: 'POST', body: JSON.stringify({ text }) }),
   processTemplates: () => request<{ success: boolean; templates: ProcessTemplate[] }>('/api/workspace/process-templates'),
+  generateWorkflow: (text: string) =>
+    request<WorkflowDraft>('/api/workspace/process-templates/ai-generate', {
+      method: 'POST',
+      body: JSON.stringify({ text }),
+    }),
   createProcessTemplate: (body: {
     name: string;
     category?: string;
@@ -501,6 +508,8 @@ export const api = {
       `/api/workspace/mail?folder=${encodeURIComponent(folder)}${q ? `&q=${encodeURIComponent(q)}` : ''}`,
     ),
   mailDetail: (id: number) => request<{ success: boolean; mail?: MailDetail; message?: string }>(`/api/workspace/mail/${id}`),
+  mailAssist: (id: number) =>
+    request<MailAssistResult>(`/api/workspace/mail/${id}/ai-assist`, { method: 'POST', body: JSON.stringify({}) }),
   sendMail: (body: { title: string; content: string; receiver: string; draft?: boolean }) =>
     request<{ success: boolean; id?: number; message?: string }>('/api/workspace/mail/send', {
       method: 'POST',

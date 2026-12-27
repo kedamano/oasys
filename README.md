@@ -118,6 +118,10 @@ OASYS 是一个面向 AI 时代的开源 OA 办公自动化系统。它不只是
 | ![任务表单校验](docs/screenshots/form-validation-tasks.png) | ![会议预定表单](docs/screenshots/form-validation-meetings.png) |
 | **智能填单 · 必填字段与行内校验** | **审批意见 · 常用意见快捷短语** |
 | ![智能填单校验](docs/screenshots/form-validation-smartform.png) | ![审批快捷意见](docs/screenshots/approval-quick-advice.png) |
+| **AI 一句话生成流程 · 自动生成表单、审批人与条件分支** | **AI 生成流程 · 在设计器中继续拖拽调整** |
+| ![AI 生成流程](docs/screenshots/ai-workflow-generate.png) | ![AI 生成流程设计器](docs/screenshots/ai-workflow-designer.png) |
+| **AI 邮件助手 · 摘要、待办提取与回复草稿** | **全局搜索扩展 · 知识库/会议/日程/流程模板** |
+| ![AI 邮件助手](docs/screenshots/mail-assistant.png) | ![全局搜索扩展](docs/screenshots/global-search-extended.png) |
 
 ## ✨ 功能特性
 
@@ -140,7 +144,7 @@ OASYS 是一个面向 AI 时代的开源 OA 办公自动化系统。它不只是
 ### 🖥️ AI 原生工作台
 
 - **统一设计系统**：参考 GitHub Primer / Linear / Vercel / Ant Design，Light / Dark 双主题、CSS Tokens、响应式布局。
-- **全局 ⌘K 命令面板**：输入关键词实时跨模块搜索（任务、审批、通知、联系人、邮件、便签、讨论、计划、文件），分组展示结果并一键跳转；也可直接向 AI 提问或跳转页面。
+- **全局 ⌘K 命令面板**：输入关键词实时跨模块搜索（任务、审批、通知、联系人、邮件、便签、讨论、计划、文件、知识库、会议、日程、流程模板），分组展示结果并一键跳转；也可直接向 AI 提问或跳转页面。
 - **工作台**：AI 今日简报（按用户按天缓存，支持「重新生成」）、待办/审批/通知/日程统计、需要关注提醒、今日日程、快捷操作。
 - **通知已读**：点击通知或「标为已读」即时标记已读并同步侧边栏角标，支持「全部已读」。
 - **统一消息中心**：对标金蝶云星空「信息中心」与用友 BPM「消息中心」，将通知公告、会议邀请、抄送、审批/任务提醒、AI 助理消息统一归类（会议/抄送/系统/审批/任务/公告）到 `/messages`；支持收件箱 / 星标 / 归档 / 废件箱四个文件夹、类型筛选、已读筛选、关键词搜索、按天分组、未读高亮、消息详情抽屉（打开自动标已读）、星标/归档/删除/恢复、全选与批量操作（标为已读/未读、星标、归档、删除、恢复）、全部已读与加载更多；消息状态持久化在 `ai_message_state`。
@@ -183,6 +187,8 @@ OASYS 是一个面向 AI 时代的开源 OA 办公自动化系统。它不只是
 - **敏感字段脱敏**：身份证号、银行卡号、手机号、薪资与密码在进入模型上下文、工具返回与审计记录前自动脱敏（如 `138****5678`、`110101********1234`）。
 - **会话导出**：AI 助理会话支持一键导出 Markdown（`/ai/conversations/{id}/export?format=md`，也支持 `format=json`）。
 - **自然语言生成审批规则**：在「流程设计 → 自动审批规则」输入一句话（如「500 元以下的费用报销自动批准」）即可生成规则草稿并填入表单；AI 助理也可通过 `create_approval_rule` 工具创建规则（需确认）。
+- **AI 一句话生成审批流**：在「流程设计 → 新建流程模板」输入一句话（如「员工请假 3 天以上需要部门经理审批，超过 5 天加总经理审批」「采购 1000 元以下由部门经理审批，1000 到 5000 元由财务经理审批，超过 5000 元由总经理审批，抄送人事」），自动生成流程名称、分类、说明、动态表单字段、审批人与可视化流程图（条件分支 / 依次审批 / 会签 / 抄送 / 自动通过），可直接打开设计器继续拖拽调整后保存；LLM 结构化生成后经 `WorkflowService.normalize` 校验与修复（节点类型别名、审批人令牌归一化、按名称解析目标节点、补全开始/结束与悬空连线、剔除不支持节点并旁路连线），模型不可用或草稿无效时自动降级为中文规则解析（阈值/区间/否则分支/会签/依次/抄送/具体审批人）。
+- **AI 邮件助手**：邮件详情抽屉一键「摘要与待办」——生成邮件摘要、提取待办事项并识别截止日期（`yyyy-MM-dd`、`M月D日`、今天/明天/后天、本周/下周X、N 天内）、起草建议回复；每条待办可一键创建为任务（自动带入截止日期并指派给当前用户），建议回复可一键填入回复邮件；LLM 不可用时降级为规则提取。
 - **移动端 PWA**：支持安装到桌面/主屏幕，Service Worker 缓存离线壳与静态资源，响应式布局适配手机。
 - **性能优化**：前端路由级懒加载（主包从 550KB 降至 300KB）、移除旧版静态资源与拦截器冗余查询、修复验证码会话偶发丢失问题。
 - **全新登录页**：`/app/login.html`，品牌渐变面板 + 登录卡片 + 验证码 + 错误提示。
@@ -605,11 +611,11 @@ oasys/
 
 ## ✅ 测试
 
-后端 102 个单元测试覆盖 Agent 循环、确认/取消、越权、知识检索、审批预审、数据洞察、智能填单、模型网关降级与用量、角色工具权限、费控校验、敏感脱敏、审批规则、消息中心（消息分类/文件夹/批量操作/待办聚合/已办查询/任务接收完成）、密码哈希与明文透明迁移、安全响应头与缓存策略，以及可视化工作流校验（含条件表达式求值、信号节点与多级 SLA 校验、流程变更影响分析、依次审批/自动审批/等待延迟节点规范化与模拟）：
+后端 118 个单元测试覆盖 Agent 循环、确认/取消、越权、知识检索、审批预审、数据洞察、智能填单、模型网关降级与用量、角色工具权限、费控校验、敏感脱敏、审批规则、消息中心（消息分类/文件夹/批量操作/待办聚合/已办查询/任务接收完成）、密码哈希与明文透明迁移、安全响应头与缓存策略、AI 流程生成（规则解析/阈值与区间分支/依次审批与抄送/LLM 草稿校验修复与降级）、AI 邮件助手（摘要/待办与截止日期提取/回复草稿/LLM 降级），以及可视化工作流校验（含条件表达式求值、信号节点与多级 SLA 校验、流程变更影响分析、依次审批/自动审批/等待延迟节点规范化与模拟）：
 
 ```bash
 mvn -DskipTests=false \
-  -Dtest=AiToolRegistryTest,OaToolSupportTest,AiAgentServiceTest,KnowledgeServiceTest,ApprovalCopilotServiceTest,SmartFormServiceTest,InsightsServiceTest,LlmGatewayTest,ToolPermissionTest,ExpenseControlServiceTest,SensitiveMaskerTest,ApprovalRuleServiceTest,WorkflowServiceTest,MessageCenterServiceTest,PasswordHasherTest,SecurityHeadersFilterTest \
+  -Dtest=AiToolRegistryTest,OaToolSupportTest,AiAgentServiceTest,KnowledgeServiceTest,ApprovalCopilotServiceTest,SmartFormServiceTest,InsightsServiceTest,LlmGatewayTest,ToolPermissionTest,ExpenseControlServiceTest,SensitiveMaskerTest,ApprovalRuleServiceTest,WorkflowServiceTest,MessageCenterServiceTest,PasswordHasherTest,SecurityHeadersFilterTest,WorkflowGenerationServiceTest,MailAssistantServiceTest \
   test
 ```
 
@@ -649,6 +655,7 @@ npm run build
 - [x] **工作流高级能力**：并行网关与汇聚、子流程嵌套、超时边界与自动升级/批准/驳回、流程版本发布/灰度/回滚、表单字段级权限矩阵、流程模拟运行与图形回放、实例监控看板与超时催办
 - [x] **消息中心 / 待办 / 已办**：对标金蝶云星空信息中心与用友 BPM 消息中心，统一消息中心（收件箱/星标/归档/废件箱、分类筛选、批量操作、详情抽屉）、待办工作台（审批/任务/日程/会议聚合、逾期优先、批量批准/驳回、任务接收/完成）、已办查询（我审批的/我发起的/已完成任务、状态与日期筛选）、顶栏消息/提醒双 Tab 弹层与深链直达
 - [x] **生产级加固**：PBKDF2 密码哈希与明文透明迁移、安全响应头与 CSP、统一 API 异常与请求 ID、会话 Cookie 加固与优雅停机、15 个复合索引、滚动日志、健康检查增强、前端错误边界、Docker 健康检查
+- [x] **AI 工作流与邮件助手**：一句话生成审批流草稿（LLM 结构化生成 + 校验修复 + 规则降级，自动填充表单字段、审批人与条件分支并可在设计器继续调整）、AI 邮件助手（摘要、待办提取与截止日期识别、回复草稿、待办一键建任务）、全局搜索扩展（知识库 / 会议 / 日程 / 流程模板）
 
 ## 🤝 参与贡献
 

@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   Archive,
+  Check,
   Clock,
   FileText,
   Inbox,
   Loader2,
   Mail as MailIcon,
   PenSquare,
+  Plus,
   RefreshCw,
   Search,
   Send,
@@ -20,7 +22,7 @@ import { useToast } from '../components/Toast';
 import { Drawer, Modal } from '../components/Modal';
 import { Field } from '../components/Field';
 import { hasErrors, type FieldErrors } from '../utils/validate';
-import type { MailCounts, MailDetail, MailItem } from '../types';
+import type { MailAssistResult, MailAssistTodo, MailCounts, MailDetail, MailItem } from '../types';
 
 const FOLDERS = [
   { key: 'inbox', label: '收件箱', icon: Inbox },
@@ -47,6 +49,12 @@ export function Mail() {
   const [sending, setSending] = useState(false);
   const [aiDrafting, setAiDrafting] = useState(false);
   const [users, setUsers] = useState<{ id: number; username: string; name: string }[]>([]);
+  const [myUsername, setMyUsername] = useState('');
+  const [assist, setAssist] = useState<MailAssistResult | null>(null);
+  const [assistLoading, setAssistLoading] = useState(false);
+  const [assistError, setAssistError] = useState('');
+  const [creatingTodo, setCreatingTodo] = useState<number | null>(null);
+  const [createdTodos, setCreatedTodos] = useState<Record<number, boolean>>({});
 
   const load = useCallback(
     async (nextFolder = folder, q = query) => {
@@ -73,11 +81,18 @@ export function Mail() {
       .mailUsers()
       .then((response) => setUsers(response.users || []))
       .catch(() => setUsers([]));
+    api
+      .me()
+      .then((response) => setMyUsername(response.user?.username || ''))
+      .catch(() => setMyUsername(''));
   }, []);
 
   const openMail = async (mail: MailItem) => {
     setDetailLoading(true);
     setDetail(null);
+    setAssist(null);
+    setAssistError('');
+    setCreatedTodos({});
     try {
       const response = await api.mailDetail(mail.id);
       if (response.success && response.mail) {
@@ -166,6 +181,52 @@ export function Mail() {
       toast(error?.message || '发送失败', 'error');
     } finally {
       setSending(false);
+    }
+  };
+
+  const runAssist = async () => {
+    if (!detail || assistLoading) return;
+    setAssistLoading(true);
+    setAssistError('');
+    try {
+      const response = await api.mailAssist(detail.id);
+      if (!response.success) {
+        setAssistError(response.message || 'AI 分析失败');
+        return;
+      }
+      setAssist(response);
+    } catch (error: any) {
+      setAssistError(error?.message || 'AI 分析失败');
+    } finally {
+      setAssistLoading(false);
+    }
+  };
+
+  const createTaskFromTodo = async (index: number, todo: MailAssistTodo) => {
+    if (creatingTodo !== null) return;
+    if (!myUsername) {
+      toast('未获取到当前用户信息，无法创建任务', 'error');
+      return;
+    }
+    setCreatingTodo(index);
+    try {
+      const response = await api.createTask({
+        title: todo.title,
+        assignees: [myUsername],
+        description: `来自邮件「${detail?.title || ''}」的待办`,
+        due_date: todo.dueDate || undefined,
+        type: '公事',
+      });
+      if (!response.success) {
+        toast(response.error || response.summary || '创建任务失败', 'error');
+        return;
+      }
+      setCreatedTodos((prev) => ({ ...prev, [index]: true }));
+      toast('已创建任务：' + todo.title, 'success');
+    } catch (error: any) {
+      toast(error?.message || '创建任务失败', 'error');
+    } finally {
+      setCreatingTodo(null);
     }
   };
 
@@ -331,6 +392,97 @@ export function Mail() {
               <div className="card">
                 <div className="card-body" style={{ whiteSpace: 'pre-wrap', lineHeight: 1.7 }}>
                   {detail.content || '（无正文）'}
+                </div>
+              </div>
+              <div className="card">
+                <div className="card-header">
+                  <div className="card-title">
+                    <Sparkles size={14} /> AI 邮件助手
+                  </div>
+                  <button className="btn btn-sm btn-primary" onClick={runAssist} disabled={assistLoading}>
+                    {assistLoading ? <Loader2 size={13} className="spin" /> : <Sparkles size={13} />}
+                    {assistLoading ? '分析中...' : assist ? '重新分析' : '摘要与待办'}
+                  </button>
+                </div>
+                <div className="card-body stack">
+                  {assistError && <div className="field-error">{assistError}</div>}
+                  {!assist && !assistError && (
+                    <div className="muted" style={{ fontSize: 12 }}>
+                      一键生成邮件摘要、提取待办事项并起草回复，待办可直接创建为任务
+                    </div>
+                  )}
+                  {assist && (
+                    <>
+                      <div>
+                        <div className="field-label">摘要{assist.generatedBy === 'ai' ? ' · AI 生成' : ' · 规则提取'}</div>
+                        <div style={{ lineHeight: 1.7 }}>{assist.summary}</div>
+                      </div>
+                      <div>
+                        <div className="field-label">待办事项（{(assist.todos || []).length}）</div>
+                        {(assist.todos || []).length === 0 ? (
+                          <div className="muted" style={{ fontSize: 12 }}>
+                            未识别到需要处理的待办
+                          </div>
+                        ) : (
+                          <div className="stack" style={{ gap: 6 }}>
+                            {(assist.todos || []).map((todo, index) => (
+                              <div
+                                key={index}
+                                className="row-between"
+                                style={{ gap: 8, padding: '6px 8px', border: '1px solid var(--border-muted)', borderRadius: 6 }}
+                              >
+                                <div style={{ flex: 1 }}>
+                                  <div>{todo.title}</div>
+                                  {todo.dueDate && (
+                                    <div className="muted" style={{ fontSize: 11 }}>
+                                      截止：{todo.dueDate}
+                                    </div>
+                                  )}
+                                </div>
+                                <button
+                                  className="btn btn-sm"
+                                  onClick={() => createTaskFromTodo(index, todo)}
+                                  disabled={creatingTodo !== null || !!createdTodos[index]}
+                                >
+                                  {createdTodos[index] ? (
+                                    <Check size={13} />
+                                  ) : creatingTodo === index ? (
+                                    <Loader2 size={13} className="spin" />
+                                  ) : (
+                                    <Plus size={13} />
+                                  )}
+                                  {createdTodos[index] ? '已创建' : '创建任务'}
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                      {assist.reply && (
+                        <div>
+                          <div className="row-between">
+                            <div className="field-label">建议回复</div>
+                            <button
+                              className="btn btn-sm btn-ghost"
+                              onClick={() => {
+                                setComposeTitle('回复：' + detail.title);
+                                setComposeReceiver(detail.sender);
+                                setComposeContent(assist.reply || '');
+                                setComposeErrors({});
+                                setDetail(null);
+                                setComposeOpen(true);
+                              }}
+                            >
+                              <Send size={13} /> 填入回复
+                            </button>
+                          </div>
+                          <div className="muted" style={{ lineHeight: 1.7 }}>
+                            {assist.reply}
+                          </div>
+                        </div>
+                      )}
+                    </>
+                  )}
                 </div>
               </div>
               <div className="row">

@@ -529,6 +529,45 @@ public class WorkspaceController {
                 items.add(searchItem(toLong(row.get("id")), row.get("title"), fmt(row.get("time"))));
             }
             addGroup(groups, "files", "文件", "/files", items);
+
+            items = new ArrayList<>();
+            for (Map<String, Object> match : knowledgeService.search(userId, q, 5)) {
+                items.add(searchItem(null, match.get("title"),
+                        (match.get("category") == null ? "" : match.get("category")) + " · "
+                                + (match.get("source") == null ? "" : match.get("source"))));
+            }
+            addGroup(groups, "knowledge", "知识库", "/knowledge", items);
+
+            items = new ArrayList<>();
+            for (Map<String, Object> row : jdbc.queryForList(
+                    "SELECT m.id, m.title, m.start_time, m.status, r.name AS room FROM ai_meeting m "
+                            + "LEFT JOIN ai_meeting_room r ON r.id = m.room_id "
+                            + "WHERE m.title LIKE ? OR m.agenda LIKE ? ORDER BY m.start_time DESC LIMIT 5",
+                    like, like)) {
+                items.add(searchItem(toLong(row.get("id")), row.get("title"),
+                        (row.get("room") == null ? "未指定会议室" : row.get("room")) + " · " + fmt(row.get("start_time"))));
+            }
+            addGroup(groups, "meetings", "会议", "/meetings", items);
+
+            items = new ArrayList<>();
+            for (Map<String, Object> row : jdbc.queryForList(
+                    "SELECT rc_id AS id, title, start_time FROM aoa_schedule_list WHERE user_id = ? "
+                            + "AND (title LIKE ? OR filedescribe LIKE ?) ORDER BY start_time DESC LIMIT 5",
+                    userId, like, like)) {
+                items.add(searchItem(toLong(row.get("id")), row.get("title"), fmt(row.get("start_time"))));
+            }
+            addGroup(groups, "schedules", "日程", "/schedule", items);
+
+            items = new ArrayList<>();
+            for (Map<String, Object> row : jdbc.queryForList(
+                    "SELECT id, name, category, description FROM ai_process_template "
+                            + "WHERE name LIKE ? OR description LIKE ? ORDER BY id DESC LIMIT 5",
+                    like, like)) {
+                items.add(searchItem(toLong(row.get("id")), row.get("name"),
+                        (row.get("category") == null ? "" : row.get("category")) + " · "
+                                + (row.get("description") == null ? "" : row.get("description"))));
+            }
+            addGroup(groups, "templates", "流程模板", "/process-designer", items);
         } catch (Exception e) {
             result.put("success", false);
             result.put("message", "搜索失败: " + e.getMessage());

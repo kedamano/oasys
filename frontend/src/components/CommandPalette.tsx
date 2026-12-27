@@ -172,7 +172,7 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
             ref={inputRef}
             className="cmdk-input"
             style={{ borderBottom: 'none', paddingLeft: 4 }}
-            placeholder="搜索任务、审批、通知、联系人、邮件、便签，或直接输入问题问 AI..."
+            placeholder="搜索任务、审批、通知、联系人、邮件、知识库、会议、日程、流程模板，或直接输入问题问 AI..."
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             onKeyDown={(event) => {

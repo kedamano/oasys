@@ -1176,6 +1176,34 @@ export interface ProcessTemplate {
   updatedAt: string;
 }
 
+export interface WorkflowDraft {
+  success: boolean;
+  generatedBy?: string;
+  name?: string;
+  category?: string;
+  description?: string;
+  formFields?: ProcessTemplateField[];
+  approvers?: string[];
+  workflow?: WorkflowDef | null;
+  summary?: string;
+  message?: string;
+}
+
+export interface MailAssistTodo {
+  title: string;
+  dueDate?: string;
+}
+
+export interface MailAssistResult {
+  success: boolean;
+  mailId?: number;
+  summary?: string;
+  todos?: MailAssistTodo[];
+  reply?: string;
+  generatedBy?: string;
+  message?: string;
+}
+
 export interface ApprovalRule {
   id: number;
   name: string;
