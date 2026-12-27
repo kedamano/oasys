@@ -13,6 +13,8 @@ import {
 import { api } from '../api';
 import { useToast } from '../components/Toast';
 import { Modal } from '../components/Modal';
+import { Field } from '../components/Field';
+import { hasErrors, type FieldErrors } from '../utils/validate';
 import type { EsignRecord, EsignSeal, EsignVerifyResult } from '../types';
 
 const SEAL_TYPES = ['公章', '合同章', '财务章', '人事章', '个人签名'];
@@ -62,6 +64,8 @@ export function Esign() {
   const [sealColor, setSealColor] = useState('#c0392b');
   const [sealPersonal, setSealPersonal] = useState(false);
   const [sealSaving, setSealSaving] = useState(false);
+  const [sealErrors, setSealErrors] = useState<FieldErrors>({});
+  const [signErrors, setSignErrors] = useState<FieldErrors>({});
 
   const [title, setTitle] = useState('');
   const [docType, setDocType] = useState('document');
@@ -100,9 +104,10 @@ export function Esign() {
   const createSeal = async () => {
     if (sealSaving) return;
     if (!sealName.trim()) {
-      toast('请填写印章名称', 'error');
+      setSealErrors({ name: '请填写印章名称' });
       return;
     }
+    setSealErrors({});
     setSealSaving(true);
     try {
       const res = await api.createSeal({
@@ -146,12 +151,21 @@ export function Esign() {
 
   const sign = async () => {
     if (signing) return;
-    if (!title.trim() || !content.trim()) {
-      toast('请填写文档标题和正文内容', 'error');
-      return;
+    const nextErrors: FieldErrors = {};
+    if (!title.trim()) {
+      nextErrors.title = '请填写文档标题';
+    }
+    if (!content.trim()) {
+      nextErrors.content = '请填写文档正文';
     }
     if (!sealId) {
-      toast('请选择印章', 'error');
+      nextErrors.sealId = '请选择印章';
+    }
+    if (bizId.trim() && !/^\d+$/.test(bizId.trim())) {
+      nextErrors.bizId = '关联流程 ID 需为数字';
+    }
+    setSignErrors(nextErrors);
+    if (hasErrors(nextErrors)) {
       return;
     }
     setSigning(true);
@@ -243,10 +257,19 @@ export function Esign() {
               <span className="badge badge-gray">SHA-256 内容哈希 + 签章绑定</span>
             </div>
             <div className="card-body stack">
-              <div className="field">
-                <label className="field-label">文档标题</label>
-                <input className="input" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="例如：2026 年度办公用品采购合同" />
-              </div>
+              <Field label="文档标题" required error={signErrors.title}>
+                <input
+                  className={`input${signErrors.title ? ' is-invalid' : ''}`}
+                  value={title}
+                  maxLength={120}
+                  aria-invalid={!!signErrors.title}
+                  onChange={(e) => {
+                    setTitle(e.target.value);
+                    if (signErrors.title) setSignErrors((prev) => ({ ...prev, title: '' }));
+                  }}
+                  placeholder="例如：2026 年度办公用品采购合同"
+                />
+              </Field>
               <div className="field-row">
                 <div className="field" style={{ flex: 1 }}>
                   <label className="field-label">文档类型</label>
@@ -258,24 +281,42 @@ export function Esign() {
                     ))}
                   </select>
                 </div>
-                <div className="field" style={{ flex: 1 }}>
-                  <label className="field-label">关联流程 ID（可选）</label>
-                  <input className="input" value={bizId} onChange={(e) => setBizId(e.target.value)} placeholder="例如 12" />
-                </div>
+                <Field label="关联流程 ID（可选）" error={signErrors.bizId} style={{ flex: 1 }}>
+                  <input
+                    className={`input${signErrors.bizId ? ' is-invalid' : ''}`}
+                    value={bizId}
+                    aria-invalid={!!signErrors.bizId}
+                    onChange={(e) => {
+                      setBizId(e.target.value);
+                      if (signErrors.bizId) setSignErrors((prev) => ({ ...prev, bizId: '' }));
+                    }}
+                    placeholder="例如 12"
+                  />
+                </Field>
               </div>
-              <div className="field">
-                <label className="field-label">文档正文</label>
+              <Field label="文档正文" required error={signErrors.content}>
                 <textarea
-                  className="textarea"
+                  className={`textarea${signErrors.content ? ' is-invalid' : ''}`}
                   rows={9}
                   value={content}
-                  onChange={(e) => setContent(e.target.value)}
+                  aria-invalid={!!signErrors.content}
+                  onChange={(e) => {
+                    setContent(e.target.value);
+                    if (signErrors.content) setSignErrors((prev) => ({ ...prev, content: '' }));
+                  }}
                   placeholder="粘贴或输入待签署的合同/公文正文内容..."
                 />
-              </div>
-              <div className="field">
-                <label className="field-label">选择印章</label>
-                <select className="select" value={sealId} onChange={(e) => setSealId(e.target.value)}>
+              </Field>
+              <Field label="选择印章" required error={signErrors.sealId}>
+                <select
+                  className={`select${signErrors.sealId ? ' is-invalid' : ''}`}
+                  value={sealId}
+                  aria-invalid={!!signErrors.sealId}
+                  onChange={(e) => {
+                    setSealId(e.target.value);
+                    if (signErrors.sealId) setSignErrors((prev) => ({ ...prev, sealId: '' }));
+                  }}
+                >
                   <option value="">请选择印章</option>
                   {seals.map((s) => (
                     <option key={s.id} value={s.id}>
@@ -283,7 +324,7 @@ export function Esign() {
                     </option>
                   ))}
                 </select>
-              </div>
+              </Field>
               <div className="row">
                 <button className="btn btn-primary" onClick={sign} disabled={signing}>
                   {signing ? <Loader2 size={14} className="spin" /> : <Stamp size={14} />} 立即签署
@@ -398,10 +439,19 @@ export function Esign() {
               </div>
             </div>
             <div className="card-body stack">
-              <div className="field">
-                <label className="field-label">印章名称</label>
-                <input className="input" value={sealName} onChange={(e) => setSealName(e.target.value)} placeholder="例如：合同专用章（二）" />
-              </div>
+              <Field label="印章名称" required error={sealErrors.name}>
+                <input
+                  className={`input${sealErrors.name ? ' is-invalid' : ''}`}
+                  value={sealName}
+                  maxLength={40}
+                  aria-invalid={!!sealErrors.name}
+                  onChange={(e) => {
+                    setSealName(e.target.value);
+                    if (sealErrors.name) setSealErrors({});
+                  }}
+                  placeholder="例如：合同专用章（二）"
+                />
+              </Field>
               <div className="field-row">
                 <div className="field" style={{ flex: 1 }}>
                   <label className="field-label">印章类型</label>

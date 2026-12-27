@@ -14,6 +14,8 @@ import {
 import { api } from '../api';
 import { useToast } from '../components/Toast';
 import { Drawer, Modal } from '../components/Modal';
+import { Field } from '../components/Field';
+import { hasErrors, type FieldErrors } from '../utils/validate';
 import type { Discussion, DiscussionDetail, ReplyItem } from '../types';
 
 export function Discuss() {
@@ -30,6 +32,7 @@ export function Discuss() {
   const [detailLoading, setDetailLoading] = useState(false);
   const [replyText, setReplyText] = useState('');
   const [replying, setReplying] = useState(false);
+  const [errors, setErrors] = useState<FieldErrors>({});
 
   const load = useCallback(
     async (q = query) => {
@@ -71,7 +74,18 @@ export function Discuss() {
   };
 
   const createDiscussion = async () => {
-    if (!title.trim() || saving) return;
+    if (saving) return;
+    const nextErrors: FieldErrors = {};
+    if (!title.trim()) {
+      nextErrors.title = '请填写讨论标题';
+    }
+    if (!content.trim()) {
+      nextErrors.content = '请填写讨论内容';
+    }
+    setErrors(nextErrors);
+    if (hasErrors(nextErrors)) {
+      return;
+    }
     setSaving(true);
     try {
       const response = await api.createDiscuss({ title: title.trim(), content });
@@ -92,7 +106,12 @@ export function Discuss() {
   };
 
   const submitReply = async () => {
-    if (!detail || !replyText.trim() || replying) return;
+    if (!detail || replying) return;
+    if (!replyText.trim()) {
+      setErrors({ reply: '请填写回复内容' });
+      return;
+    }
+    setErrors({});
     setReplying(true);
     try {
       const response = await api.replyDiscuss(detail.id, replyText.trim());
@@ -139,7 +158,13 @@ export function Discuss() {
           <button className="btn" onClick={() => load()} disabled={loading}>
             <RefreshCw size={14} className={loading ? 'spin' : ''} /> 刷新
           </button>
-          <button className="btn btn-primary" onClick={() => setCreateOpen(true)}>
+          <button
+            className="btn btn-primary"
+            onClick={() => {
+              setErrors({});
+              setCreateOpen(true);
+            }}
+          >
             <Plus size={14} /> 发起讨论
           </button>
         </div>
@@ -256,17 +281,21 @@ export function Discuss() {
                       </div>
                     ))
                   )}
-                  <div className="field">
+                  <Field label="回复内容" required error={errors.reply}>
                     <textarea
-                      className="textarea"
+                      className={`textarea${errors.reply ? ' is-invalid' : ''}`}
                       rows={3}
                       placeholder="写下你的回复..."
                       value={replyText}
-                      onChange={(event) => setReplyText(event.target.value)}
+                      aria-invalid={!!errors.reply}
+                      onChange={(event) => {
+                        setReplyText(event.target.value);
+                        if (errors.reply) setErrors((prev) => ({ ...prev, reply: '' }));
+                      }}
                     />
-                  </div>
+                  </Field>
                   <div className="row">
-                    <button className="btn btn-primary" onClick={submitReply} disabled={replying || !replyText.trim()}>
+                    <button className="btn btn-primary" onClick={submitReply} disabled={replying}>
                       {replying ? <Loader2 size={14} className="spin" /> : <Send size={14} />} 回复
                     </button>
                   </div>
@@ -286,21 +315,38 @@ export function Discuss() {
               <button className="btn" onClick={() => setCreateOpen(false)} disabled={saving}>
                 取消
               </button>
-              <button className="btn btn-primary" onClick={createDiscussion} disabled={saving || !title.trim()}>
+              <button className="btn btn-primary" onClick={createDiscussion} disabled={saving}>
                 {saving ? <Loader2 size={14} className="spin" /> : null} 发布
               </button>
             </>
           }
         >
           <div className="stack">
-            <div className="field">
-              <label className="field-label">标题</label>
-              <input className="input" autoFocus value={title} onChange={(event) => setTitle(event.target.value)} />
-            </div>
-            <div className="field">
-              <label className="field-label">内容</label>
-              <textarea className="textarea" rows={8} value={content} onChange={(event) => setContent(event.target.value)} />
-            </div>
+            <Field label="标题" required error={errors.title}>
+              <input
+                className={`input${errors.title ? ' is-invalid' : ''}`}
+                autoFocus
+                maxLength={100}
+                value={title}
+                aria-invalid={!!errors.title}
+                onChange={(event) => {
+                  setTitle(event.target.value);
+                  if (errors.title) setErrors((prev) => ({ ...prev, title: '' }));
+                }}
+              />
+            </Field>
+            <Field label="内容" required error={errors.content}>
+              <textarea
+                className={`textarea${errors.content ? ' is-invalid' : ''}`}
+                rows={8}
+                value={content}
+                aria-invalid={!!errors.content}
+                onChange={(event) => {
+                  setContent(event.target.value);
+                  if (errors.content) setErrors((prev) => ({ ...prev, content: '' }));
+                }}
+              />
+            </Field>
           </div>
         </Modal>
       )}

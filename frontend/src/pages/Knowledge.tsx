@@ -3,6 +3,8 @@ import { BookOpen, Clock, Loader2, Pencil, Plus, Search, ShieldCheck, Trash2 } f
 import { api } from '../api';
 import { useToast } from '../components/Toast';
 import { Modal } from '../components/Modal';
+import { Field } from '../components/Field';
+import { hasErrors, type FieldErrors } from '../utils/validate';
 import type { KnowledgeDoc, KnowledgeHit } from '../types';
 
 export function Knowledge() {
@@ -14,7 +16,15 @@ export function Knowledge() {
   const [editorOpen, setEditorOpen] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [form, setForm] = useState({ title: '', category: '', source: '', roleId: '', content: '' });
+  const [errors, setErrors] = useState<FieldErrors>({});
   const [saving, setSaving] = useState(false);
+
+  const updateForm = (key: keyof typeof form, value: string) => {
+    setForm((prev) => ({ ...prev, [key]: value }));
+    if (errors[key]) {
+      setErrors((prev) => ({ ...prev, [key]: '' }));
+    }
+  };
   const [searchQuery, setSearchQuery] = useState('');
   const [searching, setSearching] = useState(false);
   const [hits, setHits] = useState<KnowledgeHit[] | null>(null);
@@ -43,6 +53,7 @@ export function Knowledge() {
   const openCreate = () => {
     setEditingId(null);
     setForm({ title: '', category: '', source: '', roleId: '', content: '' });
+    setErrors({});
     setEditorOpen(true);
   };
 
@@ -61,6 +72,7 @@ export function Knowledge() {
         roleId: response.doc.roleId ? String(response.doc.roleId) : '',
         content: response.doc.content || '',
       });
+      setErrors({});
       setEditorOpen(true);
     } catch (error: any) {
       toast(error?.message || '加载文档失败', 'error');
@@ -69,8 +81,15 @@ export function Knowledge() {
 
   const save = async () => {
     if (saving) return;
-    if (!form.title.trim() || !form.content.trim()) {
-      toast('请填写文档标题和内容', 'error');
+    const nextErrors: FieldErrors = {};
+    if (!form.title.trim()) {
+      nextErrors.title = '请填写文档标题';
+    }
+    if (!form.content.trim()) {
+      nextErrors.content = '请填写文档内容';
+    }
+    setErrors(nextErrors);
+    if (hasErrors(nextErrors)) {
       return;
     }
     setSaving(true);
@@ -300,23 +319,29 @@ export function Knowledge() {
         >
           <div className="stack">
             <div className="row" style={{ gap: 8 }}>
-              <div className="field" style={{ flex: 2 }}>
-                <label className="field-label">标题</label>
-                <input className="input" value={form.title} onChange={(event) => setForm({ ...form, title: event.target.value })} />
-              </div>
+              <Field label="标题" required error={errors.title} style={{ flex: 2 }}>
+                <input
+                  className={`input${errors.title ? ' is-invalid' : ''}`}
+                  value={form.title}
+                  autoFocus
+                  maxLength={100}
+                  aria-invalid={!!errors.title}
+                  onChange={(event) => updateForm('title', event.target.value)}
+                />
+              </Field>
               <div className="field" style={{ flex: 1 }}>
                 <label className="field-label">分类</label>
-                <input className="input" placeholder="例如：人事制度" value={form.category} onChange={(event) => setForm({ ...form, category: event.target.value })} />
+                <input className="input" placeholder="例如：人事制度" value={form.category} onChange={(event) => updateForm('category', event.target.value)} />
               </div>
             </div>
             <div className="row" style={{ gap: 8 }}>
               <div className="field" style={{ flex: 1 }}>
                 <label className="field-label">来源</label>
-                <input className="input" placeholder="例如：员工手册" value={form.source} onChange={(event) => setForm({ ...form, source: event.target.value })} />
+                <input className="input" placeholder="例如：员工手册" value={form.source} onChange={(event) => updateForm('source', event.target.value)} />
               </div>
               <div className="field" style={{ flex: 1 }}>
                 <label className="field-label">可见范围</label>
-                <select className="select" value={form.roleId} onChange={(event) => setForm({ ...form, roleId: event.target.value })}>
+                <select className="select" value={form.roleId} onChange={(event) => updateForm('roleId', event.target.value)}>
                   <option value="">全部角色可见</option>
                   {roles.map((role) => (
                     <option key={role.id} value={role.id}>
@@ -326,10 +351,15 @@ export function Knowledge() {
                 </select>
               </div>
             </div>
-            <div className="field">
-              <label className="field-label">内容</label>
-              <textarea className="textarea" rows={10} value={form.content} onChange={(event) => setForm({ ...form, content: event.target.value })} />
-            </div>
+            <Field label="内容" required error={errors.content}>
+              <textarea
+                className={`textarea${errors.content ? ' is-invalid' : ''}`}
+                rows={10}
+                value={form.content}
+                aria-invalid={!!errors.content}
+                onChange={(event) => updateForm('content', event.target.value)}
+              />
+            </Field>
             <div className="muted" style={{ fontSize: 12 }}>
               设置「仅某角色可见」后，AI 检索与知识问答只会对该角色的用户返回该文档。
             </div>

@@ -14,6 +14,8 @@ import {
 } from 'lucide-react';
 import { api } from '../api';
 import { useToast } from '../components/Toast';
+import { Field } from '../components/Field';
+import { hasErrors, type FieldErrors } from '../utils/validate';
 import type { ExpenseCheckResult, ExpensePolicy, ExpenseStats, InvoiceRecord } from '../types';
 
 const CATEGORIES = ['差旅住宿', '差旅交通', '业务招待', '办公采购', '交通费', '通讯费', '培训费', '其他'];
@@ -63,6 +65,7 @@ export function ExpenseControl() {
   const [checking, setChecking] = useState(false);
   const [checkResult, setCheckResult] = useState<ExpenseCheckResult | null>(null);
   const [savingInvoice, setSavingInvoice] = useState(false);
+  const [invoiceErrors, setInvoiceErrors] = useState<FieldErrors>({});
 
   const [invoices, setInvoices] = useState<InvoiceRecord[]>([]);
   const [keyword, setKeyword] = useState('');
@@ -73,6 +76,19 @@ export function ExpenseControl() {
   const [policyLimit, setPolicyLimit] = useState('');
   const [policyPeriod, setPolicyPeriod] = useState('single');
   const [policySaving, setPolicySaving] = useState(false);
+  const [policyErrors, setPolicyErrors] = useState<FieldErrors>({});
+
+  const updateDraft = (patch: Partial<InvoiceDraft>) => {
+    setDraft((prev) => ({ ...prev, ...patch }));
+    const keys = Object.keys(patch) as (keyof InvoiceDraft)[];
+    if (keys.some((key) => invoiceErrors[key])) {
+      setInvoiceErrors((prev) => {
+        const next = { ...prev };
+        keys.forEach((key) => delete next[key]);
+        return next;
+      });
+    }
+  };
 
   const [stats, setStats] = useState<ExpenseStats | null>(null);
 
@@ -122,6 +138,7 @@ export function ExpenseControl() {
         buyer: res.buyer || '',
         category: res.category || '其他',
       });
+      setInvoiceErrors({});
       if (res.invoiceNo || res.amount) {
         setCheckNos(res.invoiceNo || '');
         toast('发票信息识别完成，请核对后保存', 'success');
@@ -159,12 +176,20 @@ export function ExpenseControl() {
 
   const saveInvoice = async () => {
     if (savingInvoice) return;
+    const nextErrors: FieldErrors = {};
     if (!draft.invoiceNo.trim()) {
-      toast('请填写发票号码', 'error');
-      return;
+      nextErrors.invoiceNo = '请填写发票号码';
     }
     if (!draft.amount || Number(draft.amount) <= 0) {
-      toast('请填写正确的发票金额', 'error');
+      nextErrors.amount = '请填写大于 0 的发票金额';
+    }
+    if (!draft.invoiceDate.trim()) {
+      nextErrors.invoiceDate = '请选择开票日期';
+    } else if (!/^\d{4}-\d{2}-\d{2}$/.test(draft.invoiceDate.trim())) {
+      nextErrors.invoiceDate = '开票日期格式应为 yyyy-MM-dd';
+    }
+    setInvoiceErrors(nextErrors);
+    if (hasErrors(nextErrors)) {
       return;
     }
     setSavingInvoice(true);
@@ -203,8 +228,15 @@ export function ExpenseControl() {
 
   const savePolicy = async () => {
     if (policySaving) return;
-    if (!policyName.trim() || !policyLimit || Number(policyLimit) <= 0) {
-      toast('请填写规则名称和限额', 'error');
+    const nextErrors: FieldErrors = {};
+    if (!policyName.trim()) {
+      nextErrors.name = '请填写规则名称';
+    }
+    if (!policyLimit || Number(policyLimit) <= 0) {
+      nextErrors.limit = '请填写大于 0 的限额';
+    }
+    setPolicyErrors(nextErrors);
+    if (hasErrors(nextErrors)) {
       return;
     }
     setPolicySaving(true);
@@ -316,33 +348,48 @@ export function ExpenseControl() {
             </div>
             <div className="card-body stack">
               <div className="field-row">
-                <div className="field" style={{ flex: 1 }}>
-                  <label className="field-label">发票号码</label>
-                  <input className="input" value={draft.invoiceNo} onChange={(e) => setDraft({ ...draft, invoiceNo: e.target.value })} />
-                </div>
-                <div className="field" style={{ flex: 1 }}>
-                  <label className="field-label">发票代码</label>
-                  <input className="input" value={draft.invoiceCode} onChange={(e) => setDraft({ ...draft, invoiceCode: e.target.value })} />
-                </div>
+                <Field label="发票号码" required error={invoiceErrors.invoiceNo} style={{ flex: 1 }}>
+                  <input
+                    className={`input${invoiceErrors.invoiceNo ? ' is-invalid' : ''}`}
+                    value={draft.invoiceNo}
+                    aria-invalid={!!invoiceErrors.invoiceNo}
+                    onChange={(e) => updateDraft({ invoiceNo: e.target.value })}
+                  />
+                </Field>
+                <Field label="发票代码" style={{ flex: 1 }}>
+                  <input className="input" value={draft.invoiceCode} onChange={(e) => updateDraft({ invoiceCode: e.target.value })} />
+                </Field>
               </div>
               <div className="field-row">
-                <div className="field" style={{ flex: 1 }}>
-                  <label className="field-label">金额（元）</label>
-                  <input className="input" type="number" value={draft.amount} onChange={(e) => setDraft({ ...draft, amount: e.target.value })} />
-                </div>
-                <div className="field" style={{ flex: 1 }}>
-                  <label className="field-label">开票日期</label>
-                  <input className="input" value={draft.invoiceDate} onChange={(e) => setDraft({ ...draft, invoiceDate: e.target.value })} />
-                </div>
+                <Field label="金额（元）" required error={invoiceErrors.amount} style={{ flex: 1 }}>
+                  <input
+                    className={`input${invoiceErrors.amount ? ' is-invalid' : ''}`}
+                    type="number"
+                    min={0}
+                    step={0.01}
+                    value={draft.amount}
+                    aria-invalid={!!invoiceErrors.amount}
+                    onChange={(e) => updateDraft({ amount: e.target.value })}
+                  />
+                </Field>
+                <Field label="开票日期" required error={invoiceErrors.invoiceDate} style={{ flex: 1 }}>
+                  <input
+                    className={`input${invoiceErrors.invoiceDate ? ' is-invalid' : ''}`}
+                    type="date"
+                    value={draft.invoiceDate}
+                    aria-invalid={!!invoiceErrors.invoiceDate}
+                    onChange={(e) => updateDraft({ invoiceDate: e.target.value })}
+                  />
+                </Field>
               </div>
               <div className="field-row">
                 <div className="field" style={{ flex: 1 }}>
                   <label className="field-label">销售方</label>
-                  <input className="input" value={draft.seller} onChange={(e) => setDraft({ ...draft, seller: e.target.value })} />
+                  <input className="input" value={draft.seller} onChange={(e) => updateDraft({ seller: e.target.value })} />
                 </div>
                 <div className="field" style={{ flex: 1 }}>
                   <label className="field-label">购买方</label>
-                  <input className="input" value={draft.buyer} onChange={(e) => setDraft({ ...draft, buyer: e.target.value })} />
+                  <input className="input" value={draft.buyer} onChange={(e) => updateDraft({ buyer: e.target.value })} />
                 </div>
               </div>
               <div className="field-row">
@@ -492,10 +539,18 @@ export function ExpenseControl() {
               </div>
             </div>
             <div className="card-body stack">
-              <div className="field">
-                <label className="field-label">规则名称</label>
-                <input className="input" value={policyName} onChange={(e) => setPolicyName(e.target.value)} placeholder="例如：差旅交通单笔上限" />
-              </div>
+              <Field label="规则名称" required error={policyErrors.name}>
+                <input
+                  className={`input${policyErrors.name ? ' is-invalid' : ''}`}
+                  value={policyName}
+                  aria-invalid={!!policyErrors.name}
+                  onChange={(e) => {
+                    setPolicyName(e.target.value);
+                    if (policyErrors.name) setPolicyErrors((prev) => ({ ...prev, name: '' }));
+                  }}
+                  placeholder="例如：差旅交通单笔上限"
+                />
+              </Field>
               <div className="field-row">
                 <div className="field" style={{ flex: 1 }}>
                   <label className="field-label">适用类别（留空=全部）</label>
@@ -516,10 +571,21 @@ export function ExpenseControl() {
                   </select>
                 </div>
               </div>
-              <div className="field">
-                <label className="field-label">限额（元）</label>
-                <input className="input" type="number" value={policyLimit} onChange={(e) => setPolicyLimit(e.target.value)} placeholder="例如 1000" />
-              </div>
+              <Field label="限额（元）" required error={policyErrors.limit}>
+                <input
+                  className={`input${policyErrors.limit ? ' is-invalid' : ''}`}
+                  type="number"
+                  min={0}
+                  step={0.01}
+                  value={policyLimit}
+                  aria-invalid={!!policyErrors.limit}
+                  onChange={(e) => {
+                    setPolicyLimit(e.target.value);
+                    if (policyErrors.limit) setPolicyErrors((prev) => ({ ...prev, limit: '' }));
+                  }}
+                  placeholder="例如 1000"
+                />
+              </Field>
               <div className="row">
                 <button className="btn btn-primary" onClick={savePolicy} disabled={policySaving}>
                   {policySaving ? <Loader2 size={14} className="spin" /> : <Plus size={14} />} 保存规则

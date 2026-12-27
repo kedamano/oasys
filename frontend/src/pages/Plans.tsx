@@ -15,6 +15,8 @@ import {
 import { api } from '../api';
 import { useToast } from '../components/Toast';
 import { Modal } from '../components/Modal';
+import { Field } from '../components/Field';
+import { hasErrors, type FieldErrors } from '../utils/validate';
 import type { PlanItem } from '../types';
 
 const STATUS_BADGE: Record<number, string> = {
@@ -44,6 +46,7 @@ export function Plans() {
   const [startTime, setStartTime] = useState('');
   const [endTime, setEndTime] = useState('');
   const [saving, setSaving] = useState(false);
+  const [errors, setErrors] = useState<FieldErrors>({});
 
   const load = useCallback(
     async (nextStatus = statusFilter) => {
@@ -74,6 +77,7 @@ export function Plans() {
     const weekLater = new Date(today.getTime() + 7 * 24 * 3600 * 1000);
     setStartTime(today.toISOString().slice(0, 10));
     setEndTime(weekLater.toISOString().slice(0, 10));
+    setErrors({});
     setEditorOpen(true);
   };
 
@@ -85,11 +89,23 @@ export function Plans() {
     setLabel(plan.label || '');
     setStartTime(plan.startTime ? plan.startTime.slice(0, 10) : '');
     setEndTime(plan.endTime ? plan.endTime.slice(0, 10) : '');
+    setErrors({});
     setEditorOpen(true);
   };
 
   const savePlan = async () => {
-    if (!title.trim() || saving) return;
+    if (saving) return;
+    const nextErrors: FieldErrors = {};
+    if (!title.trim()) {
+      nextErrors.title = '请填写计划标题';
+    }
+    if (startTime && endTime && endTime < startTime) {
+      nextErrors.endTime = '结束日期不能早于开始日期';
+    }
+    setErrors(nextErrors);
+    if (hasErrors(nextErrors)) {
+      return;
+    }
     setSaving(true);
     try {
       const body = { title: title.trim(), content, summary, label, startTime, endTime };
@@ -236,26 +252,44 @@ export function Plans() {
               <button className="btn" onClick={() => setEditorOpen(false)} disabled={saving}>
                 取消
               </button>
-              <button className="btn btn-primary" onClick={savePlan} disabled={saving || !title.trim()}>
+              <button className="btn btn-primary" onClick={savePlan} disabled={saving}>
                 {saving ? <Loader2 size={14} className="spin" /> : null} 保存
               </button>
             </>
           }
         >
           <div className="stack">
-            <div className="field">
-              <label className="field-label">标题</label>
-              <input className="input" autoFocus value={title} onChange={(event) => setTitle(event.target.value)} />
-            </div>
+            <Field label="标题" required error={errors.title}>
+              <input
+                className={`input${errors.title ? ' is-invalid' : ''}`}
+                autoFocus
+                maxLength={100}
+                value={title}
+                aria-invalid={!!errors.title}
+                onChange={(event) => {
+                  setTitle(event.target.value);
+                  if (errors.title) setErrors((prev) => ({ ...prev, title: '' }));
+                }}
+              />
+            </Field>
             <div className="row" style={{ gap: 12 }}>
               <div className="field" style={{ flex: 1 }}>
                 <label className="field-label">开始日期</label>
                 <input className="input" type="date" value={startTime} onChange={(event) => setStartTime(event.target.value)} />
               </div>
-              <div className="field" style={{ flex: 1 }}>
-                <label className="field-label">结束日期</label>
-                <input className="input" type="date" value={endTime} onChange={(event) => setEndTime(event.target.value)} />
-              </div>
+              <Field label="结束日期" error={errors.endTime} style={{ flex: 1 }}>
+                <input
+                  className={`input${errors.endTime ? ' is-invalid' : ''}`}
+                  type="date"
+                  min={startTime || undefined}
+                  value={endTime}
+                  aria-invalid={!!errors.endTime}
+                  onChange={(event) => {
+                    setEndTime(event.target.value);
+                    if (errors.endTime) setErrors((prev) => ({ ...prev, endTime: '' }));
+                  }}
+                />
+              </Field>
             </div>
             <div className="field">
               <label className="field-label">标签</label>

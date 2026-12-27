@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { AlertTriangle, Check, Copy, FileText, Loader2, Plus, Scale, Search, ShieldAlert, Sparkles, Trash2 } from 'lucide-react';
 import { api } from '../api';
 import { useToast } from '../components/Toast';
+import { Field } from '../components/Field';
+import { hasErrors, type FieldErrors } from '../utils/validate';
 import type { ContractReviewResult, SensitiveCheckResult } from '../types';
 
 const OFFICIAL_TYPES = ['决议', '决定', '命令', '公报', '公告', '通告', '意见', '通知', '通报', '报告', '请示', '批复', '议案', '函', '纪要'];
@@ -41,6 +43,7 @@ export function DocAssistant() {
   const [words, setWords] = useState<{ id: number; word: string; category: string }[]>([]);
   const [newWord, setNewWord] = useState('');
   const [newCategory, setNewCategory] = useState('');
+  const [errors, setErrors] = useState<FieldErrors>({});
 
   const loadWords = useCallback(async () => {
     try {
@@ -60,9 +63,10 @@ export function DocAssistant() {
   const generateDraft = async () => {
     if (drafting) return;
     if (!prompt.trim()) {
-      toast('请填写公文主题或要点', 'error');
+      setErrors({ prompt: '请填写公文主题或要点' });
       return;
     }
+    setErrors({});
     setDrafting(true);
     try {
       const response = await api.aiWrite({
@@ -120,9 +124,10 @@ export function DocAssistant() {
   const runContractReview = async () => {
     if (reviewing) return;
     if (contractText.trim().length < 20) {
-      toast('请粘贴完整合同文本（至少 20 字）', 'error');
+      setErrors({ contractText: '请粘贴完整合同文本（至少 20 字）' });
       return;
     }
+    setErrors({});
     setReviewing(true);
     try {
       const response = await api.contractReview(contractText.trim());
@@ -221,16 +226,19 @@ export function DocAssistant() {
                   </select>
                 </div>
               </div>
-              <div className="field">
-                <label className="field-label">主题与要点</label>
+              <Field label="主题与要点" required error={errors.prompt}>
                 <textarea
-                  className="textarea"
+                  className={`textarea${errors.prompt ? ' is-invalid' : ''}`}
                   rows={3}
                   placeholder="例如：关于开展 2026 年度工作总结的通知，要求各部门 12 月 31 日前提交总结材料"
                   value={prompt}
-                  onChange={(event) => setPrompt(event.target.value)}
+                  aria-invalid={!!errors.prompt}
+                  onChange={(event) => {
+                    setPrompt(event.target.value);
+                    if (errors.prompt) setErrors((prev) => ({ ...prev, prompt: '' }));
+                  }}
                 />
-              </div>
+              </Field>
               <div className="row">
                 <button className="btn btn-primary" onClick={generateDraft} disabled={drafting}>
                   {drafting ? <Loader2 size={14} className="spin" /> : <Sparkles size={14} />}
@@ -306,13 +314,19 @@ export function DocAssistant() {
               <span className="badge badge-gray">要素抽取 + 风险审查</span>
             </div>
             <div className="card-body stack">
-              <textarea
-                className="textarea"
-                rows={10}
-                placeholder="粘贴合同全文，例如：甲方：某某科技有限公司；乙方：某某服务有限公司；合同金额：人民币 100000 元；服务期限：2026-01-01 至 2026-12-31……"
-                value={contractText}
-                onChange={(event) => setContractText(event.target.value)}
-              />
+              <Field label="合同文本" required error={errors.contractText} hint="至少 20 个字，包含甲乙方、标的、金额、期限等要素可获得更准确的审查结果">
+                <textarea
+                  className={`textarea${errors.contractText ? ' is-invalid' : ''}`}
+                  rows={10}
+                  placeholder="粘贴合同全文，例如：甲方：某某科技有限公司；乙方：某某服务有限公司；合同金额：人民币 100000 元；服务期限：2026-01-01 至 2026-12-31……"
+                  value={contractText}
+                  aria-invalid={!!errors.contractText}
+                  onChange={(event) => {
+                    setContractText(event.target.value);
+                    if (errors.contractText) setErrors((prev) => ({ ...prev, contractText: '' }));
+                  }}
+                />
+              </Field>
               <div className="row">
                 <button className="btn btn-primary" onClick={runContractReview} disabled={reviewing}>
                   {reviewing ? <Loader2 size={14} className="spin" /> : <Scale size={14} />}

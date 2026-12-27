@@ -114,6 +114,10 @@ OASYS 是一个面向 AI 时代的开源 OA 办公自动化系统。它不只是
 | ![已办查询](docs/screenshots/done-center.png) | ![顶栏铃铛](docs/screenshots/message-center-bell.png) |
 | **个人中心 · 资料卡、双列表单与登录记录表格** | **个人中心 · 浅色主题** |
 | ![个人中心](docs/screenshots/profile.png) | ![个人中心浅色主题](docs/screenshots/profile-light.png) |
+| **表单校验 · 必填星标、行内错误与错误态红框** | **会议预定 · 日期时间选择器与通讯录联想** |
+| ![任务表单校验](docs/screenshots/form-validation-tasks.png) | ![会议预定表单](docs/screenshots/form-validation-meetings.png) |
+| **智能填单 · 必填字段与行内校验** | **审批意见 · 常用意见快捷短语** |
+| ![智能填单校验](docs/screenshots/form-validation-smartform.png) | ![审批快捷意见](docs/screenshots/approval-quick-advice.png) |
 
 ## ✨ 功能特性
 
@@ -148,9 +152,10 @@ OASYS 是一个面向 AI 时代的开源 OA 办公自动化系统。它不只是
 - **密码哈希与透明迁移**：登录密码使用 PBKDF2-HMAC-SHA256（120,000 次迭代 + 16 字节随机盐）存储为 `pbkdf2$迭代次数$盐$哈希`；历史明文密码在首次成功登录时自动透明迁移为哈希，修改密码与管理员创建用户统一写入哈希；登录记录取真实客户端 IP（支持 `X-Forwarded-For` / `X-Real-IP`）。
 - **安全响应头与 CSP**：全站响应附加 `Content-Security-Policy`（`script-src 'self'`，登录页脚本外置为 `/app/login.js`）、`X-Content-Type-Options: nosniff`、`X-Frame-Options: SAMEORIGIN`、`Referrer-Policy`、`Permissions-Policy`；哈希静态资源 `Cache-Control: public, max-age=31536000, immutable`，HTML 与 Service Worker `no-cache`。
 - **统一异常与请求追踪**：API 异常统一返回 `{success:false,message,status,path}` JSON（400/405/413/415/500），不泄露堆栈；每个响应带 `X-Request-Id` 并写入日志 MDC，便于按请求排查。
-- **会话与稳定性**：会话 Cookie `HttpOnly` + `SameSite=Lax`、8 小时超时；优雅停机（20 秒）；关闭 Open Session In View；上传限制 100MB / 请求 120MB；前端 `ErrorBoundary` 捕获渲染异常与发版后的懒加载失败并提供刷新入口。
+- **会话与稳定性**：会话 Cookie `HttpOnly` + `SameSite=Lax`、8 小时超时；优雅停机（20 秒）；上传限制 100MB / 请求 120MB；前端 `ErrorBoundary` 捕获渲染异常与发版后的懒加载失败并提供刷新入口。
 - **数据库索引与日志**：`SchemaMigration` 幂等补齐 15 个高频查询复合索引（消息、待办、已办、审批、任务、日程、登录记录、审计等）；Logback 控制台 + 按天滚动文件日志（`logs/oasys.log`，单文件 10MB、保留 7 天、总量 200MB）。
 - **健康检查与容器**：`/api/health` 返回状态、数据库、AI 配置、版本号与运行时长；Dockerfile 与 docker-compose 增加健康检查与 JVM 内存参数。
+- **表单字段交互优化**：统一 `Field` 组件与校验工具（必填星标、行内错误提示、错误态红框、`aria-invalid`、提示文案），覆盖任务、日程、会议、邮件、审批智能填单、审批委托、个人中心、系统管理、通讯录、费控、电子签章、知识库、采集源、公文助手、便签、计划、讨论与工作流表单；任务接收人、会议参会人、邮件收件人支持通讯录 datalist 联想；会议时间与审批委托改用 `datetime-local` 选择器；日程修改开始时间自动顺延结束时间；任务截止日期、计划结束日期、已办日期范围校验先后顺序；审批意见与批量审批提供常用意见快捷短语；弹窗与抽屉支持 Esc 关闭；工作流表单必填字段保存前校验。
 - **登录安全**：登录失败 5 次后锁定 10 分钟（按账号 + IP 计数），成功登录自动清零。
 - **健康检查**：`GET /api/health` 返回服务、数据库与 AI 配置状态，便于容器编排与监控探活。
 - **全模块页面**：任务、审批（AI 预审 + 智能填单 + 批量审批）、消息中心 / 待办 / 已办、日程、考勤、通讯录（同事通讯录 + 地址簿）、邮件、文件、便签、讨论、计划、流程管理（审批进度时间线）、数据洞察、个人中心、系统管理、AI 审计。

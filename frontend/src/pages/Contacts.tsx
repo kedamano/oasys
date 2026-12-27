@@ -3,6 +3,8 @@ import { Building2, Mail, Phone, Plus, Search, Trash2, Users } from 'lucide-reac
 import { api } from '../api';
 import { useToast } from '../components/Toast';
 import { Modal } from '../components/Modal';
+import { Field } from '../components/Field';
+import { hasErrors, isEmail, isPhone, type FieldErrors } from '../utils/validate';
 import type { AddressContact, Contact } from '../types';
 
 export function Contacts() {
@@ -14,7 +16,15 @@ export function Contacts() {
   const [loading, setLoading] = useState(true);
   const [addOpen, setAddOpen] = useState(false);
   const [form, setForm] = useState({ name: '', phone: '', email: '', company: '', address: '', catalog: '默认', remark: '' });
+  const [errors, setErrors] = useState<FieldErrors>({});
   const [saving, setSaving] = useState(false);
+
+  const updateForm = (key: keyof typeof form, value: string) => {
+    setForm((prev) => ({ ...prev, [key]: value }));
+    if (errors[key]) {
+      setErrors((prev) => ({ ...prev, [key]: '' }));
+    }
+  };
 
   const load = useCallback(
     async (search: string, nextTab = tab) => {
@@ -41,7 +51,21 @@ export function Contacts() {
   }, [load, tab]);
 
   const addAddress = async () => {
-    if (!form.name.trim() || saving) return;
+    if (saving) return;
+    const nextErrors: FieldErrors = {};
+    if (!form.name.trim()) {
+      nextErrors.name = '请填写联系人姓名';
+    }
+    if (form.phone.trim() && !isPhone(form.phone) && !/^[0-9+\-\s]{5,20}$/.test(form.phone.trim())) {
+      nextErrors.phone = '请输入正确的电话号码';
+    }
+    if (form.email.trim() && !isEmail(form.email)) {
+      nextErrors.email = '请输入正确的邮箱地址';
+    }
+    setErrors(nextErrors);
+    if (hasErrors(nextErrors)) {
+      return;
+    }
     setSaving(true);
     try {
       const response = await api.createAddress(form);
@@ -52,6 +76,7 @@ export function Contacts() {
       toast('联系人已添加', 'success');
       setAddOpen(false);
       setForm({ name: '', phone: '', email: '', company: '', address: '', catalog: '默认', remark: '' });
+      setErrors({});
       load('', 'address');
     } catch (error: any) {
       toast(error?.message || '保存失败', 'error');
@@ -78,7 +103,13 @@ export function Contacts() {
           <div className="page-desc">同事通讯录与个人地址簿</div>
         </div>
         {tab === 'address' && (
-          <button className="btn btn-primary" onClick={() => setAddOpen(true)}>
+          <button
+            className="btn btn-primary"
+            onClick={() => {
+              setErrors({});
+              setAddOpen(true);
+            }}
+          >
             <Plus size={14} /> 添加联系人
           </button>
         )}
@@ -239,7 +270,7 @@ export function Contacts() {
               <button className="btn" onClick={() => setAddOpen(false)} disabled={saving}>
                 取消
               </button>
-              <button className="btn btn-primary" onClick={addAddress} disabled={saving || !form.name.trim()}>
+              <button className="btn btn-primary" onClick={addAddress} disabled={saving}>
                 保存
               </button>
             </>
@@ -247,36 +278,51 @@ export function Contacts() {
         >
           <div className="stack">
             <div className="row" style={{ gap: 12 }}>
-              <div className="field" style={{ flex: 1 }}>
-                <label className="field-label">姓名</label>
-                <input className="input" value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} />
-              </div>
-              <div className="field" style={{ flex: 1 }}>
-                <label className="field-label">电话</label>
-                <input className="input" value={form.phone} onChange={(event) => setForm({ ...form, phone: event.target.value })} />
-              </div>
+              <Field label="姓名" required error={errors.name} style={{ flex: 1 }}>
+                <input
+                  className={`input${errors.name ? ' is-invalid' : ''}`}
+                  value={form.name}
+                  autoFocus
+                  aria-invalid={!!errors.name}
+                  onChange={(event) => updateForm('name', event.target.value)}
+                />
+              </Field>
+              <Field label="电话" error={errors.phone} style={{ flex: 1 }}>
+                <input
+                  className={`input${errors.phone ? ' is-invalid' : ''}`}
+                  type="tel"
+                  value={form.phone}
+                  aria-invalid={!!errors.phone}
+                  onChange={(event) => updateForm('phone', event.target.value)}
+                />
+              </Field>
             </div>
-            <div className="field">
-              <label className="field-label">邮箱</label>
-              <input className="input" value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} />
-            </div>
+            <Field label="邮箱" error={errors.email}>
+              <input
+                className={`input${errors.email ? ' is-invalid' : ''}`}
+                type="email"
+                value={form.email}
+                aria-invalid={!!errors.email}
+                onChange={(event) => updateForm('email', event.target.value)}
+              />
+            </Field>
             <div className="row" style={{ gap: 12 }}>
               <div className="field" style={{ flex: 1 }}>
                 <label className="field-label">公司</label>
-                <input className="input" value={form.company} onChange={(event) => setForm({ ...form, company: event.target.value })} />
+                <input className="input" value={form.company} onChange={(event) => updateForm('company', event.target.value)} />
               </div>
               <div className="field" style={{ flex: 1 }}>
                 <label className="field-label">分类</label>
-                <input className="input" value={form.catalog} onChange={(event) => setForm({ ...form, catalog: event.target.value })} />
+                <input className="input" value={form.catalog} onChange={(event) => updateForm('catalog', event.target.value)} />
               </div>
             </div>
             <div className="field">
               <label className="field-label">地址</label>
-              <input className="input" value={form.address} onChange={(event) => setForm({ ...form, address: event.target.value })} />
+              <input className="input" value={form.address} onChange={(event) => updateForm('address', event.target.value)} />
             </div>
             <div className="field">
               <label className="field-label">备注</label>
-              <input className="input" value={form.remark} onChange={(event) => setForm({ ...form, remark: event.target.value })} />
+              <input className="input" value={form.remark} onChange={(event) => updateForm('remark', event.target.value)} />
             </div>
           </div>
         </Modal>

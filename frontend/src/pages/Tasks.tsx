@@ -5,7 +5,9 @@ import { api } from '../api';
 import { useWorkspace } from '../context';
 import { useToast } from '../components/Toast';
 import { Modal } from '../components/Modal';
-import type { Task } from '../types';
+import { Field } from '../components/Field';
+import { hasErrors, todayDateString, type FieldErrors } from '../utils/validate';
+import type { Contact, Task } from '../types';
 
 const STATUS_BADGE: Record<string, string> = {
   新任务: 'badge-blue',
@@ -30,7 +32,29 @@ export function Tasks() {
   const [modalOpen, setModalOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [form, setForm] = useState({ title: '', description: '', assignees: '', due_date: '', type: '公事' });
+  const [errors, setErrors] = useState<FieldErrors>({});
+  const [contacts, setContacts] = useState<Contact[]>([]);
   const focusId = searchParams.get('focus');
+
+  useEffect(() => {
+    api
+      .contacts()
+      .then((response) => setContacts(response.data || []))
+      .catch(() => setContacts([]));
+  }, []);
+
+  const openModal = () => {
+    setForm({ title: '', description: '', assignees: '', due_date: '', type: '公事' });
+    setErrors({});
+    setModalOpen(true);
+  };
+
+  const updateForm = (key: 'title' | 'description' | 'assignees' | 'due_date' | 'type', value: string) => {
+    setForm((prev) => ({ ...prev, [key]: value }));
+    if (errors[key]) {
+      setErrors((prev) => ({ ...prev, [key]: '' }));
+    }
+  };
 
   const load = useCallback(async (status: string) => {
     setLoading(true);
@@ -53,7 +77,7 @@ export function Tasks() {
 
   useEffect(() => {
     if (searchParams.get('new') === '1') {
-      setModalOpen(true);
+      openModal();
       setSearchParams({}, { replace: true });
     }
   }, [searchParams, setSearchParams]);
@@ -89,16 +113,25 @@ export function Tasks() {
   }, [keyword, tasks]);
 
   const submit = async () => {
+    if (submitting) return;
+    const nextErrors: FieldErrors = {};
     if (!form.title.trim()) {
-      toast('请填写任务标题', 'error');
-      return;
+      nextErrors.title = '请填写任务标题';
+    } else if (form.title.trim().length > 100) {
+      nextErrors.title = '任务标题不能超过 100 个字';
     }
     const assignees = form.assignees
       .split(/[,，;；\s]+/)
       .map((item) => item.trim())
       .filter(Boolean);
     if (assignees.length === 0) {
-      toast('请至少填写一位接收人', 'error');
+      nextErrors.assignees = '请至少填写一位接收人';
+    }
+    if (form.due_date && form.due_date < todayDateString()) {
+      nextErrors.due_date = '截止日期不能早于今天';
+    }
+    setErrors(nextErrors);
+    if (hasErrors(nextErrors)) {
       return;
     }
     setSubmitting(true);
@@ -133,7 +166,7 @@ export function Tasks() {
           <h1 className="page-title">任务</h1>
           <div className="page-desc">共 {total} 条相关任务 · 未完成 {openCount} 条</div>
         </div>
-        <button className="btn btn-primary" onClick={() => setModalOpen(true)}>
+        <button className="btn btn-primary" onClick={openModal}>
           <Plus size={14} /> 新建任务
         </button>
       </div>
@@ -230,50 +263,71 @@ export function Tasks() {
             </>
           }
         >
-          <div className="field">
-            <label className="field-label">任务标题 *</label>
+          <Field label="任务标题" required error={errors.title}>
             <input
-              className="input"
+              className={`input${errors.title ? ' is-invalid' : ''}`}
               placeholder="例如：整理 Q1 客户反馈"
               value={form.title}
-              onChange={(event) => setForm({ ...form, title: event.target.value })}
+              autoFocus
+              maxLength={100}
+              aria-invalid={!!errors.title}
+              onChange={(event) => updateForm('title', event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') {
+                  event.preventDefault();
+                  submit();
+                }
+              }}
             />
-          </div>
-          <div className="field">
-            <label className="field-label">任务描述</label>
+          </Field>
+          <Field label="任务描述">
             <textarea
               className="textarea"
               placeholder="补充任务背景、交付标准或注意事项"
               value={form.description}
-              onChange={(event) => setForm({ ...form, description: event.target.value })}
+              onChange={(event) => updateForm('description', event.target.value)}
             />
-          </div>
-          <div className="field">
-            <label className="field-label">接收人 *（账号或姓名，多个用逗号分隔）</label>
+          </Field>
+          <Field
+            label="接收人（账号或姓名，多个用逗号分隔）"
+            required
+            error={errors.assignees}
+            hint="可从通讯录中选择，输入多个时用逗号或空格分隔"
+          >
             <input
-              className="input"
+              className={`input${errors.assignees ? ' is-invalid' : ''}`}
+              list="task-assignees"
               placeholder="例如：soli, 红之花"
               value={form.assignees}
-              onChange={(event) => setForm({ ...form, assignees: event.target.value })}
+              aria-invalid={!!errors.assignees}
+              onChange={(event) => updateForm('assignees', event.target.value)}
             />
-          </div>
+            <datalist id="task-assignees">
+              {contacts.map((contact) => (
+                <option key={contact.username || contact.name} value={contact.username || contact.name}>
+                  {contact.name}
+                  {contact.dept ? `（${contact.dept}）` : ''}
+                </option>
+              ))}
+            </datalist>
+          </Field>
           <div className="field-row">
-            <div className="field">
-              <label className="field-label">截止日期</label>
+            <Field label="截止日期" error={errors.due_date}>
               <input
-                className="input"
+                className={`input${errors.due_date ? ' is-invalid' : ''}`}
                 type="date"
+                min={todayDateString()}
                 value={form.due_date}
-                onChange={(event) => setForm({ ...form, due_date: event.target.value })}
+                aria-invalid={!!errors.due_date}
+                onChange={(event) => updateForm('due_date', event.target.value)}
               />
-            </div>
-            <div className="field">
-              <label className="field-label">任务类型</label>
-              <select className="select" value={form.type} onChange={(event) => setForm({ ...form, type: event.target.value })}>
+            </Field>
+            <Field label="任务类型">
+              <select className="select" value={form.type} onChange={(event) => updateForm('type', event.target.value)}>
                 <option value="公事">公事</option>
                 <option value="私事">私事</option>
               </select>
-            </div>
+            </Field>
           </div>
         </Modal>
       )}

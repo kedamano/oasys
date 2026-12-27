@@ -15,6 +15,8 @@ import {
 } from 'lucide-react';
 import { api } from '../api';
 import { useToast } from '../components/Toast';
+import { Field } from '../components/Field';
+import { hasErrors, isEmail, isPhone, type FieldErrors } from '../utils/validate';
 import type { LoginRecord, ProfileData } from '../types';
 
 const LOGIN_PREVIEW_COUNT = 8;
@@ -36,6 +38,7 @@ export function Profile() {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [changing, setChanging] = useState(false);
   const [showAllLogins, setShowAllLogins] = useState(false);
+  const [errors, setErrors] = useState<FieldErrors>({});
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -64,6 +67,20 @@ export function Profile() {
 
   const saveProfile = async () => {
     if (saving) return;
+    const nextErrors: FieldErrors = {};
+    if (!name.trim()) {
+      nextErrors.name = '请填写姓名';
+    }
+    if (email.trim() && !isEmail(email)) {
+      nextErrors.email = '请输入正确的邮箱地址';
+    }
+    if (phone.trim() && !isPhone(phone)) {
+      nextErrors.phone = '请输入 11 位手机号';
+    }
+    setErrors(nextErrors);
+    if (hasErrors(nextErrors)) {
+      return;
+    }
     setSaving(true);
     try {
       const response = await api.updateProfile({ name, email, phone, address, sex, sign });
@@ -176,42 +193,57 @@ export function Profile() {
           </div>
           <div className="card-body stack">
             <div className="field-row">
-              <div className="field">
-                <label className="field-label">姓名</label>
-                <input className="input" value={name} onChange={(event) => setName(event.target.value)} />
-              </div>
-              <div className="field">
-                <label className="field-label">性别</label>
+              <Field label="姓名" required error={errors.name}>
+                <input
+                  className={`input${errors.name ? ' is-invalid' : ''}`}
+                  value={name}
+                  maxLength={30}
+                  aria-invalid={!!errors.name}
+                  onChange={(event) => {
+                    setName(event.target.value);
+                    if (errors.name) setErrors((prev) => ({ ...prev, name: '' }));
+                  }}
+                />
+              </Field>
+              <Field label="性别">
                 <select className="select" value={sex} onChange={(event) => setSex(event.target.value)}>
                   <option value="男">男</option>
                   <option value="女">女</option>
                 </select>
-              </div>
+              </Field>
             </div>
             <div className="field-row">
-              <div className="field">
-                <label className="field-label">
-                  <Mail size={12} /> 邮箱
-                </label>
-                <input className="input" value={email} onChange={(event) => setEmail(event.target.value)} />
-              </div>
-              <div className="field">
-                <label className="field-label">
-                  <Phone size={12} /> 手机号
-                </label>
-                <input className="input" value={phone} onChange={(event) => setPhone(event.target.value)} />
-              </div>
+              <Field label={<><Mail size={12} /> 邮箱</>} error={errors.email}>
+                <input
+                  className={`input${errors.email ? ' is-invalid' : ''}`}
+                  type="email"
+                  value={email}
+                  aria-invalid={!!errors.email}
+                  onChange={(event) => {
+                    setEmail(event.target.value);
+                    if (errors.email) setErrors((prev) => ({ ...prev, email: '' }));
+                  }}
+                />
+              </Field>
+              <Field label={<><Phone size={12} /> 手机号</>} error={errors.phone}>
+                <input
+                  className={`input${errors.phone ? ' is-invalid' : ''}`}
+                  type="tel"
+                  value={phone}
+                  aria-invalid={!!errors.phone}
+                  onChange={(event) => {
+                    setPhone(event.target.value);
+                    if (errors.phone) setErrors((prev) => ({ ...prev, phone: '' }));
+                  }}
+                />
+              </Field>
             </div>
-            <div className="field">
-              <label className="field-label">
-                <MapPin size={12} /> 地址
-              </label>
+            <Field label={<><MapPin size={12} /> 地址</>}>
               <input className="input" value={address} onChange={(event) => setAddress(event.target.value)} />
-            </div>
-            <div className="field">
-              <label className="field-label">个性签名</label>
-              <textarea className="textarea" rows={2} value={sign} onChange={(event) => setSign(event.target.value)} />
-            </div>
+            </Field>
+            <Field label="个性签名">
+              <textarea className="textarea" rows={2} maxLength={200} value={sign} onChange={(event) => setSign(event.target.value)} />
+            </Field>
             <div className="profile-form-footer">
               <button className="btn btn-primary" onClick={saveProfile} disabled={saving}>
                 {saving ? <Loader2 size={14} className="spin" /> : <Save size={14} />} 保存资料
@@ -247,16 +279,17 @@ export function Profile() {
                 autoComplete="new-password"
               />
             </div>
-            <div className="field">
+            <div className={`field${passwordMismatch ? ' has-error' : ''}`}>
               <label className="field-label">确认新密码</label>
               <input
-                className="input"
+                className={`input${passwordMismatch ? ' is-invalid' : ''}`}
                 type="password"
                 value={confirmPassword}
+                aria-invalid={passwordMismatch}
                 onChange={(event) => setConfirmPassword(event.target.value)}
                 autoComplete="new-password"
               />
-              {passwordMismatch && <div className="profile-field-error">两次输入的新密码不一致</div>}
+              {passwordMismatch && <div className="field-error">两次输入的新密码不一致</div>}
             </div>
             <div className="profile-form-footer">
               <button

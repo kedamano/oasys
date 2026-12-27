@@ -20,6 +20,8 @@ import {
 import { api } from '../api';
 import { useToast } from '../components/Toast';
 import { Modal } from '../components/Modal';
+import { Field } from '../components/Field';
+import { hasErrors, isEmail, isPhone, type FieldErrors } from '../utils/validate';
 import type {
   AdminDept,
   AdminLogs,
@@ -75,6 +77,7 @@ export function Admin() {
   const [modalKind, setModalKind] = useState<'user' | 'dept' | 'position' | 'role'>('user');
   const [editingId, setEditingId] = useState<number | null>(null);
   const [form, setForm] = useState<Record<string, any>>({});
+  const [formErrors, setFormErrors] = useState<FieldErrors>({});
   const [saving, setSaving] = useState(false);
 
   const load = useCallback(
@@ -220,13 +223,53 @@ export function Admin() {
     } else {
       setForm(item ? { name: item.name, value: item.value || '' } : { name: '', value: '' });
     }
+    setFormErrors({});
     setModalOpen(true);
   };
 
-  const updateForm = (key: string, value: any) => setForm((prev) => ({ ...prev, [key]: value }));
+  const updateForm = (key: string, value: any) => {
+    setForm((prev) => ({ ...prev, [key]: value }));
+    if (formErrors[key]) {
+      setFormErrors((prev) => ({ ...prev, [key]: '' }));
+    }
+  };
+
+  const validateModal = (): FieldErrors => {
+    const errors: FieldErrors = {};
+    const text = (key: string) => String(form[key] ?? '').trim();
+    if (modalKind === 'user') {
+      if (!editingId && !text('username')) {
+        errors.username = '请填写账号';
+      } else if (!editingId && !/^[A-Za-z0-9_.-]{2,30}$/.test(text('username'))) {
+        errors.username = '账号需为 2-30 位字母、数字、下划线或点';
+      }
+      if (!text('name')) errors.name = '请填写姓名';
+      if (!editingId && text('password') && text('password').length < 6) {
+        errors.password = '初始密码至少 6 位';
+      }
+      if (text('email') && !isEmail(text('email'))) errors.email = '请输入正确的邮箱地址';
+      if (text('phone') && !isPhone(text('phone'))) errors.phone = '请输入 11 位手机号';
+    } else if (modalKind === 'dept') {
+      if (!text('name')) errors.name = '请填写部门名称';
+      if (text('email') && !isEmail(text('email'))) errors.email = '请输入正确的邮箱地址';
+    } else if (modalKind === 'position') {
+      if (!text('name')) errors.name = '请填写职位名称';
+      if (form.level != null && form.level !== '' && (!Number.isFinite(Number(form.level)) || Number(form.level) < 1)) {
+        errors.level = '职位等级需为不小于 1 的数字';
+      }
+    } else if (modalKind === 'role') {
+      if (!text('name')) errors.name = '请填写角色名称';
+    }
+    return errors;
+  };
 
   const saveModal = async () => {
     if (saving) return;
+    const nextErrors = validateModal();
+    setFormErrors(nextErrors);
+    if (hasErrors(nextErrors)) {
+      return;
+    }
     setSaving(true);
     try {
       let response: { success: boolean; message?: string };
@@ -753,20 +796,36 @@ export function Admin() {
             {modalKind === 'user' && (
               <>
                 <div className="row" style={{ gap: 12 }}>
-                  <div className="field" style={{ flex: 1 }}>
-                    <label className="field-label">账号</label>
-                    <input className="input" value={form.username || ''} disabled={!!editingId} onChange={(event) => updateForm('username', event.target.value)} />
-                  </div>
-                  <div className="field" style={{ flex: 1 }}>
-                    <label className="field-label">姓名</label>
-                    <input className="input" value={form.name || ''} onChange={(event) => updateForm('name', event.target.value)} />
-                  </div>
+                  <Field label="账号" required={!editingId} error={formErrors.username} style={{ flex: 1 }}>
+                    <input
+                      className={`input${formErrors.username ? ' is-invalid' : ''}`}
+                      value={form.username || ''}
+                      disabled={!!editingId}
+                      autoFocus={!editingId}
+                      aria-invalid={!!formErrors.username}
+                      onChange={(event) => updateForm('username', event.target.value)}
+                    />
+                  </Field>
+                  <Field label="姓名" required error={formErrors.name} style={{ flex: 1 }}>
+                    <input
+                      className={`input${formErrors.name ? ' is-invalid' : ''}`}
+                      value={form.name || ''}
+                      aria-invalid={!!formErrors.name}
+                      onChange={(event) => updateForm('name', event.target.value)}
+                    />
+                  </Field>
                 </div>
                 {!editingId && (
-                  <div className="field">
-                    <label className="field-label">初始密码（默认 123456）</label>
-                    <input className="input" value={form.password || ''} onChange={(event) => updateForm('password', event.target.value)} />
-                  </div>
+                  <Field label="初始密码（默认 123456）" error={formErrors.password} hint="留空则使用默认密码 123456，至少 6 位">
+                    <input
+                      className={`input${formErrors.password ? ' is-invalid' : ''}`}
+                      type="password"
+                      autoComplete="new-password"
+                      value={form.password || ''}
+                      aria-invalid={!!formErrors.password}
+                      onChange={(event) => updateForm('password', event.target.value)}
+                    />
+                  </Field>
                 )}
                 <div className="row" style={{ gap: 12 }}>
                   <div className="field" style={{ flex: 1 }}>
@@ -813,23 +872,38 @@ export function Admin() {
                   </div>
                 </div>
                 <div className="row" style={{ gap: 12 }}>
-                  <div className="field" style={{ flex: 1 }}>
-                    <label className="field-label">邮箱</label>
-                    <input className="input" value={form.email || ''} onChange={(event) => updateForm('email', event.target.value)} />
-                  </div>
-                  <div className="field" style={{ flex: 1 }}>
-                    <label className="field-label">手机号</label>
-                    <input className="input" value={form.phone || ''} onChange={(event) => updateForm('phone', event.target.value)} />
-                  </div>
+                  <Field label="邮箱" error={formErrors.email} style={{ flex: 1 }}>
+                    <input
+                      className={`input${formErrors.email ? ' is-invalid' : ''}`}
+                      type="email"
+                      value={form.email || ''}
+                      aria-invalid={!!formErrors.email}
+                      onChange={(event) => updateForm('email', event.target.value)}
+                    />
+                  </Field>
+                  <Field label="手机号" error={formErrors.phone} style={{ flex: 1 }}>
+                    <input
+                      className={`input${formErrors.phone ? ' is-invalid' : ''}`}
+                      type="tel"
+                      value={form.phone || ''}
+                      aria-invalid={!!formErrors.phone}
+                      onChange={(event) => updateForm('phone', event.target.value)}
+                    />
+                  </Field>
                 </div>
               </>
             )}
             {modalKind === 'dept' && (
               <>
-                <div className="field">
-                  <label className="field-label">部门名称</label>
-                  <input className="input" value={form.name || ''} onChange={(event) => updateForm('name', event.target.value)} />
-                </div>
+                <Field label="部门名称" required error={formErrors.name}>
+                  <input
+                    className={`input${formErrors.name ? ' is-invalid' : ''}`}
+                    value={form.name || ''}
+                    autoFocus
+                    aria-invalid={!!formErrors.name}
+                    onChange={(event) => updateForm('name', event.target.value)}
+                  />
+                </Field>
                 <div className="row" style={{ gap: 12 }}>
                   <div className="field" style={{ flex: 1 }}>
                     <label className="field-label">电话</label>
@@ -844,18 +918,28 @@ export function Admin() {
                   <label className="field-label">地址</label>
                   <input className="input" value={form.addr || ''} onChange={(event) => updateForm('addr', event.target.value)} />
                 </div>
-                <div className="field">
-                  <label className="field-label">邮箱</label>
-                  <input className="input" value={form.email || ''} onChange={(event) => updateForm('email', event.target.value)} />
-                </div>
+                <Field label="邮箱" error={formErrors.email}>
+                  <input
+                    className={`input${formErrors.email ? ' is-invalid' : ''}`}
+                    type="email"
+                    value={form.email || ''}
+                    aria-invalid={!!formErrors.email}
+                    onChange={(event) => updateForm('email', event.target.value)}
+                  />
+                </Field>
               </>
             )}
             {modalKind === 'position' && (
               <>
-                <div className="field">
-                  <label className="field-label">职位名称</label>
-                  <input className="input" value={form.name || ''} onChange={(event) => updateForm('name', event.target.value)} />
-                </div>
+                <Field label="职位名称" required error={formErrors.name}>
+                  <input
+                    className={`input${formErrors.name ? ' is-invalid' : ''}`}
+                    value={form.name || ''}
+                    autoFocus
+                    aria-invalid={!!formErrors.name}
+                    onChange={(event) => updateForm('name', event.target.value)}
+                  />
+                </Field>
                 <div className="row" style={{ gap: 12 }}>
                   <div className="field" style={{ flex: 1 }}>
                     <label className="field-label">所属部门</label>
@@ -868,10 +952,16 @@ export function Admin() {
                       ))}
                     </select>
                   </div>
-                  <div className="field" style={{ flex: 1 }}>
-                    <label className="field-label">级别</label>
-                    <input className="input" type="number" value={form.level ?? 1} onChange={(event) => updateForm('level', event.target.value)} />
-                  </div>
+                  <Field label="级别" error={formErrors.level} style={{ flex: 1 }}>
+                    <input
+                      className={`input${formErrors.level ? ' is-invalid' : ''}`}
+                      type="number"
+                      min={1}
+                      value={form.level ?? 1}
+                      aria-invalid={!!formErrors.level}
+                      onChange={(event) => updateForm('level', event.target.value)}
+                    />
+                  </Field>
                 </div>
                 <div className="field">
                   <label className="field-label">描述</label>
@@ -881,10 +971,15 @@ export function Admin() {
             )}
             {modalKind === 'role' && (
               <>
-                <div className="field">
-                  <label className="field-label">角色名称</label>
-                  <input className="input" value={form.name || ''} onChange={(event) => updateForm('name', event.target.value)} />
-                </div>
+                <Field label="角色名称" required error={formErrors.name}>
+                  <input
+                    className={`input${formErrors.name ? ' is-invalid' : ''}`}
+                    value={form.name || ''}
+                    autoFocus
+                    aria-invalid={!!formErrors.name}
+                    onChange={(event) => updateForm('name', event.target.value)}
+                  />
+                </Field>
                 <div className="field">
                   <label className="field-label">角色值</label>
                   <input className="input" value={form.value || ''} onChange={(event) => updateForm('value', event.target.value)} />

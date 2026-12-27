@@ -14,6 +14,8 @@ import {
 } from 'lucide-react';
 import { api } from '../api';
 import { useToast } from '../components/Toast';
+import { Field } from '../components/Field';
+import { hasErrors, isHttpUrl, type FieldErrors } from '../utils/validate';
 import type { CollectItem, CollectSource } from '../types';
 
 const CATEGORIES = ['行业资讯', '政策法规', '竞品动态', '技术前沿', '客户动态'];
@@ -29,6 +31,7 @@ export function Collect() {
   const [url, setUrl] = useState('');
   const [category, setCategory] = useState('行业资讯');
   const [saving, setSaving] = useState(false);
+  const [errors, setErrors] = useState<FieldErrors>({});
 
   const [fetching, setFetching] = useState<number | 'all' | null>(null);
   const [keyword, setKeyword] = useState('');
@@ -60,8 +63,17 @@ export function Collect() {
 
   const createSource = async () => {
     if (saving) return;
-    if (!name.trim() || !url.trim()) {
-      toast('请填写采集源名称和 RSS/Atom 地址', 'error');
+    const nextErrors: FieldErrors = {};
+    if (!name.trim()) {
+      nextErrors.name = '请填写采集源名称';
+    }
+    if (!url.trim()) {
+      nextErrors.url = '请填写 RSS / Atom 地址';
+    } else if (!isHttpUrl(url)) {
+      nextErrors.url = '地址需以 http:// 或 https:// 开头';
+    }
+    setErrors(nextErrors);
+    if (hasErrors(nextErrors)) {
       return;
     }
     setSaving(true);
@@ -218,14 +230,31 @@ export function Collect() {
               </div>
             </div>
             <div className="card-body stack">
-              <div className="field">
-                <label className="field-label">采集源名称</label>
-                <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="例如：36氪资讯" />
-              </div>
-              <div className="field">
-                <label className="field-label">RSS / Atom 地址</label>
-                <input className="input" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://example.com/feed.xml" />
-              </div>
+              <Field label="采集源名称" required error={errors.name}>
+                <input
+                  className={`input${errors.name ? ' is-invalid' : ''}`}
+                  value={name}
+                  aria-invalid={!!errors.name}
+                  onChange={(e) => {
+                    setName(e.target.value);
+                    if (errors.name) setErrors((prev) => ({ ...prev, name: '' }));
+                  }}
+                  placeholder="例如：36氪资讯"
+                />
+              </Field>
+              <Field label="RSS / Atom 地址" required error={errors.url} hint="支持标准 RSS 2.0 / Atom 订阅地址">
+                <input
+                  className={`input${errors.url ? ' is-invalid' : ''}`}
+                  type="url"
+                  value={url}
+                  aria-invalid={!!errors.url}
+                  onChange={(e) => {
+                    setUrl(e.target.value);
+                    if (errors.url) setErrors((prev) => ({ ...prev, url: '' }));
+                  }}
+                  placeholder="https://example.com/feed.xml"
+                />
+              </Field>
               <div className="field">
                 <label className="field-label">资讯分类</label>
                 <select className="select" value={category} onChange={(e) => setCategory(e.target.value)}>

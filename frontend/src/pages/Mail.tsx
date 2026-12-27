@@ -18,6 +18,8 @@ import {
 import { api } from '../api';
 import { useToast } from '../components/Toast';
 import { Drawer, Modal } from '../components/Modal';
+import { Field } from '../components/Field';
+import { hasErrors, type FieldErrors } from '../utils/validate';
 import type { MailCounts, MailDetail, MailItem } from '../types';
 
 const FOLDERS = [
@@ -41,6 +43,7 @@ export function Mail() {
   const [composeTitle, setComposeTitle] = useState('');
   const [composeReceiver, setComposeReceiver] = useState('');
   const [composeContent, setComposeContent] = useState('');
+  const [composeErrors, setComposeErrors] = useState<FieldErrors>({});
   const [sending, setSending] = useState(false);
   const [aiDrafting, setAiDrafting] = useState(false);
   const [users, setUsers] = useState<{ id: number; username: string; name: string }[]>([]);
@@ -113,8 +116,33 @@ export function Mail() {
     }
   };
 
+  const openCompose = () => {
+    setComposeTitle('');
+    setComposeReceiver('');
+    setComposeContent('');
+    setComposeErrors({});
+    setComposeOpen(true);
+  };
+
   const sendMail = async (draft: boolean) => {
     if (sending) return;
+    const nextErrors: FieldErrors = {};
+    if (!draft && !composeReceiver.trim()) {
+      nextErrors.receiver = '请填写收件人';
+    }
+    if (!draft && !composeTitle.trim()) {
+      nextErrors.title = '请填写邮件主题';
+    }
+    if (!draft && !composeContent.trim()) {
+      nextErrors.content = '请填写邮件正文';
+    }
+    if (draft && !composeTitle.trim() && !composeContent.trim()) {
+      nextErrors.title = '草稿至少需要填写主题或正文';
+    }
+    setComposeErrors(nextErrors);
+    if (hasErrors(nextErrors)) {
+      return;
+    }
     setSending(true);
     try {
       const response = await api.sendMail({
@@ -185,7 +213,7 @@ export function Mail() {
           <button className="btn" onClick={() => load()} disabled={loading}>
             <RefreshCw size={14} className={loading ? 'spin' : ''} /> 刷新
           </button>
-          <button className="btn btn-primary" onClick={() => setComposeOpen(true)}>
+          <button className="btn btn-primary" onClick={openCompose}>
             <PenSquare size={14} /> 写邮件
           </button>
         </div>
@@ -312,6 +340,7 @@ export function Mail() {
                     setComposeTitle('回复：' + detail.title);
                     setComposeReceiver(detail.sender);
                     setComposeContent('\n\n--- 原邮件 ---\n' + detail.content);
+                    setComposeErrors({});
                     setDetail(null);
                     setComposeOpen(true);
                   }}
@@ -346,14 +375,18 @@ export function Mail() {
           }
         >
           <div className="stack">
-            <div className="field">
-              <label className="field-label">收件人（多个用分号分隔，可填账号或姓名）</label>
+            <Field label="收件人（多个用分号分隔，可填账号或姓名）" required error={composeErrors.receiver} hint="可从下拉建议中选择同事账号">
               <input
-                className="input"
+                className={`input${composeErrors.receiver ? ' is-invalid' : ''}`}
                 list="mail-users"
                 placeholder="例如：soli;朱丽叶"
                 value={composeReceiver}
-                onChange={(event) => setComposeReceiver(event.target.value)}
+                autoFocus
+                aria-invalid={!!composeErrors.receiver}
+                onChange={(event) => {
+                  setComposeReceiver(event.target.value);
+                  if (composeErrors.receiver) setComposeErrors((prev) => ({ ...prev, receiver: '' }));
+                }}
               />
               <datalist id="mail-users">
                 {users.map((user) => (
@@ -362,26 +395,38 @@ export function Mail() {
                   </option>
                 ))}
               </datalist>
-            </div>
-            <div className="field">
-              <label className="field-label">主题</label>
-              <input className="input" value={composeTitle} onChange={(event) => setComposeTitle(event.target.value)} />
-            </div>
-            <div className="field">
+            </Field>
+            <Field label="主题" required error={composeErrors.title}>
+              <input
+                className={`input${composeErrors.title ? ' is-invalid' : ''}`}
+                value={composeTitle}
+                maxLength={120}
+                aria-invalid={!!composeErrors.title}
+                onChange={(event) => {
+                  setComposeTitle(event.target.value);
+                  if (composeErrors.title) setComposeErrors((prev) => ({ ...prev, title: '' }));
+                }}
+              />
+            </Field>
+            <Field label="正文" required error={composeErrors.content}>
               <div className="row-between" style={{ marginBottom: 6 }}>
-                <label className="field-label" style={{ marginBottom: 0 }}>正文</label>
+                <span className="field-hint">支持纯文本，AI 起草会基于主题与收件人生成正文</span>
                 <button className="btn btn-sm btn-ghost" onClick={draftMail} disabled={aiDrafting}>
                   {aiDrafting ? <Loader2 size={13} className="spin" /> : <Sparkles size={13} />}
                   {aiDrafting ? '起草中...' : 'AI 起草'}
                 </button>
               </div>
               <textarea
-                className="textarea"
+                className={`textarea${composeErrors.content ? ' is-invalid' : ''}`}
                 rows={8}
                 value={composeContent}
-                onChange={(event) => setComposeContent(event.target.value)}
+                aria-invalid={!!composeErrors.content}
+                onChange={(event) => {
+                  setComposeContent(event.target.value);
+                  if (composeErrors.content) setComposeErrors((prev) => ({ ...prev, content: '' }));
+                }}
               />
-            </div>
+            </Field>
           </div>
         </Modal>
       )}

@@ -3,8 +3,10 @@ import { CalendarClock, Check, Clock, DoorOpen, Loader2, MapPin, Plus, Sparkles,
 import { api } from '../api';
 import { useToast } from '../components/Toast';
 import { Drawer, Modal } from '../components/Modal';
+import { Field } from '../components/Field';
 import { Markdown } from '../components/Markdown';
-import type { Meeting, MeetingMinutesResult, MeetingRoom } from '../types';
+import { addHours, fromDateTimeLocal, hasErrors, isAfter, toDateTimeLocal, type FieldErrors } from '../utils/validate';
+import type { Contact, Meeting, MeetingMinutesResult, MeetingRoom } from '../types';
 
 const STATUS_BADGE: Record<string, string> = {
   scheduled: 'badge-green',
@@ -35,13 +37,23 @@ export function Meetings() {
   const [loading, setLoading] = useState(true);
   const [createOpen, setCreateOpen] = useState(false);
   const [form, setForm] = useState({ title: '', roomId: '', startTime: '', endTime: '', attendees: '', agenda: '' });
+  const [errors, setErrors] = useState<FieldErrors>({});
   const [creating, setCreating] = useState(false);
   const [minutesTarget, setMinutesTarget] = useState<Meeting | null>(null);
   const [minutesNotes, setMinutesNotes] = useState('');
   const [minutesLoading, setMinutesLoading] = useState(false);
   const [minutesResult, setMinutesResult] = useState<MeetingMinutesResult | null>(null);
   const [roomForm, setRoomForm] = useState({ name: '', location: '', capacity: '', equipment: '' });
+  const [roomErrors, setRoomErrors] = useState<FieldErrors>({});
   const [roomSaving, setRoomSaving] = useState(false);
+  const [contacts, setContacts] = useState<Contact[]>([]);
+
+  useEffect(() => {
+    api
+      .contacts()
+      .then((response) => setContacts(response.data || []))
+      .catch(() => setContacts([]));
+  }, []);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -64,13 +76,46 @@ export function Meetings() {
   const openCreate = () => {
     const range = defaultRange();
     setForm({ title: '', roomId: rooms[0] ? String(rooms[0].id) : '', startTime: range.start, endTime: range.end, attendees: '', agenda: '' });
+    setErrors({});
     setCreateOpen(true);
+  };
+
+  const updateForm = (patch: Partial<typeof form>) => {
+    setForm((prev) => {
+      const next = { ...prev, ...patch };
+      if (patch.startTime && (!next.endTime || !isAfter(next.endTime, next.startTime))) {
+        next.endTime = addHours(toDateTimeLocal(next.startTime), 1).replace('T', ' ');
+      }
+      return next;
+    });
+    const keys = Object.keys(patch) as (keyof typeof form)[];
+    if (keys.some((key) => errors[key])) {
+      setErrors((prev) => {
+        const next = { ...prev };
+        keys.forEach((key) => delete next[key]);
+        return next;
+      });
+    }
   };
 
   const submitCreate = async () => {
     if (creating) return;
+    const nextErrors: FieldErrors = {};
     if (!form.title.trim()) {
-      toast('请填写会议主题', 'error');
+      nextErrors.title = '请填写会议主题';
+    } else if (form.title.trim().length > 100) {
+      nextErrors.title = '会议主题不能超过 100 个字';
+    }
+    if (!form.startTime) {
+      nextErrors.startTime = '请选择开始时间';
+    }
+    if (!form.endTime) {
+      nextErrors.endTime = '请选择结束时间';
+    } else if (form.startTime && !isAfter(form.endTime, form.startTime)) {
+      nextErrors.endTime = '结束时间必须晚于开始时间';
+    }
+    setErrors(nextErrors);
+    if (hasErrors(nextErrors)) {
       return;
     }
     setCreating(true);
@@ -162,8 +207,15 @@ export function Meetings() {
 
   const addRoom = async () => {
     if (roomSaving) return;
+    const nextErrors: FieldErrors = {};
     if (!roomForm.name.trim()) {
-      toast('请填写会议室名称', 'error');
+      nextErrors.name = '请填写会议室名称';
+    }
+    if (roomForm.capacity.trim() && (!/^\d+$/.test(roomForm.capacity.trim()) || Number(roomForm.capacity.trim()) <= 0)) {
+      nextErrors.capacity = '容纳人数需为正整数';
+    }
+    setRoomErrors(nextErrors);
+    if (hasErrors(nextErrors)) {
       return;
     }
     setRoomSaving(true);
@@ -290,24 +342,40 @@ export function Meetings() {
         </div>
         <div className="card-body stack">
           <div className="row" style={{ gap: 8 }}>
-            <div className="field" style={{ flex: 1 }}>
-              <label className="field-label">名称</label>
-              <input className="input" placeholder="例如：六楼会议室" value={roomForm.name} onChange={(event) => setRoomForm({ ...roomForm, name: event.target.value })} />
-            </div>
-            <div className="field" style={{ flex: 1 }}>
-              <label className="field-label">位置</label>
+            <Field label="名称" required error={roomErrors.name} style={{ flex: 1 }}>
+              <input
+                className={`input${roomErrors.name ? ' is-invalid' : ''}`}
+                placeholder="例如：六楼会议室"
+                value={roomForm.name}
+                aria-invalid={!!roomErrors.name}
+                onChange={(event) => {
+                  setRoomForm({ ...roomForm, name: event.target.value });
+                  if (roomErrors.name) setRoomErrors((prev) => ({ ...prev, name: '' }));
+                }}
+              />
+            </Field>
+            <Field label="位置" style={{ flex: 1 }}>
               <input className="input" placeholder="例如：六楼 601" value={roomForm.location} onChange={(event) => setRoomForm({ ...roomForm, location: event.target.value })} />
-            </div>
+            </Field>
           </div>
           <div className="row" style={{ gap: 8 }}>
-            <div className="field" style={{ flex: 1 }}>
-              <label className="field-label">容纳人数</label>
-              <input className="input" placeholder="例如：10" value={roomForm.capacity} onChange={(event) => setRoomForm({ ...roomForm, capacity: event.target.value })} />
-            </div>
-            <div className="field" style={{ flex: 1 }}>
-              <label className="field-label">设备</label>
+            <Field label="容纳人数" error={roomErrors.capacity} style={{ flex: 1 }}>
+              <input
+                className={`input${roomErrors.capacity ? ' is-invalid' : ''}`}
+                type="number"
+                min={1}
+                placeholder="例如：10"
+                value={roomForm.capacity}
+                aria-invalid={!!roomErrors.capacity}
+                onChange={(event) => {
+                  setRoomForm({ ...roomForm, capacity: event.target.value });
+                  if (roomErrors.capacity) setRoomErrors((prev) => ({ ...prev, capacity: '' }));
+                }}
+              />
+            </Field>
+            <Field label="设备" style={{ flex: 1 }}>
               <input className="input" placeholder="例如：投影仪、白板" value={roomForm.equipment} onChange={(event) => setRoomForm({ ...roomForm, equipment: event.target.value })} />
-            </div>
+            </Field>
           </div>
           <div className="row">
             <button className="btn btn-primary" onClick={addRoom} disabled={roomSaving}>
@@ -370,13 +438,25 @@ export function Meetings() {
           }
         >
           <div className="stack">
-            <div className="field">
-              <label className="field-label">会议主题</label>
-              <input className="input" placeholder="例如：季度总结会" value={form.title} onChange={(event) => setForm({ ...form, title: event.target.value })} />
-            </div>
-            <div className="field">
-              <label className="field-label">会议室</label>
-              <select className="select" value={form.roomId} onChange={(event) => setForm({ ...form, roomId: event.target.value })}>
+            <Field label="会议主题" required error={errors.title}>
+              <input
+                className={`input${errors.title ? ' is-invalid' : ''}`}
+                placeholder="例如：季度总结会"
+                value={form.title}
+                autoFocus
+                maxLength={100}
+                aria-invalid={!!errors.title}
+                onChange={(event) => updateForm({ title: event.target.value })}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') {
+                    event.preventDefault();
+                    submitCreate();
+                  }
+                }}
+              />
+            </Field>
+            <Field label="会议室">
+              <select className="select" value={form.roomId} onChange={(event) => updateForm({ roomId: event.target.value })}>
                 <option value="">不指定会议室</option>
                 {rooms.map((room) => (
                   <option key={room.id} value={room.id}>
@@ -386,25 +466,48 @@ export function Meetings() {
                   </option>
                 ))}
               </select>
-            </div>
+            </Field>
             <div className="row" style={{ gap: 8 }}>
-              <div className="field" style={{ flex: 1 }}>
-                <label className="field-label">开始时间</label>
-                <input className="input" placeholder="yyyy-MM-dd HH:mm" value={form.startTime} onChange={(event) => setForm({ ...form, startTime: event.target.value })} />
-              </div>
-              <div className="field" style={{ flex: 1 }}>
-                <label className="field-label">结束时间</label>
-                <input className="input" placeholder="yyyy-MM-dd HH:mm" value={form.endTime} onChange={(event) => setForm({ ...form, endTime: event.target.value })} />
-              </div>
+              <Field label="开始时间" required error={errors.startTime} style={{ flex: 1 }}>
+                <input
+                  className={`input${errors.startTime ? ' is-invalid' : ''}`}
+                  type="datetime-local"
+                  value={toDateTimeLocal(form.startTime)}
+                  aria-invalid={!!errors.startTime}
+                  onChange={(event) => updateForm({ startTime: fromDateTimeLocal(event.target.value) })}
+                />
+              </Field>
+              <Field label="结束时间" required error={errors.endTime} style={{ flex: 1 }}>
+                <input
+                  className={`input${errors.endTime ? ' is-invalid' : ''}`}
+                  type="datetime-local"
+                  value={toDateTimeLocal(form.endTime)}
+                  min={toDateTimeLocal(form.startTime) || undefined}
+                  aria-invalid={!!errors.endTime}
+                  onChange={(event) => updateForm({ endTime: fromDateTimeLocal(event.target.value) })}
+                />
+              </Field>
             </div>
-            <div className="field">
-              <label className="field-label">参会人（账号或姓名，多个用分号分隔）</label>
-              <input className="input" placeholder="例如：soli;小李父斯基" value={form.attendees} onChange={(event) => setForm({ ...form, attendees: event.target.value })} />
-            </div>
-            <div className="field">
-              <label className="field-label">会议议题（可选）</label>
-              <textarea className="textarea" rows={3} value={form.agenda} onChange={(event) => setForm({ ...form, agenda: event.target.value })} />
-            </div>
+            <Field label="参会人（账号或姓名，多个用分号分隔）" hint="可从通讯录中选择，输入多个时用分号分隔">
+              <input
+                className="input"
+                list="meeting-attendees"
+                placeholder="例如：soli;小李父斯基"
+                value={form.attendees}
+                onChange={(event) => updateForm({ attendees: event.target.value })}
+              />
+              <datalist id="meeting-attendees">
+                {contacts.map((contact) => (
+                  <option key={contact.username || contact.name} value={contact.username || contact.name}>
+                    {contact.name}
+                    {contact.dept ? `（${contact.dept}）` : ''}
+                  </option>
+                ))}
+              </datalist>
+            </Field>
+            <Field label="会议议题（可选）">
+              <textarea className="textarea" rows={3} value={form.agenda} onChange={(event) => updateForm({ agenda: event.target.value })} />
+            </Field>
             <div className="muted" style={{ fontSize: 12 }}>
               系统会自动检测会议室时间冲突，预定成功后给参会人发送站内通知。
             </div>

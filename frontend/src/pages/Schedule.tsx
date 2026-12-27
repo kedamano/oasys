@@ -4,6 +4,8 @@ import { CalendarDays, Clock, Plus, Sparkles } from 'lucide-react';
 import { api } from '../api';
 import { useToast } from '../components/Toast';
 import { Modal } from '../components/Modal';
+import { Field } from '../components/Field';
+import { addHours, hasErrors, isAfter, type FieldErrors } from '../utils/validate';
 import type { Schedule as ScheduleItem } from '../types';
 
 function defaultStart() {
@@ -36,6 +38,31 @@ export function Schedule() {
     priority: '一般',
     remind: false,
   });
+  const [errors, setErrors] = useState<FieldErrors>({});
+
+  const openModal = () => {
+    setForm({ title: '', start_time: defaultStart(), end_time: defaultEnd(), description: '', priority: '一般', remind: false });
+    setErrors({});
+    setModalOpen(true);
+  };
+
+  const updateForm = (patch: Partial<typeof form>) => {
+    setForm((prev) => {
+      const next = { ...prev, ...patch };
+      if (patch.start_time && (!next.end_time || !isAfter(next.end_time, next.start_time))) {
+        next.end_time = addHours(next.start_time, 1);
+      }
+      return next;
+    });
+    const keys = Object.keys(patch) as (keyof typeof form)[];
+    if (keys.some((key) => errors[key])) {
+      setErrors((prev) => {
+        const next = { ...prev };
+        keys.forEach((key) => delete next[key]);
+        return next;
+      });
+    }
+  };
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -56,7 +83,7 @@ export function Schedule() {
 
   useEffect(() => {
     if (searchParams.get('new') === '1') {
-      setModalOpen(true);
+      openModal();
       setSearchParams({}, { replace: true });
     }
   }, [searchParams, setSearchParams]);
@@ -74,8 +101,23 @@ export function Schedule() {
   }, [schedules]);
 
   const submit = async () => {
+    if (submitting) return;
+    const nextErrors: FieldErrors = {};
     if (!form.title.trim()) {
-      toast('请填写日程标题', 'error');
+      nextErrors.title = '请填写日程标题';
+    } else if (form.title.trim().length > 100) {
+      nextErrors.title = '日程标题不能超过 100 个字';
+    }
+    if (!form.start_time) {
+      nextErrors.start_time = '请选择开始时间';
+    }
+    if (!form.end_time) {
+      nextErrors.end_time = '请选择结束时间';
+    } else if (form.start_time && !isAfter(form.end_time, form.start_time)) {
+      nextErrors.end_time = '结束时间必须晚于开始时间';
+    }
+    setErrors(nextErrors);
+    if (hasErrors(nextErrors)) {
       return;
     }
     setSubmitting(true);
@@ -110,7 +152,7 @@ export function Schedule() {
           <h1 className="page-title">日程</h1>
           <div className="page-desc">{range ? `当前范围：${range}` : '未来 7 天的日程安排'}</div>
         </div>
-        <button className="btn btn-primary" onClick={() => setModalOpen(true)}>
+        <button className="btn btn-primary" onClick={openModal}>
           <Plus size={14} /> 新建日程
         </button>
       </div>
@@ -202,64 +244,70 @@ export function Schedule() {
             </>
           }
         >
-          <div className="field">
-            <label className="field-label">日程标题 *</label>
+          <Field label="日程标题" required error={errors.title}>
             <input
-              className="input"
+              className={`input${errors.title ? ' is-invalid' : ''}`}
               placeholder="例如：项目周会"
               value={form.title}
-              onChange={(event) => setForm({ ...form, title: event.target.value })}
+              autoFocus
+              maxLength={100}
+              aria-invalid={!!errors.title}
+              onChange={(event) => updateForm({ title: event.target.value })}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') {
+                  event.preventDefault();
+                  submit();
+                }
+              }}
             />
-          </div>
+          </Field>
           <div className="field-row">
-            <div className="field">
-              <label className="field-label">开始时间 *</label>
+            <Field label="开始时间" required error={errors.start_time}>
               <input
-                className="input"
+                className={`input${errors.start_time ? ' is-invalid' : ''}`}
                 type="datetime-local"
                 value={form.start_time}
-                onChange={(event) => setForm({ ...form, start_time: event.target.value })}
+                aria-invalid={!!errors.start_time}
+                onChange={(event) => updateForm({ start_time: event.target.value })}
               />
-            </div>
-            <div className="field">
-              <label className="field-label">结束时间 *</label>
+            </Field>
+            <Field label="结束时间" required error={errors.end_time} hint="修改开始时间后会自动顺延结束时间">
               <input
-                className="input"
+                className={`input${errors.end_time ? ' is-invalid' : ''}`}
                 type="datetime-local"
                 value={form.end_time}
-                onChange={(event) => setForm({ ...form, end_time: event.target.value })}
+                min={form.start_time || undefined}
+                aria-invalid={!!errors.end_time}
+                onChange={(event) => updateForm({ end_time: event.target.value })}
               />
-            </div>
+            </Field>
           </div>
-          <div className="field">
-            <label className="field-label">描述</label>
+          <Field label="描述">
             <textarea
               className="textarea"
               placeholder="会议议程、地点或注意事项"
               value={form.description}
-              onChange={(event) => setForm({ ...form, description: event.target.value })}
+              onChange={(event) => updateForm({ description: event.target.value })}
             />
-          </div>
+          </Field>
           <div className="field-row">
-            <div className="field">
-              <label className="field-label">优先级</label>
-              <select className="select" value={form.priority} onChange={(event) => setForm({ ...form, priority: event.target.value })}>
+            <Field label="优先级">
+              <select className="select" value={form.priority} onChange={(event) => updateForm({ priority: event.target.value })}>
                 <option value="一般">一般</option>
                 <option value="重要">重要</option>
                 <option value="紧急">紧急</option>
               </select>
-            </div>
-            <div className="field">
-              <label className="field-label">提醒</label>
+            </Field>
+            <Field label="提醒">
               <label className="row" style={{ height: 34 }}>
                 <input
                   type="checkbox"
                   checked={form.remind}
-                  onChange={(event) => setForm({ ...form, remind: event.target.checked })}
+                  onChange={(event) => updateForm({ remind: event.target.checked })}
                 />
                 <span className="secondary">开启日程提醒</span>
               </label>
-            </div>
+            </Field>
           </div>
         </Modal>
       )}

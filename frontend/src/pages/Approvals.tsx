@@ -27,9 +27,11 @@ import { api } from '../api';
 import { useWorkspace } from '../context';
 import { useToast } from '../components/Toast';
 import { Drawer, Modal } from '../components/Modal';
+import { Field } from '../components/Field';
 import { Markdown } from '../components/Markdown';
 import { FlowTimeline } from '../components/FlowTimeline';
 import { WorkflowReplay } from '../components/WorkflowReplay';
+import { fromDateTimeLocal, hasErrors, isAfter, toDateTimeLocal, type FieldErrors } from '../utils/validate';
 import type {
   Approval,
   ApprovalAnalytics,
@@ -83,6 +85,9 @@ export function Approvals() {
   const [smartSubmitting, setSmartSubmitting] = useState(false);
   const [smartResult, setSmartResult] = useState<SmartFormResult | null>(null);
   const [smartFields, setSmartFields] = useState<Record<string, any>>({});
+  const [smartErrors, setSmartErrors] = useState<FieldErrors>({});
+  const [actionErrors, setActionErrors] = useState<FieldErrors>({});
+  const [delegationErrors, setDelegationErrors] = useState<FieldErrors>({});
   const [selected, setSelected] = useState<number[]>([]);
   const [batchOpen, setBatchOpen] = useState(false);
   const [batchDecision, setBatchDecision] = useState<'批准' | '驳回'>('批准');
@@ -94,6 +99,7 @@ export function Approvals() {
   const [workflowDetail, setWorkflowDetail] = useState<WorkflowInstanceDetail | null>(null);
   const [flowForm, setFlowForm] = useState<WorkflowFormData | null>(null);
   const [formValues, setFormValues] = useState<Record<string, string>>({});
+  const [flowFormErrors, setFlowFormErrors] = useState<FieldErrors>({});
   const [formSaving, setFormSaving] = useState(false);
   const [replayData, setReplayData] = useState<WorkflowReplayResult | null>(null);
   const [replayLoading, setReplayLoading] = useState(false);
@@ -121,6 +127,7 @@ export function Approvals() {
     setSmartOpen(true);
     setSmartResult(null);
     setSmartFields({});
+    setSmartErrors({});
   };
 
   const runSmartExtract = async () => {
@@ -132,6 +139,7 @@ export function Approvals() {
       const response = await api.smartForm(smartText.trim(), smartType);
       setSmartResult(response);
       setSmartFields({ ...(response.fields || {}) });
+      setSmartErrors({});
     } catch (error: any) {
       toast(error?.message || '智能解析失败', 'error');
     } finally {
@@ -141,10 +149,46 @@ export function Approvals() {
 
   const updateSmartField = (key: string, value: any) => {
     setSmartFields((prev) => ({ ...prev, [key]: value }));
+    if (smartErrors[key]) {
+      setSmartErrors((prev) => ({ ...prev, [key]: '' }));
+    }
+  };
+
+  const validateSmartFields = (type: SmartFormResult['type'], fields: Record<string, any>): FieldErrors => {
+    const errors: FieldErrors = {};
+    const text = (key: string) => String(fields[key] ?? '').trim();
+    const num = (key: string) => (fields[key] != null && fields[key] !== '' ? Number(fields[key]) : NaN);
+    if (type === 'expense') {
+      if (!text('title')) errors.title = '请填写报销标题';
+      if (!Number.isFinite(num('amount')) || num('amount') <= 0) errors.amount = '请填写大于 0 的报销金额';
+      if (!text('reason')) errors.reason = '请填写报销事由';
+    } else if (type === 'leave') {
+      if (!text('leave_type')) errors.leave_type = '请选择请假类型';
+      if (!Number.isFinite(num('days')) || num('days') <= 0) errors.days = '请假天数需大于 0';
+      if (!text('start_time')) errors.start_time = '请选择开始时间';
+      if (!text('end_time')) errors.end_time = '请选择结束时间';
+      else if (text('start_time') && !isAfter(text('end_time'), text('start_time'))) errors.end_time = '结束时间必须晚于开始时间';
+      if (!text('reason')) errors.reason = '请填写请假事由';
+    } else if (type === 'task') {
+      if (!text('title')) errors.title = '请填写任务标题';
+      const assignees = Array.isArray(fields.assignees) ? fields.assignees : String(fields.assignees || '').split(/[,，、\s]+/).filter(Boolean);
+      if (assignees.length === 0) errors.assignees = '请填写至少一位接收人';
+    } else if (type === 'schedule') {
+      if (!text('title')) errors.title = '请填写日程标题';
+      if (!text('start_time')) errors.start_time = '请选择开始时间';
+      if (!text('end_time')) errors.end_time = '请选择结束时间';
+      else if (text('start_time') && !isAfter(text('end_time'), text('start_time'))) errors.end_time = '结束时间必须晚于开始时间';
+    }
+    return errors;
   };
 
   const submitSmartForm = async () => {
     if (!smartResult || smartSubmitting) {
+      return;
+    }
+    const nextErrors = validateSmartFields(smartResult.type, smartFields);
+    setSmartErrors(nextErrors);
+    if (hasErrors(nextErrors)) {
       return;
     }
     setSmartSubmitting(true);
@@ -155,8 +199,8 @@ export function Approvals() {
         case 'leave':
           response = await api.leave({
             leave_type: fields.leave_type,
-            start_time: fields.start_time,
-            end_time: fields.end_time,
+            start_time: fromDateTimeLocal(String(fields.start_time || '')),
+            end_time: fromDateTimeLocal(String(fields.end_time || '')),
             days: fields.days != null && fields.days !== '' ? Number(fields.days) : undefined,
             reason: fields.reason,
           });
@@ -177,8 +221,8 @@ export function Approvals() {
         case 'schedule':
           response = await api.createSchedule({
             title: fields.title,
-            start_time: fields.start_time,
-            end_time: fields.end_time,
+            start_time: fromDateTimeLocal(String(fields.start_time || '')),
+            end_time: fromDateTimeLocal(String(fields.end_time || '')),
             description: fields.description,
             priority: fields.priority,
             remind: fields.remind !== false,
@@ -203,6 +247,7 @@ export function Approvals() {
       setSmartText('');
       setSmartResult(null);
       setSmartFields({});
+      setSmartErrors({});
       await load();
       refreshMe();
     } catch (error: any) {
@@ -212,37 +257,55 @@ export function Approvals() {
     }
   };
 
-  const smartField = (key: string, label: string, type: 'text' | 'number' | 'textarea' | 'select' | 'date' = 'text', options?: string[]) => (
-    <div className="field" key={key}>
-      <label className="field-label">{label}</label>
-      {type === 'textarea' ? (
-        <textarea
-          className="textarea"
-          value={smartFields[key] ?? ''}
-          onChange={(event) => updateSmartField(key, event.target.value)}
-        />
-      ) : type === 'select' ? (
-        <select
-          className="select"
-          value={smartFields[key] ?? ''}
-          onChange={(event) => updateSmartField(key, event.target.value)}
-        >
-          {(options || []).map((option) => (
-            <option key={option} value={option}>
-              {option}
-            </option>
-          ))}
-        </select>
-      ) : (
-        <input
-          className="input"
-          type={type === 'number' ? 'number' : type === 'date' ? 'date' : 'text'}
-          value={smartFields[key] ?? ''}
-          onChange={(event) => updateSmartField(key, event.target.value)}
-        />
-      )}
-    </div>
-  );
+  const smartField = (
+    key: string,
+    label: string,
+    type: 'text' | 'number' | 'textarea' | 'select' | 'date' | 'datetime-local' = 'text',
+    options?: string[],
+    extra?: { required?: boolean; placeholder?: string; min?: number; step?: number; hint?: string },
+  ) => {
+    const error = smartErrors[key];
+    const value = smartFields[key] ?? '';
+    const inputType = type === 'number' ? 'number' : type === 'date' ? 'date' : type === 'datetime-local' ? 'datetime-local' : 'text';
+    const displayValue = type === 'datetime-local' ? toDateTimeLocal(String(value)) : value;
+    return (
+      <Field key={key} label={label} required={extra?.required} error={error} hint={extra?.hint}>
+        {type === 'textarea' ? (
+          <textarea
+            className={`textarea${error ? ' is-invalid' : ''}`}
+            placeholder={extra?.placeholder}
+            value={value}
+            aria-invalid={!!error}
+            onChange={(event) => updateSmartField(key, event.target.value)}
+          />
+        ) : type === 'select' ? (
+          <select
+            className={`select${error ? ' is-invalid' : ''}`}
+            value={value}
+            aria-invalid={!!error}
+            onChange={(event) => updateSmartField(key, event.target.value)}
+          >
+            {(options || []).map((option) => (
+              <option key={option} value={option}>
+                {option}
+              </option>
+            ))}
+          </select>
+        ) : (
+          <input
+            className={`input${error ? ' is-invalid' : ''}`}
+            type={inputType}
+            placeholder={extra?.placeholder}
+            min={extra?.min}
+            step={extra?.step}
+            value={displayValue}
+            aria-invalid={!!error}
+            onChange={(event) => updateSmartField(key, type === 'datetime-local' ? fromDateTimeLocal(event.target.value) : event.target.value)}
+          />
+        )}
+      </Field>
+    );
+  };
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -358,6 +421,7 @@ export function Approvals() {
     setWorkflowDetail(null);
     setFlowForm(null);
     setFormValues({});
+    setFlowFormErrors({});
     setReplayData(null);
     try {
       const response = await api.flowDetail(approval.processId);
@@ -454,6 +518,16 @@ export function Approvals() {
 
   const saveFlowForm = async (processId: number) => {
     if (formSaving) return;
+    const nextErrors: FieldErrors = {};
+    (flowForm?.fields || []).forEach((field) => {
+      if (field.permission === 'required' && !String(formValues[field.key] ?? '').trim()) {
+        nextErrors[field.key] = `请填写${field.label}`;
+      }
+    });
+    setFlowFormErrors(nextErrors);
+    if (hasErrors(nextErrors)) {
+      return;
+    }
     setFormSaving(true);
     try {
       const response = await api.saveProcessForm(processId, formValues);
@@ -530,6 +604,7 @@ export function Approvals() {
     setActionTarget({ approval, mode });
     setActionUserName('');
     setActionAdvice('');
+    setActionErrors({});
   };
 
   const submitAction = async () => {
@@ -537,9 +612,10 @@ export function Approvals() {
       return;
     }
     if (!actionUserName.trim()) {
-      toast(actionTarget.mode === 'transfer' ? '请填写转办对象' : '请填写加签对象', 'error');
+      setActionErrors({ userName: actionTarget.mode === 'transfer' ? '请填写转办对象' : '请填写加签对象' });
       return;
     }
+    setActionErrors({});
     setActionSubmitting(true);
     try {
       const response =
@@ -585,12 +661,13 @@ export function Approvals() {
     const now = new Date();
     const pad = (value: number) => String(value).padStart(2, '0');
     const fmt = (date: Date) =>
-      `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+      `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
     setDelegationStart(fmt(now));
     const end = new Date(now.getTime() + 7 * 24 * 3600 * 1000);
     setDelegationEnd(fmt(end));
     setDelegationName('');
     setDelegationType('');
+    setDelegationErrors({});
     loadDelegations();
   };
 
@@ -598,16 +675,28 @@ export function Approvals() {
     if (delegationSaving) {
       return;
     }
+    const nextErrors: FieldErrors = {};
     if (!delegationName.trim()) {
-      toast('请填写代理人账号或姓名', 'error');
+      nextErrors.name = '请填写代理人账号或姓名';
+    }
+    if (!delegationStart) {
+      nextErrors.start = '请选择开始时间';
+    }
+    if (!delegationEnd) {
+      nextErrors.end = '请选择结束时间';
+    } else if (delegationStart && !isAfter(delegationEnd, delegationStart)) {
+      nextErrors.end = '结束时间必须晚于开始时间';
+    }
+    setDelegationErrors(nextErrors);
+    if (hasErrors(nextErrors)) {
       return;
     }
     setDelegationSaving(true);
     try {
       const response = await api.createDelegation({
         delegateUserName: delegationName.trim(),
-        startTime: delegationStart,
-        endTime: delegationEnd,
+        startTime: fromDateTimeLocal(delegationStart),
+        endTime: fromDateTimeLocal(delegationEnd),
         typeName: delegationType.trim() || undefined,
       });
       if (!response.success) {
@@ -616,6 +705,9 @@ export function Approvals() {
       }
       toast(response.message || '已设置审批委托', 'success');
       setDelegationName('');
+      setDelegationStart('');
+      setDelegationEnd('');
+      setDelegationType('');
       await loadDelegations();
       await load();
     } catch (error: any) {
@@ -1192,6 +1284,16 @@ export function Approvals() {
                 {aiDraftLoading ? '起草中...' : 'AI 起草'}
               </button>
             </div>
+            <div className="quick-advice">
+              {(decision === '批准'
+                ? ['同意。', '情况属实，同意。', '同意，请按流程执行。']
+                : ['请补充相关材料后再提交。', '不符合制度规定，暂不通过。', '信息不完整，请完善后重新提交。']
+              ).map((phrase) => (
+                <button key={phrase} type="button" onClick={() => setAdvice(phrase)}>
+                  {phrase}
+                </button>
+              ))}
+            </div>
             <textarea className="textarea" value={advice} onChange={(event) => setAdvice(event.target.value)} />
           </div>
         </Modal>
@@ -1226,17 +1328,24 @@ export function Approvals() {
                 ? '转办后该申请会从你的待办移到对方待办，由对方处理；你的转办记录会保留在流程进度中。'
                 : '加签后对方也会收到该申请的待办，任一人处理即完成流程，其余待办自动关闭。'}
             </div>
-            <div className="field">
-              <label className="field-label">{actionTarget.mode === 'transfer' ? '转办给（账号或姓名）' : '加签给（账号或姓名）'}</label>
+            <Field
+              label={actionTarget.mode === 'transfer' ? '转办给（账号或姓名）' : '加签给（账号或姓名）'}
+              required
+              error={actionErrors.userName}
+            >
               <input
-                className="input"
+                className={`input${actionErrors.userName ? ' is-invalid' : ''}`}
                 placeholder="例如：soli 或 小罗"
                 value={actionUserName}
-                onChange={(event) => setActionUserName(event.target.value)}
+                autoFocus
+                aria-invalid={!!actionErrors.userName}
+                onChange={(event) => {
+                  setActionUserName(event.target.value);
+                  if (actionErrors.userName) setActionErrors({});
+                }}
               />
-            </div>
-            <div className="field">
-              <label className="field-label">说明（可选）</label>
+            </Field>
+            <Field label="说明（可选）">
               <textarea
                 className="textarea"
                 rows={2}
@@ -1244,7 +1353,7 @@ export function Approvals() {
                 value={actionAdvice}
                 onChange={(event) => setActionAdvice(event.target.value)}
               />
-            </div>
+            </Field>
           </div>
         </Modal>
       )}
@@ -1266,44 +1375,53 @@ export function Approvals() {
             <div className="card" style={{ marginBottom: 0 }}>
               <div className="card-body stack">
                 <div className="card-title">新增委托</div>
-                <div className="field">
-                  <label className="field-label">代理人（账号或姓名）</label>
+                <Field label="代理人（账号或姓名）" required error={delegationErrors.name}>
                   <input
-                    className="input"
+                    className={`input${delegationErrors.name ? ' is-invalid' : ''}`}
                     placeholder="例如：soli 或 小罗"
                     value={delegationName}
-                    onChange={(event) => setDelegationName(event.target.value)}
+                    aria-invalid={!!delegationErrors.name}
+                    onChange={(event) => {
+                      setDelegationName(event.target.value);
+                      if (delegationErrors.name) setDelegationErrors((prev) => ({ ...prev, name: '' }));
+                    }}
                   />
-                </div>
+                </Field>
                 <div className="row" style={{ gap: 8 }}>
-                  <div className="field" style={{ flex: 1 }}>
-                    <label className="field-label">开始时间</label>
+                  <Field label="开始时间" required error={delegationErrors.start} style={{ flex: 1 }}>
                     <input
-                      className="input"
-                      placeholder="yyyy-MM-dd HH:mm"
+                      className={`input${delegationErrors.start ? ' is-invalid' : ''}`}
+                      type="datetime-local"
                       value={delegationStart}
-                      onChange={(event) => setDelegationStart(event.target.value)}
+                      aria-invalid={!!delegationErrors.start}
+                      onChange={(event) => {
+                        setDelegationStart(event.target.value);
+                        if (delegationErrors.start) setDelegationErrors((prev) => ({ ...prev, start: '' }));
+                      }}
                     />
-                  </div>
-                  <div className="field" style={{ flex: 1 }}>
-                    <label className="field-label">结束时间</label>
+                  </Field>
+                  <Field label="结束时间" required error={delegationErrors.end} style={{ flex: 1 }}>
                     <input
-                      className="input"
-                      placeholder="yyyy-MM-dd HH:mm"
+                      className={`input${delegationErrors.end ? ' is-invalid' : ''}`}
+                      type="datetime-local"
                       value={delegationEnd}
-                      onChange={(event) => setDelegationEnd(event.target.value)}
+                      min={delegationStart || undefined}
+                      aria-invalid={!!delegationErrors.end}
+                      onChange={(event) => {
+                        setDelegationEnd(event.target.value);
+                        if (delegationErrors.end) setDelegationErrors((prev) => ({ ...prev, end: '' }));
+                      }}
                     />
-                  </div>
+                  </Field>
                 </div>
-                <div className="field">
-                  <label className="field-label">流程类型（可选，留空表示全部）</label>
+                <Field label="流程类型（可选，留空表示全部）">
                   <input
                     className="input"
                     placeholder="例如：费用报销 / 请假申请"
                     value={delegationType}
                     onChange={(event) => setDelegationType(event.target.value)}
                   />
-                </div>
+                </Field>
                 <div className="row">
                   <button className="btn btn-primary" onClick={submitDelegation} disabled={delegationSaving}>
                     {delegationSaving ? <Loader2 size={14} className="spin" /> : <UserCog size={14} />}
@@ -1398,6 +1516,16 @@ export function Approvals() {
             </div>
             <div className="field">
               <label className="field-label">审批意见</label>
+              <div className="quick-advice">
+                {(batchDecision === '批准'
+                  ? ['同意。', '情况属实，同意。', '批量同意']
+                  : ['请补充相关材料后再提交。', '不符合制度规定，暂不通过。']
+                ).map((phrase) => (
+                  <button key={phrase} type="button" onClick={() => setBatchAdvice(phrase)}>
+                    {phrase}
+                  </button>
+                ))}
+              </div>
               <textarea className="textarea" value={batchAdvice} onChange={(event) => setBatchAdvice(event.target.value)} />
             </div>
           </div>
@@ -1586,8 +1714,15 @@ export function Approvals() {
                             required: '必填',
                             hidden: '隐藏',
                           };
+                          const fieldError = flowFormErrors[field.key];
+                          const updateValue = (value: string) => {
+                            setFormValues((prev) => ({ ...prev, [field.key]: value }));
+                            if (flowFormErrors[field.key]) {
+                              setFlowFormErrors((prev) => ({ ...prev, [field.key]: '' }));
+                            }
+                          };
                           return (
-                            <div className="field" key={field.key} style={{ marginBottom: 0 }}>
+                            <div className={`field${fieldError ? ' has-error' : ''}`} key={field.key} style={{ marginBottom: 0 }}>
                               <label className="field-label" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                                 {field.label}
                                 <span className={`badge ${field.permission === 'required' ? 'badge-yellow' : field.permission === 'editable' ? 'badge-blue' : 'badge-gray'}`}>
@@ -1597,16 +1732,18 @@ export function Approvals() {
                               {editable ? (
                                 field.type === 'textarea' ? (
                                   <textarea
-                                    className="textarea"
+                                    className={`textarea${fieldError ? ' is-invalid' : ''}`}
                                     rows={2}
                                     value={formValues[field.key] || ''}
-                                    onChange={(event) => setFormValues({ ...formValues, [field.key]: event.target.value })}
+                                    aria-invalid={!!fieldError}
+                                    onChange={(event) => updateValue(event.target.value)}
                                   />
                                 ) : field.type === 'select' ? (
                                   <select
-                                    className="select"
+                                    className={`select${fieldError ? ' is-invalid' : ''}`}
                                     value={formValues[field.key] || ''}
-                                    onChange={(event) => setFormValues({ ...formValues, [field.key]: event.target.value })}
+                                    aria-invalid={!!fieldError}
+                                    onChange={(event) => updateValue(event.target.value)}
                                   >
                                     <option value="">请选择</option>
                                     {(field.options || '')
@@ -1621,9 +1758,10 @@ export function Approvals() {
                                   </select>
                                 ) : (
                                   <input
-                                    className="input"
+                                    className={`input${fieldError ? ' is-invalid' : ''}`}
                                     value={formValues[field.key] || ''}
-                                    onChange={(event) => setFormValues({ ...formValues, [field.key]: event.target.value })}
+                                    aria-invalid={!!fieldError}
+                                    onChange={(event) => updateValue(event.target.value)}
                                   />
                                 )
                               ) : (
@@ -1631,6 +1769,7 @@ export function Approvals() {
                                   {field.value || '—'}
                                 </div>
                               )}
+                              {fieldError && <div className="field-error">{fieldError}</div>}
                             </div>
                           );
                         })}
@@ -1727,38 +1866,38 @@ export function Approvals() {
                 <div className="smart-form-grid">
                   {smartResult.type === 'expense' && (
                     <>
-                      {smartField('title', '报销标题')}
-                      {smartField('amount', '金额（元）', 'number')}
-                      {smartField('expense_type', '报销方式', 'select', ['现金', '银行卡', '其他'])}
-                      {smartField('invoices', '票据张数', 'number')}
-                      <div style={{ gridColumn: '1 / -1' }}>{smartField('reason', '报销事由', 'textarea')}</div>
+                      {smartField('title', '报销标题', 'text', undefined, { required: true, placeholder: '例如：客户拜访打车费' })}
+                      {smartField('amount', '金额（元）', 'number', undefined, { required: true, min: 0, step: 0.01, placeholder: '例如：128.5' })}
+                      {smartField('expense_type', '报销方式', 'select', ['现金', '银行卡', '其他'], { required: true })}
+                      {smartField('invoices', '票据张数', 'number', undefined, { min: 0, step: 1, placeholder: '例如：1' })}
+                      <div style={{ gridColumn: '1 / -1' }}>{smartField('reason', '报销事由', 'textarea', undefined, { required: true, placeholder: '说明费用发生的业务背景' })}</div>
                     </>
                   )}
                   {smartResult.type === 'leave' && (
                     <>
-                      {smartField('leave_type', '请假类型', 'select', ['年假', '事假', '病假', '婚假', '产假及哺乳假', '陪产假', '丧假'])}
-                      {smartField('days', '天数', 'number')}
-                      {smartField('start_time', '开始时间')}
-                      {smartField('end_time', '结束时间')}
-                      <div style={{ gridColumn: '1 / -1' }}>{smartField('reason', '请假事由', 'textarea')}</div>
+                      {smartField('leave_type', '请假类型', 'select', ['年假', '事假', '病假', '婚假', '产假及哺乳假', '陪产假', '丧假'], { required: true })}
+                      {smartField('days', '天数', 'number', undefined, { required: true, min: 0.5, step: 0.5, placeholder: '例如：1' })}
+                      {smartField('start_time', '开始时间', 'datetime-local', undefined, { required: true })}
+                      {smartField('end_time', '结束时间', 'datetime-local', undefined, { required: true })}
+                      <div style={{ gridColumn: '1 / -1' }}>{smartField('reason', '请假事由', 'textarea', undefined, { required: true, placeholder: '说明请假原因与工作交接安排' })}</div>
                     </>
                   )}
                   {smartResult.type === 'task' && (
                     <>
-                      {smartField('title', '任务标题')}
+                      {smartField('title', '任务标题', 'text', undefined, { required: true, placeholder: '例如：整理 Q1 客户反馈' })}
                       {smartField('type', '任务类型', 'select', ['公事', '私事'])}
-                      {smartField('assignees', '接收人（逗号分隔）')}
+                      {smartField('assignees', '接收人（逗号分隔）', 'text', undefined, { required: true, placeholder: '例如：soli, 红之花' })}
                       {smartField('due_date', '截止日期', 'date')}
-                      <div style={{ gridColumn: '1 / -1' }}>{smartField('description', '任务描述', 'textarea')}</div>
+                      <div style={{ gridColumn: '1 / -1' }}>{smartField('description', '任务描述', 'textarea', undefined, { placeholder: '补充任务背景、交付标准或注意事项' })}</div>
                     </>
                   )}
                   {smartResult.type === 'schedule' && (
                     <>
-                      {smartField('title', '日程标题')}
+                      {smartField('title', '日程标题', 'text', undefined, { required: true, placeholder: '例如：项目周会' })}
                       {smartField('priority', '优先级', 'select', ['一般', '重要', '紧急'])}
-                      {smartField('start_time', '开始时间')}
-                      {smartField('end_time', '结束时间')}
-                      <div style={{ gridColumn: '1 / -1' }}>{smartField('description', '日程描述', 'textarea')}</div>
+                      {smartField('start_time', '开始时间', 'datetime-local', undefined, { required: true })}
+                      {smartField('end_time', '结束时间', 'datetime-local', undefined, { required: true })}
+                      <div style={{ gridColumn: '1 / -1' }}>{smartField('description', '日程描述', 'textarea', undefined, { placeholder: '会议议程、地点或注意事项' })}</div>
                     </>
                   )}
                 </div>

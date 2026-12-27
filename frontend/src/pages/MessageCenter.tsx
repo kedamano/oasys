@@ -1160,6 +1160,7 @@ function DoneTab({ refreshKey }: { refreshKey: number }) {
   const [keyword, setKeyword] = useState('');
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
+  const [rangeError, setRangeError] = useState('');
   const [items, setItems] = useState<DoneItem[]>([]);
   const [counts, setCounts] = useState<DoneCounts | null>(null);
   const [total, setTotal] = useState(0);
@@ -1170,6 +1171,16 @@ function DoneTab({ refreshKey }: { refreshKey: number }) {
 
   const load = useCallback(
     async (nextPage = 1, append = false) => {
+      if (from && to && from > to) {
+        setRangeError('开始日期不能晚于结束日期');
+        setItems([]);
+        setTotal(0);
+        setHasMore(false);
+        setLoading(false);
+        setLoadingMore(false);
+        return;
+      }
+      setRangeError('');
       if (append) {
         setLoadingMore(true);
       } else {
@@ -1291,9 +1302,29 @@ function DoneTab({ refreshKey }: { refreshKey: number }) {
           <option value="已关闭">已关闭</option>
           <option value="已完成">已完成</option>
         </select>
-        <input className="input" type="date" style={{ width: 140 }} value={from} onChange={(event) => setFrom(event.target.value)} title="开始日期" />
+        <input
+          className={`input${rangeError ? ' is-invalid' : ''}`}
+          type="date"
+          style={{ width: 140 }}
+          value={from}
+          max={to || undefined}
+          onChange={(event) => setFrom(event.target.value)}
+          title="开始日期"
+          aria-label="开始日期"
+          aria-invalid={!!rangeError}
+        />
         <span className="muted">至</span>
-        <input className="input" type="date" style={{ width: 140 }} value={to} onChange={(event) => setTo(event.target.value)} title="结束日期" />
+        <input
+          className={`input${rangeError ? ' is-invalid' : ''}`}
+          type="date"
+          style={{ width: 140 }}
+          value={to}
+          min={from || undefined}
+          onChange={(event) => setTo(event.target.value)}
+          title="结束日期"
+          aria-label="结束日期"
+          aria-invalid={!!rangeError}
+        />
         <button className="btn" onClick={() => setKeyword(keywordInput.trim())}>
           搜索
         </button>
@@ -1312,6 +1343,11 @@ function DoneTab({ refreshKey }: { refreshKey: number }) {
           </button>
         )}
       </div>
+      {rangeError && (
+        <div className="field-error" style={{ marginTop: -4 }}>
+          {rangeError}
+        </div>
+      )}
 
       <div className="card">
         {loading ? (

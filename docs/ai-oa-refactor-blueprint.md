@@ -384,11 +384,27 @@ src/main/resources/static/css/ai-assistant.css                        # 增强
 - **密码安全**：新增 `PasswordHasher`（PBKDF2-HMAC-SHA256，120,000 次迭代、16 字节随机盐、256 位密钥，格式 `pbkdf2$iterations$salt$hash`，常量时间比较）；`LoginsController` 改为按账号查询后应用层校验密码，历史明文密码在首次成功登录时自动透明迁移为哈希；`AdminController` 修改密码与创建用户统一写入哈希；登录记录改用真实客户端 IP（支持 `X-Forwarded-For` / `X-Real-IP`）。
 - **安全响应头与缓存**：新增 `SecurityHeadersFilter`（最高优先级）为所有响应附加 `Content-Security-Policy`（`script-src 'self'`，登录页脚本外置为 `/app/login.js` 并移除内联事件）、`X-Content-Type-Options`、`X-Frame-Options`、`Referrer-Policy`、`Permissions-Policy`；为 `/app/assets/*` 设置一年 `immutable` 缓存，HTML、SPA 路由与 `/sw.js` 设置 `no-cache`；生成或透传 `X-Request-Id` 并写入日志 MDC。
 - **统一异常处理**：新增 `ApiExceptionHandler`（`@RestControllerAdvice` 覆盖 `controller.ai`），将参数错误、方法不支持、媒体类型不支持、上传超限与未预期异常统一为 `{success:false,message,status,path}` JSON，未预期异常记录带请求 ID 的错误日志且不返回堆栈。
-- **会话与稳定性**：`application.properties` 增加优雅停机（20 秒）、会话 8 小时超时、Cookie `HttpOnly` + `SameSite=Lax`、关闭 `spring.jpa.open-in-view`、上传限制收紧为 100MB/120MB、错误响应不包含堆栈与消息、数据库连接支持 `DB_URL` / `DB_USERNAME` / `DB_PASSWORD` 环境变量覆盖；`recordInterceptor` 在旧会话检查前提前返回，避免每请求多次 Bean 查找，并移除 `InetAddress.getLocalHost()` 调用。
+- **会话与稳定性**：`application.properties` 增加优雅停机（20 秒）、会话 8 小时超时、Cookie `HttpOnly` + `SameSite=Lax`、上传限制收紧为 100MB/120MB、错误响应不包含堆栈与消息、数据库连接支持 `DB_URL` / `DB_USERNAME` / `DB_PASSWORD` 环境变量覆盖；`recordInterceptor` 在旧会话检查前提前返回，避免每请求多次 Bean 查找，并移除 `InetAddress.getLocalHost()` 调用。
 - **数据库索引**：`SchemaMigration` 新增幂等 `ensureIndex`，启动时补齐 15 个复合索引（`aoa_notice_user_relation`、`aoa_notice_list`、`aoa_reviewed`、`aoa_process_list`、`aoa_task_list`、`aoa_task_user`、`aoa_schedule_list`、`aoa_schedule_user`、`aoa_user_login_record`、`aoa_mail_reciver`、`ai_tool_audit`、`ai_message`、`ai_workflow_instance`）。
 - **日志与健康检查**：新增 `logback-spring.xml`（控制台 + `logs/oasys.log` 按天/10MB 滚动，保留 7 天，总量 200MB，日志行含请求 ID）；`/api/health` 增加 `version` 与 `uptimeSeconds` 并返回 `Cache-Control: no-store`；Dockerfile 安装 curl、增加 `HEALTHCHECK` 与 `JAVA_OPTS`，docker-compose 为 app 服务增加健康检查。
 - **前端容错**：新增 `ErrorBoundary` 包裹路由，捕获渲染异常与发版后的懒加载失败，展示刷新页面与返回工作台入口；登录页脚本外置为 `login.js` 以兼容严格 CSP。
 - **验证**：新增 `PasswordHasherTest`（6 个用例：格式、随机盐、错误密码、历史明文兼容、升级判定、篡改/畸形哈希）与 `SecurityHeadersFilterTest`（4 个用例：安全头与请求 ID、请求 ID 透传与非法值拒绝、缓存策略、MDC 清理），全量 102 个单元测试通过；真实环境验证登录页外置脚本与 CSP 生效（内联脚本被拦截并触发 `securitypolicyviolation`）、安全响应头与缓存头、健康检查新字段、15 个索引创建、日志文件滚动、明文密码首次登录自动迁移为哈希、修改密码（哈希校验 + 新密码哈希）、管理员创建用户写入哈希并可正常登录、API 400/401 统一 JSON；测试用户与登录记录已清理。
+
+### 4.25 前端字段交互全面体检与优化（本次追加）
+
+- **体检结论**：各业务表单普遍存在「仅 toast 提示、无行内错误」「必填项无标识」「日期时间用纯文本输入」「日期范围不校验先后」「搜索/弹窗缺少键盘交互」「接收人/参会人需手输账号」等问题，影响真实业务场景下的填写效率与容错。
+- **统一基础设施**：新增 `utils/validate.ts`（邮箱、手机号、URL、日期时间转换、时间先后判断、小时顺延、今日日期）与 `Field` 组件（必填星标、行内错误、提示文案、错误态样式）；`Modal` 与 `Drawer` 支持 Esc 关闭；新增 `.field-required`、`.field-error`、`.field-hint`、`.is-invalid`、`.quick-advice` 样式。
+- **业务表单落地**：
+  - 任务：标题/接收人必填与长度校验、截止日期不早于今天、接收人通讯录 datalist 联想、自动聚焦、Enter 提交。
+  - 日程：标题/开始/结束必填、结束必须晚于开始、修改开始时间自动顺延结束时间 1 小时、Enter 提交。
+  - 会议：开始/结束改为 `datetime-local` 选择器、主题/时间必填与先后校验、参会人通讯录联想、会议室名称与容纳人数校验。
+  - 邮件：收件人/主题/正文必填（草稿至少主题或正文）、自动聚焦、主题长度限制。
+  - 审批：智能填单按类型校验必填与数值/时间先后（请假与日程时间改用 `datetime-local`）、工作流表单必填字段保存前校验、审批意见与批量审批新增常用意见快捷短语、转办/加签对象必填、审批委托代理人/时间必填与先后校验。
+  - 个人中心：姓名必填、邮箱与手机号格式校验、确认密码错误态样式。
+  - 系统管理：账号格式与必填、姓名必填、初始密码至少 6 位、邮箱/手机号格式、部门/职位/角色名称必填、职位等级校验。
+  - 通讯录、费控（发票号码/金额/开票日期、规则名称/限额）、电子签章（标题/正文/印章、印章名称）、知识库（标题/内容）、采集源（名称与 http(s) 地址）、公文助手（主题要点、合同文本至少 20 字）、便签、计划（标题、结束日期不早于开始）、讨论（标题/内容/回复）均改为行内校验。
+  - 消息中心已办：日期范围校验开始不晚于结束，非法范围直接提示并清空结果。
+- **验证**：前端 typecheck/build 通过；浏览器逐页验证任务、日程、会议、邮件、审批（智能填单/快捷意见/委托）、个人中心、系统管理、通讯录、费控、电子签章、知识库、采集源、公文助手、便签、计划、讨论与已办日期范围的行内校验与交互，Esc 关闭弹窗、日程结束时间自动顺延、通讯录 datalist 联想均正常；测试数据已清理并恢复演示数据基线。
 
 ---
 

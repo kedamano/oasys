@@ -14,6 +14,8 @@ import {
 import { api } from '../api';
 import { useToast } from '../components/Toast';
 import { Modal } from '../components/Modal';
+import { Field } from '../components/Field';
+import { hasErrors, type FieldErrors } from '../utils/validate';
 import type { Catalog, NoteItem } from '../types';
 
 export function Notes() {
@@ -30,6 +32,7 @@ export function Notes() {
   const [noteCatalogId, setNoteCatalogId] = useState<number | ''>('');
   const [statusId, setStatusId] = useState(8);
   const [saving, setSaving] = useState(false);
+  const [errors, setErrors] = useState<FieldErrors>({});
   const [catalogOpen, setCatalogOpen] = useState(false);
   const [catalogName, setCatalogName] = useState('');
 
@@ -59,6 +62,7 @@ export function Notes() {
     setContent('');
     setNoteCatalogId(catalogId || '');
     setStatusId(8);
+    setErrors({});
     setEditorOpen(true);
   };
 
@@ -74,6 +78,7 @@ export function Notes() {
       setContent(response.note.content || '');
       setNoteCatalogId(response.note.catalogId || '');
       setStatusId(response.note.statusId || 8);
+      setErrors({});
       setEditorOpen(true);
     } catch (error: any) {
       toast(error?.message || '加载便签失败', 'error');
@@ -81,7 +86,12 @@ export function Notes() {
   };
 
   const saveNote = async () => {
-    if (!title.trim() || saving) return;
+    if (saving) return;
+    if (!title.trim()) {
+      setErrors({ title: '请填写便签标题' });
+      return;
+    }
+    setErrors({});
     setSaving(true);
     try {
       const body = {
@@ -248,17 +258,26 @@ export function Notes() {
               <button className="btn" onClick={() => setEditorOpen(false)} disabled={saving}>
                 取消
               </button>
-              <button className="btn btn-primary" onClick={saveNote} disabled={saving || !title.trim()}>
+              <button className="btn btn-primary" onClick={saveNote} disabled={saving}>
                 {saving ? <Loader2 size={14} className="spin" /> : null} 保存
               </button>
             </>
           }
         >
           <div className="stack">
-            <div className="field">
-              <label className="field-label">标题</label>
-              <input className="input" autoFocus value={title} onChange={(event) => setTitle(event.target.value)} />
-            </div>
+            <Field label="标题" required error={errors.title}>
+              <input
+                className={`input${errors.title ? ' is-invalid' : ''}`}
+                autoFocus
+                maxLength={100}
+                value={title}
+                aria-invalid={!!errors.title}
+                onChange={(event) => {
+                  setTitle(event.target.value);
+                  if (errors.title) setErrors({});
+                }}
+              />
+            </Field>
             <div className="row" style={{ gap: 12 }}>
               <div className="field" style={{ flex: 1 }}>
                 <label className="field-label">分类</label>
