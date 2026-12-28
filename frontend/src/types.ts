@@ -1176,6 +1176,41 @@ export interface ProcessTemplate {
   updatedAt: string;
 }
 
+export interface ApiToken {
+  id: number;
+  name: string;
+  prefix: string;
+  scopes: string;
+  expiresAt: string;
+  lastUsedAt: string;
+  revokedAt: string;
+  createdAt: string;
+  active: boolean;
+  status: string;
+}
+
+export interface OperationLogItem {
+  id: number;
+  userId: number | null;
+  userName: string;
+  module: string;
+  action: string;
+  target: string;
+  detail: string;
+  ip: string;
+  createdAt: string;
+}
+
+export interface OperationLogResponse {
+  success: boolean;
+  items: OperationLogItem[];
+  total: number;
+  page: number;
+  size: number;
+  modules: string[];
+  message?: string;
+}
+
 export interface WorkflowDraft {
   success: boolean;
   generatedBy?: string;

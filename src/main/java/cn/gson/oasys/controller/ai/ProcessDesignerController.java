@@ -28,6 +28,7 @@ import com.alibaba.fastjson.JSONObject;
 
 import cn.gson.oasys.ai.service.ApprovalRuleService;
 import cn.gson.oasys.ai.service.EvidenceService;
+import cn.gson.oasys.ai.service.OperationLogService;
 import cn.gson.oasys.ai.service.WorkflowGenerationService;
 import cn.gson.oasys.ai.service.WorkflowService;
 import cn.gson.oasys.model.dao.processdao.ProcessListDao;
@@ -66,6 +67,9 @@ public class ProcessDesignerController {
 
     @Autowired
     private WorkflowGenerationService workflowGenerationService;
+
+    @Autowired
+    private OperationLogService operationLogService;
 
     // ------------------------------------------------------------------
     // Process templates (low-code designer)
@@ -142,11 +146,12 @@ public class ProcessDesignerController {
         result.put("success", true);
         result.put("id", id);
         result.put("message", "已创建流程模板「" + name + "」");
+        operationLogService.record(userId, "流程模板", "创建", name, "分类：" + optString(body, "category"));
         return result;
     }
 
     @PutMapping("/process-templates/{id}")
-    public Map<String, Object> updateTemplate(@PathVariable("id") Long id, @RequestBody Map<String, Object> body) {
+    public Map<String, Object> updateTemplate(@SessionAttribute("userId") Long userId, @PathVariable("id") Long id, @RequestBody Map<String, Object> body) {
         Map<String, Object> result = new LinkedHashMap<>();
         Integer exists = jdbc.queryForObject("SELECT COUNT(*) FROM ai_process_template WHERE id = ?", Integer.class, id);
         if (exists == null || exists == 0) {
@@ -188,6 +193,7 @@ public class ProcessDesignerController {
                 name, optString(body, "category"), optString(body, "description"), fieldsJson, approversJson, effectiveWorkflow, fieldPermsJson, id);
         result.put("success", true);
         result.put("message", "已更新流程模板「" + name + "」");
+        operationLogService.record(userId, "流程模板", "更新", name, "模板 #" + id);
         if (workflowJson != null && existingWorkflow != null) {
             Map<String, Object> impact = workflowService.analyzeImpact(existingWorkflow, workflowJson);
             impact.put("runningInstances", workflowService.runningInstanceCount(id));
@@ -197,11 +203,15 @@ public class ProcessDesignerController {
     }
 
     @DeleteMapping("/process-templates/{id}")
-    public Map<String, Object> deleteTemplate(@PathVariable("id") Long id) {
+    public Map<String, Object> deleteTemplate(@SessionAttribute("userId") Long userId, @PathVariable("id") Long id) {
         Map<String, Object> result = new LinkedHashMap<>();
+        List<Map<String, Object>> rows = jdbc.queryForList("SELECT name FROM ai_process_template WHERE id = ?", id);
         int deleted = jdbc.update("DELETE FROM ai_process_template WHERE id = ?", id);
         result.put("success", deleted > 0);
         result.put("message", deleted > 0 ? "已删除流程模板" : "流程模板不存在");
+        if (deleted > 0) {
+            operationLogService.record(userId, "流程模板", "删除", rows.isEmpty() ? "#" + id : String.valueOf(rows.get(0).get("name")), "模板 #" + id);
+        }
         return result;
     }
 
@@ -399,12 +409,22 @@ public class ProcessDesignerController {
                 gray = 100;
             }
         }
-        return workflowService.publishVersion(id, gray, userId);
+        Map<String, Object> result = workflowService.publishVersion(id, gray, userId);
+        if (Boolean.TRUE.equals(result.get("success"))) {
+            operationLogService.record(userId, "流程模板", "发布版本", "模板 #" + id,
+                    "版本 " + result.get("version") + "，灰度 " + result.get("grayPercent") + "%");
+        }
+        return result;
     }
 
     @PostMapping("/process-templates/{id}/versions/{version}/rollback")
-    public Map<String, Object> rollbackTemplateVersion(@PathVariable("id") Long id, @PathVariable("version") Integer version) {
-        return workflowService.rollbackVersion(id, version);
+    public Map<String, Object> rollbackTemplateVersion(@SessionAttribute("userId") Long userId, @PathVariable("id") Long id,
+            @PathVariable("version") Integer version) {
+        Map<String, Object> result = workflowService.rollbackVersion(id, version);
+        if (Boolean.TRUE.equals(result.get("success"))) {
+            operationLogService.record(userId, "流程模板", "回滚版本", "模板 #" + id, "回滚到版本 " + version);
+        }
+        return result;
     }
 
     @PostMapping("/process-templates/{id}/simulate")
@@ -508,7 +528,11 @@ public class ProcessDesignerController {
         if (workflowJson.isEmpty() || "null".equals(workflowJson)) {
             return fail(result, "当前模板还没有保存流程图");
         }
-        return workflowService.migrateInstances(id, workflowJson, userId);
+        Map<String, Object> outcome = workflowService.migrateInstances(id, workflowJson, userId);
+        if (Boolean.TRUE.equals(outcome.get("success"))) {
+            operationLogService.record(userId, "流程模板", "迁移实例", "模板 #" + id, String.valueOf(outcome.get("message")));
+        }
+        return outcome;
     }
 
     @GetMapping("/workflow/mining")
@@ -523,7 +547,12 @@ public class ProcessDesignerController {
         if (!isAdmin(userId)) {
             return fail(result, "仅管理员可批量终止流程");
         }
-        return workflowService.batchTerminate(parseIds(body == null ? null : body.get("processIds")), userId);
+        List<Long> ids = parseIds(body == null ? null : body.get("processIds"));
+        Map<String, Object> outcome = workflowService.batchTerminate(ids, userId);
+        if (Boolean.TRUE.equals(outcome.get("success"))) {
+            operationLogService.record(userId, "流程实例", "批量终止", "共 " + ids.size() + " 条", String.valueOf(outcome.get("message")));
+        }
+        return outcome;
     }
 
     @PostMapping("/workflow/instances/batch-transfer")
@@ -536,7 +565,12 @@ public class ProcessDesignerController {
         if (target.isEmpty()) {
             return fail(result, "请填写转办对象账号或姓名");
         }
-        return workflowService.batchTransfer(parseIds(body == null ? null : body.get("processIds")), target, optString(body, "advice"), userId);
+        List<Long> ids = parseIds(body == null ? null : body.get("processIds"));
+        Map<String, Object> outcome = workflowService.batchTransfer(ids, target, optString(body, "advice"), userId);
+        if (Boolean.TRUE.equals(outcome.get("success"))) {
+            operationLogService.record(userId, "流程实例", "批量转办", "共 " + ids.size() + " 条", "转办给 " + target);
+        }
+        return outcome;
     }
 
     private List<Long> parseIds(Object raw) {

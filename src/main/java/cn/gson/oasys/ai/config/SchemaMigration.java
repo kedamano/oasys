@@ -35,6 +35,8 @@ public class SchemaMigration {
         addColumnIfMissing("ai_workflow_task", "sla_level", "INT NOT NULL DEFAULT 0");
         makeColumnNullable("ai_workflow_task", "assignee_id", "BIGINT NULL");
         createMessageStateTable();
+        createApiTokenTable();
+        createOperationLogTable();
         ensureIndexes();
     }
 
@@ -92,6 +94,49 @@ public class SchemaMigration {
                     + ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
         } catch (Exception e) {
             logger.warn("Schema migration failed to create ai_message_state: {}", e.getMessage());
+        }
+    }
+
+    private void createApiTokenTable() {
+        try {
+            jdbc.execute("CREATE TABLE IF NOT EXISTS ai_api_token ("
+                    + "id BIGINT NOT NULL AUTO_INCREMENT, "
+                    + "user_id BIGINT NOT NULL, "
+                    + "name VARCHAR(80) NOT NULL, "
+                    + "token_prefix VARCHAR(24) NOT NULL, "
+                    + "token_hash VARCHAR(128) NOT NULL, "
+                    + "scopes VARCHAR(120) NOT NULL DEFAULT 'read', "
+                    + "expires_at DATETIME NULL, "
+                    + "last_used_at DATETIME NULL, "
+                    + "revoked_at DATETIME NULL, "
+                    + "created_at DATETIME NOT NULL, "
+                    + "PRIMARY KEY (id), "
+                    + "UNIQUE KEY uk_ai_api_token_hash (token_hash), "
+                    + "KEY idx_ai_api_token_user (user_id)"
+                    + ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+        } catch (Exception e) {
+            logger.warn("Schema migration failed to create ai_api_token: {}", e.getMessage());
+        }
+    }
+
+    private void createOperationLogTable() {
+        try {
+            jdbc.execute("CREATE TABLE IF NOT EXISTS ai_operation_log ("
+                    + "id BIGINT NOT NULL AUTO_INCREMENT, "
+                    + "user_id BIGINT NULL, "
+                    + "user_name VARCHAR(80) NULL, "
+                    + "module VARCHAR(40) NOT NULL, "
+                    + "action VARCHAR(40) NOT NULL, "
+                    + "target VARCHAR(200) NULL, "
+                    + "detail VARCHAR(500) NULL, "
+                    + "ip VARCHAR(64) NULL, "
+                    + "created_at DATETIME NOT NULL, "
+                    + "PRIMARY KEY (id), "
+                    + "KEY idx_ai_operation_log_time (created_at), "
+                    + "KEY idx_ai_operation_log_module (module)"
+                    + ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+        } catch (Exception e) {
+            logger.warn("Schema migration failed to create ai_operation_log: {}", e.getMessage());
         }
     }
 

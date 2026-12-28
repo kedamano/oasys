@@ -31,6 +31,8 @@ import type {
   WorkflowDef,
   WorkflowDraft,
   MailAssistResult,
+  ApiToken,
+  OperationLogResponse,
   WorkflowFormData,
   WorkflowImpact,
   WorkflowInstanceDetail,
@@ -520,6 +522,23 @@ export const api = {
   deleteMail: (id: number, folder: string) =>
     request<{ success: boolean }>(`/api/workspace/mail/${id}?folder=${encodeURIComponent(folder)}`, { method: 'DELETE' }),
   mailUsers: () => request<{ success: boolean; users: { id: number; username: string; name: string }[] }>('/api/workspace/mail/users'),
+  apiTokens: () => request<{ success: boolean; tokens: ApiToken[] }>('/api/workspace/api-tokens'),
+  createApiToken: (body: { name: string; scopes: string; expiresInDays?: number }) =>
+    request<{ success: boolean; token?: string; name?: string; scopes?: string; expiresAt?: string; message?: string }>(
+      '/api/workspace/api-tokens',
+      { method: 'POST', body: JSON.stringify(body) },
+    ),
+  revokeApiToken: (id: number) =>
+    request<{ success: boolean; message?: string }>(`/api/workspace/api-tokens/${id}`, { method: 'DELETE' }),
+  operationLogs: (params: { module?: string; keyword?: string; page?: number; size?: number } = {}) => {
+    const query = new URLSearchParams();
+    if (params.module) query.set('module', params.module);
+    if (params.keyword) query.set('keyword', params.keyword);
+    if (params.page) query.set('page', String(params.page));
+    if (params.size) query.set('size', String(params.size));
+    const suffix = query.toString();
+    return request<OperationLogResponse>(`/api/workspace/admin/operation-logs${suffix ? `?${suffix}` : ''}`);
+  },
   files: (pathId?: number) =>
     request<FilesResponse>(`/api/workspace/files${pathId ? `?pathId=${pathId}` : ''}`),
   createFolder: (parentId: number, name: string) =>

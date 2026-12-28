@@ -25,6 +25,8 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.bind.annotation.SessionAttribute;
 
 import cn.gson.oasys.ai.security.PasswordHasher;
+import cn.gson.oasys.ai.service.ApiTokenService;
+import cn.gson.oasys.ai.service.OperationLogService;
 import cn.gson.oasys.ai.service.ToolPermissionService;
 import cn.gson.oasys.ai.tool.AiTool;
 import cn.gson.oasys.ai.tool.AiToolRegistry;
@@ -46,6 +48,12 @@ public class AdminController {
 
     @Autowired
     private ToolPermissionService toolPermissionService;
+
+    @Autowired
+    private ApiTokenService apiTokenService;
+
+    @Autowired
+    private OperationLogService operationLogService;
 
     // ------------------------------------------------------------------
     // Profile
@@ -220,6 +228,8 @@ public class AdminController {
         result.put("success", true);
         result.put("id", id);
         result.put("message", "用户已创建");
+        operationLogService.record(userId, "用户管理", "创建用户", username + "（" + name + "）",
+                "角色ID：" + toLong(body.get("roleId")) + "，部门ID：" + toLong(body.get("deptId")));
         return result;
     }
 
@@ -240,6 +250,10 @@ public class AdminController {
                 blankToNull(body.get("sex")), id);
         result.put("success", updated > 0);
         result.put("message", updated > 0 ? "用户已更新" : "用户不存在");
+        if (updated > 0) {
+            operationLogService.record(userId, "用户管理", "更新用户", "#" + id,
+                    "姓名：" + str(body.get("name")) + "，角色ID：" + toLong(body.get("roleId")));
+        }
         return result;
     }
 
@@ -261,6 +275,9 @@ public class AdminController {
         int updated = jdbc.update("UPDATE aoa_user SET is_lock = ? WHERE user_id = ?", locked ? 1 : 0, id);
         result.put("success", updated > 0);
         result.put("message", locked ? "账号已冻结" : "账号已解冻");
+        if (updated > 0) {
+            operationLogService.record(userId, "用户管理", locked ? "冻结账号" : "解冻账号", "#" + id, "");
+        }
         return result;
     }
 
@@ -280,6 +297,9 @@ public class AdminController {
         int deleted = jdbc.update("DELETE FROM aoa_user WHERE user_id = ?", id);
         result.put("success", deleted > 0);
         result.put("message", deleted > 0 ? "用户已删除" : "用户不存在");
+        if (deleted > 0) {
+            operationLogService.record(userId, "用户管理", "删除用户", "#" + id, "");
+        }
         return result;
     }
 
@@ -335,6 +355,7 @@ public class AdminController {
                 toLong(body.get("managerId")));
         result.put("success", true);
         result.put("id", id);
+        operationLogService.record(userId, "部门管理", "创建部门", name, "");
         return result;
     }
 
@@ -352,6 +373,9 @@ public class AdminController {
                 blankToNull(body.get("name")), str(body.get("tel")), str(body.get("fax")), str(body.get("addr")),
                 str(body.get("email")), toLong(body.get("managerId")), id);
         result.put("success", updated > 0);
+        if (updated > 0) {
+            operationLogService.record(userId, "部门管理", "更新部门", "#" + id, str(body.get("name")));
+        }
         return result;
     }
 
@@ -371,6 +395,9 @@ public class AdminController {
         }
         int deleted = jdbc.update("DELETE FROM aoa_dept WHERE dept_id = ?", id);
         result.put("success", deleted > 0);
+        if (deleted > 0) {
+            operationLogService.record(userId, "部门管理", "删除部门", "#" + id, "");
+        }
         return result;
     }
 
@@ -422,6 +449,7 @@ public class AdminController {
                 toLong(body.get("deptId")));
         result.put("success", true);
         result.put("id", id);
+        operationLogService.record(userId, "职位管理", "创建职位", name, "");
         return result;
     }
 
@@ -438,6 +466,9 @@ public class AdminController {
                 blankToNull(body.get("name")), toLong(body.get("level")), str(body.get("description")),
                 toLong(body.get("deptId")), id);
         result.put("success", updated > 0);
+        if (updated > 0) {
+            operationLogService.record(userId, "职位管理", "更新职位", "#" + id, str(body.get("name")));
+        }
         return result;
     }
 
@@ -457,6 +488,9 @@ public class AdminController {
         }
         int deleted = jdbc.update("DELETE FROM aoa_position WHERE position_id = ?", id);
         result.put("success", deleted > 0);
+        if (deleted > 0) {
+            operationLogService.record(userId, "职位管理", "删除职位", "#" + id, "");
+        }
         return result;
     }
 
@@ -498,9 +532,10 @@ public class AdminController {
             result.put("message", "角色名称不能为空");
             return result;
         }
-        Long id = insert("INSERT INTO aoa_role_ (role_name, role_value) VALUES (?, ?)", name, str(body.get("value")));
+        Long id = insert("INSERT INTO aoa_role_ (role_name, role_value) VALUES (?, ?)", name, toLong(body.get("value")));
         result.put("success", true);
         result.put("id", id);
+        operationLogService.record(userId, "角色管理", "创建角色", name, "");
         return result;
     }
 
@@ -514,8 +549,11 @@ public class AdminController {
             return result;
         }
         int updated = jdbc.update("UPDATE aoa_role_ SET role_name = COALESCE(?, role_name), role_value = ? WHERE role_id = ?",
-                blankToNull(body.get("name")), str(body.get("value")), id);
+                blankToNull(body.get("name")), toLong(body.get("value")), id);
         result.put("success", updated > 0);
+        if (updated > 0) {
+            operationLogService.record(userId, "角色管理", "更新角色", "#" + id, str(body.get("name")));
+        }
         return result;
     }
 
@@ -535,6 +573,9 @@ public class AdminController {
         }
         int deleted = jdbc.update("DELETE FROM aoa_role_ WHERE role_id = ?", id);
         result.put("success", deleted > 0);
+        if (deleted > 0) {
+            operationLogService.record(userId, "角色管理", "删除角色", "#" + id, "");
+        }
         return result;
     }
 
@@ -771,6 +812,7 @@ public class AdminController {
         toolPermissionService.save(roleId, allowed, toolRegistry.all());
         result.put("success", true);
         result.put("message", "工具权限已保存");
+        operationLogService.record(userId, "工具权限", "保存", "角色 #" + roleId, "允许工具：" + String.join(",", allowed));
         result.put("matrix", toolPermissionService.matrix(toolRegistry.all()));
         return result;
     }
@@ -787,8 +829,54 @@ public class AdminController {
         toolPermissionService.reset(roleId);
         result.put("success", true);
         result.put("message", "已恢复该角色的全部工具权限");
+        operationLogService.record(userId, "工具权限", "重置", "角色 #" + roleId, "恢复全部工具权限");
         result.put("matrix", toolPermissionService.matrix(toolRegistry.all()));
         return result;
+    }
+
+    // ------------------------------------------------------------------
+    // Personal access tokens (Open API) & operation audit log
+    // ------------------------------------------------------------------
+
+    @GetMapping("/api-tokens")
+    public Map<String, Object> apiTokens(@SessionAttribute("userId") Long userId) {
+        return apiTokenService.list(userId);
+    }
+
+    @PostMapping("/api-tokens")
+    public Map<String, Object> createApiToken(@SessionAttribute("userId") Long userId, @RequestBody Map<String, Object> body) {
+        Integer expiresInDays = body == null || body.get("expiresInDays") == null ? null : toInt(body.get("expiresInDays"));
+        Map<String, Object> result = apiTokenService.create(userId, str(body == null ? null : body.get("name")),
+                str(body == null ? null : body.get("scopes")), expiresInDays);
+        if (Boolean.TRUE.equals(result.get("success"))) {
+            operationLogService.record(userId, "API 令牌", "创建", str(body == null ? null : body.get("name")),
+                    "权限：" + result.get("scopes"));
+        }
+        return result;
+    }
+
+    @DeleteMapping("/api-tokens/{id}")
+    public Map<String, Object> revokeApiToken(@SessionAttribute("userId") Long userId, @PathVariable("id") Long id) {
+        Map<String, Object> result = apiTokenService.revoke(userId, id);
+        if (Boolean.TRUE.equals(result.get("success"))) {
+            operationLogService.record(userId, "API 令牌", "吊销", "#" + id, "");
+        }
+        return result;
+    }
+
+    @GetMapping("/admin/operation-logs")
+    public Map<String, Object> operationLogs(@SessionAttribute("userId") Long userId,
+            @RequestParam(required = false) String module,
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false, defaultValue = "1") Integer page,
+            @RequestParam(required = false, defaultValue = "20") Integer size) {
+        if (!isManager(userId)) {
+            Map<String, Object> result = new LinkedHashMap<>();
+            result.put("success", false);
+            result.put("message", "无权限访问管理后台");
+            return result;
+        }
+        return operationLogService.list(module, keyword, page == null ? 1 : page, size == null ? 20 : size);
     }
 
     // ------------------------------------------------------------------

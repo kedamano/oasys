@@ -12,7 +12,9 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.SessionAttribute;
 
+import cn.gson.oasys.ai.service.OperationLogService;
 import cn.gson.oasys.ai.service.PromptService;
 
 @RestController
@@ -21,6 +23,9 @@ public class PromptController {
 
     @Autowired
     private PromptService promptService;
+
+    @Autowired
+    private OperationLogService operationLogService;
 
     @GetMapping("/prompts")
     public Map<String, Object> list() {
@@ -31,20 +36,33 @@ public class PromptController {
     }
 
     @PostMapping("/prompts")
-    public Map<String, Object> create(@RequestBody Map<String, Object> body) {
-        return promptService.create(str(body.get("key")), str(body.get("name")), str(body.get("content")),
+    public Map<String, Object> create(@SessionAttribute("userId") Long userId, @RequestBody Map<String, Object> body) {
+        Map<String, Object> result = promptService.create(str(body.get("key")), str(body.get("name")), str(body.get("content")),
                 toInt(body.get("weight")), toBool(body.get("enabled")));
+        if (Boolean.TRUE.equals(result.get("success"))) {
+            operationLogService.record(userId, "提示词", "创建版本", str(body.get("key")), str(body.get("name")));
+        }
+        return result;
     }
 
     @PutMapping("/prompts/{id}")
-    public Map<String, Object> update(@PathVariable("id") Long id, @RequestBody Map<String, Object> body) {
-        return promptService.update(id, str(body.get("name")), str(body.get("content")),
+    public Map<String, Object> update(@SessionAttribute("userId") Long userId, @PathVariable("id") Long id,
+            @RequestBody Map<String, Object> body) {
+        Map<String, Object> result = promptService.update(id, str(body.get("name")), str(body.get("content")),
                 toInt(body.get("weight")), toBool(body.get("enabled")));
+        if (Boolean.TRUE.equals(result.get("success"))) {
+            operationLogService.record(userId, "提示词", "更新版本", "#" + id, str(body.get("name")));
+        }
+        return result;
     }
 
     @DeleteMapping("/prompts/{id}")
-    public Map<String, Object> delete(@PathVariable("id") Long id) {
-        return promptService.delete(id);
+    public Map<String, Object> delete(@SessionAttribute("userId") Long userId, @PathVariable("id") Long id) {
+        Map<String, Object> result = promptService.delete(id);
+        if (Boolean.TRUE.equals(result.get("success"))) {
+            operationLogService.record(userId, "提示词", "删除版本", "#" + id, "");
+        }
+        return result;
     }
 
     private static String str(Object value) {

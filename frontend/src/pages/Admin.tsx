@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   Building2,
   Clock,
+  History,
   ListTree,
   Loader2,
   Lock,
@@ -31,10 +32,11 @@ import type {
   AdminStatus,
   AdminType,
   AdminUser,
+  OperationLogResponse,
   ToolPermissionData,
 } from '../types';
 
-type TabKey = 'users' | 'depts' | 'positions' | 'roles' | 'menus' | 'statuses' | 'types' | 'logs' | 'tools';
+type TabKey = 'users' | 'depts' | 'positions' | 'roles' | 'menus' | 'statuses' | 'types' | 'logs' | 'tools' | 'oplogs';
 
 const TABS: { key: TabKey; label: string; icon: any }[] = [
   { key: 'users', label: '用户管理', icon: Users },
@@ -46,6 +48,7 @@ const TABS: { key: TabKey; label: string; icon: any }[] = [
   { key: 'types', label: '类型管理', icon: Tags },
   { key: 'logs', label: '登录日志', icon: Clock },
   { key: 'tools', label: '工具权限', icon: SlidersHorizontal },
+  { key: 'oplogs', label: '操作审计', icon: History },
 ];
 
 export function Admin() {
@@ -64,6 +67,10 @@ export function Admin() {
   const [types, setTypes] = useState<AdminType[]>([]);
   const [logs, setLogs] = useState<AdminLogs>({ logins: [], logs: [] });
   const [toolPerms, setToolPerms] = useState<ToolPermissionData | null>(null);
+  const [opLogs, setOpLogs] = useState<OperationLogResponse | null>(null);
+  const [opModule, setOpModule] = useState('');
+  const [opKeyword, setOpKeyword] = useState('');
+  const [opPage, setOpPage] = useState(1);
   const [permRole, setPermRole] = useState<number | null>(null);
   const [permDraft, setPermDraft] = useState<Record<string, boolean>>({});
   const [savingPerm, setSavingPerm] = useState(false);
@@ -168,6 +175,21 @@ export function Admin() {
             setLogs({ logins: response.logins || [], logs: response.logs || [] });
             break;
           }
+          case 'oplogs': {
+            const response = await api.operationLogs({
+              module: opModule || undefined,
+              keyword: opKeyword.trim() || undefined,
+              page: opPage,
+              size: 20,
+            });
+            if (!response.success) {
+              setDenied(response.message || '无权限访问管理后台');
+              setOpLogs(null);
+              break;
+            }
+            setOpLogs(response);
+            break;
+          }
           case 'tools': {
             const response = await api.adminToolPermissions();
             if (!response.success) {
@@ -190,7 +212,7 @@ export function Admin() {
         setLoading(false);
       }
     },
-    [tab, query, toast],
+    [tab, query, opModule, opKeyword, opPage, toast],
   );
 
   useEffect(() => {
@@ -661,6 +683,116 @@ export function Admin() {
             </div>
           </div>
         );
+      case 'oplogs': {
+        if (!opLogs) {
+          return null;
+        }
+        const totalPages = Math.max(1, Math.ceil(opLogs.total / opLogs.size));
+        return (
+          <div className="card-body stack">
+            <div className="row" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'flex-end' }}>
+              <div className="field" style={{ minWidth: 160 }}>
+                <label className="field-label">模块</label>
+                <select
+                  className="select"
+                  value={opModule}
+                  onChange={(event) => {
+                    setOpModule(event.target.value);
+                    setOpPage(1);
+                  }}
+                >
+                  <option value="">全部模块</option>
+                  {opLogs.modules.map((module) => (
+                    <option key={module} value={module}>
+                      {module}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="field" style={{ flex: 1, minWidth: 200 }}>
+                <label className="field-label">关键词</label>
+                <input
+                  className="input"
+                  placeholder="操作人、动作、对象或详情"
+                  value={opKeyword}
+                  onChange={(event) => setOpKeyword(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter') {
+                      setOpPage(1);
+                      load('oplogs', '');
+                    }
+                  }}
+                />
+              </div>
+              <button
+                className="btn"
+                onClick={() => {
+                  setOpPage(1);
+                  load('oplogs', '');
+                }}
+              >
+                <Search size={14} /> 查询
+              </button>
+              <span className="badge badge-gray">共 {opLogs.total} 条</span>
+            </div>
+            {opLogs.items.length === 0 ? (
+              <div className="empty">
+                <div className="empty-icon">
+                  <History size={20} />
+                </div>
+                <div className="empty-title">暂无操作记录</div>
+                <div className="empty-desc">管理员对用户、部门、角色、工具权限、流程模板与 API 令牌的操作会自动记录在这里</div>
+              </div>
+            ) : (
+              <div className="profile-login-table-wrap">
+                <table className="profile-login-table">
+                  <thead>
+                    <tr>
+                      <th>时间</th>
+                      <th>操作人</th>
+                      <th>模块</th>
+                      <th>动作</th>
+                      <th>对象</th>
+                      <th>详情</th>
+                      <th>IP</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {opLogs.items.map((item) => (
+                      <tr key={item.id}>
+                        <td style={{ whiteSpace: 'nowrap' }}>{item.createdAt}</td>
+                        <td>{item.userName || '—'}</td>
+                        <td>
+                          <span className="badge badge-gray">{item.module}</span>
+                        </td>
+                        <td>{item.action}</td>
+                        <td>{item.target || '—'}</td>
+                        <td className="muted" style={{ maxWidth: 260 }}>
+                          {item.detail || '—'}
+                        </td>
+                        <td className="profile-login-ip">{item.ip || '—'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            {totalPages > 1 && (
+              <div className="row" style={{ gap: 8, justifyContent: 'flex-end' }}>
+                <button className="btn btn-sm" disabled={opPage <= 1} onClick={() => setOpPage((page) => Math.max(1, page - 1))}>
+                  上一页
+                </button>
+                <span className="muted" style={{ fontSize: 12 }}>
+                  第 {opPage} / {totalPages} 页
+                </span>
+                <button className="btn btn-sm" disabled={opPage >= totalPages} onClick={() => setOpPage((page) => page + 1)}>
+                  下一页
+                </button>
+              </div>
+            )}
+          </div>
+        );
+      }
       default:
         return null;
     }

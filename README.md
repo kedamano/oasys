@@ -122,6 +122,8 @@ OASYS 是一个面向 AI 时代的开源 OA 办公自动化系统。它不只是
 | ![AI 生成流程](docs/screenshots/ai-workflow-generate.png) | ![AI 生成流程设计器](docs/screenshots/ai-workflow-designer.png) |
 | **AI 邮件助手 · 摘要、待办提取与回复草稿** | **全局搜索扩展 · 知识库/会议/日程/流程模板** |
 | ![AI 邮件助手](docs/screenshots/mail-assistant.png) | ![全局搜索扩展](docs/screenshots/global-search-extended.png) |
+| **个人访问令牌 · 开放 API 权限范围与有效期** | **操作审计 · 管理员敏感操作留痕** |
+| ![个人访问令牌](docs/screenshots/api-tokens.png) | ![操作审计](docs/screenshots/operation-audit.png) |
 
 ## ✨ 功能特性
 
@@ -188,6 +190,8 @@ OASYS 是一个面向 AI 时代的开源 OA 办公自动化系统。它不只是
 - **会话导出**：AI 助理会话支持一键导出 Markdown（`/ai/conversations/{id}/export?format=md`，也支持 `format=json`）。
 - **自然语言生成审批规则**：在「流程设计 → 自动审批规则」输入一句话（如「500 元以下的费用报销自动批准」）即可生成规则草稿并填入表单；AI 助理也可通过 `create_approval_rule` 工具创建规则（需确认）。
 - **AI 一句话生成审批流**：在「流程设计 → 新建流程模板」输入一句话（如「员工请假 3 天以上需要部门经理审批，超过 5 天加总经理审批」「采购 1000 元以下由部门经理审批，1000 到 5000 元由财务经理审批，超过 5000 元由总经理审批，抄送人事」），自动生成流程名称、分类、说明、动态表单字段、审批人与可视化流程图（条件分支 / 依次审批 / 会签 / 抄送 / 自动通过），可直接打开设计器继续拖拽调整后保存；LLM 结构化生成后经 `WorkflowService.normalize` 校验与修复（节点类型别名、审批人令牌归一化、按名称解析目标节点、补全开始/结束与悬空连线、剔除不支持节点并旁路连线），模型不可用或草稿无效时自动降级为中文规则解析（阈值/区间/否则分支/会签/依次/抄送/具体审批人）。
+- **开放 API 与个人访问令牌**：在「个人中心 → 个人访问令牌（开放 API）」创建令牌（名称、权限范围 read/write/approve、有效期 30/90/365 天或永不过期），明文只显示一次，列表展示前缀、权限、状态、最近使用与过期时间并支持吊销；令牌以 SHA-256 哈希存储，通过 `Authorization: Bearer oasys_pat_...` 调用 `/api/open/v1/**` 开放接口（当前用户档案、我的任务、创建任务、待我审批、我发起的、审批流程、通知公告、我的日程、创建日程、搜索通讯录），并自动跳过会话登录拦截；提供 OpenAPI 3.0 文档 `/api/open/v1/openapi.json` 与 [开放 API 文档](docs/open-api.md)；过期、已吊销、账号冻结返回 401，权限不足返回 403。
+- **操作审计日志**：新增 `ai_operation_log` 表与「系统管理 → 操作审计」页签，自动记录管理员对用户（创建/更新/冻结/解冻/删除）、部门、职位、角色、工具权限、流程模板（创建/更新/删除/发布版本/回滚/迁移实例）、流程实例批量终止/转办、提示词版本与 API 令牌（创建/吊销）的操作，包含操作人、模块、动作、对象、详情、IP 与时间，支持按模块筛选、关键词搜索与分页。
 - **AI 邮件助手**：邮件详情抽屉一键「摘要与待办」——生成邮件摘要、提取待办事项并识别截止日期（`yyyy-MM-dd`、`M月D日`、今天/明天/后天、本周/下周X、N 天内）、起草建议回复；每条待办可一键创建为任务（自动带入截止日期并指派给当前用户），建议回复可一键填入回复邮件；LLM 不可用时降级为规则提取。
 - **移动端 PWA**：支持安装到桌面/主屏幕，Service Worker 缓存离线壳与静态资源，响应式布局适配手机。
 - **性能优化**：前端路由级懒加载（主包从 550KB 降至 300KB）、移除旧版静态资源与拦截器冗余查询、修复验证码会话偶发丢失问题。
@@ -611,11 +615,11 @@ oasys/
 
 ## ✅ 测试
 
-后端 118 个单元测试覆盖 Agent 循环、确认/取消、越权、知识检索、审批预审、数据洞察、智能填单、模型网关降级与用量、角色工具权限、费控校验、敏感脱敏、审批规则、消息中心（消息分类/文件夹/批量操作/待办聚合/已办查询/任务接收完成）、密码哈希与明文透明迁移、安全响应头与缓存策略、AI 流程生成（规则解析/阈值与区间分支/依次审批与抄送/LLM 草稿校验修复与降级）、AI 邮件助手（摘要/待办与截止日期提取/回复草稿/LLM 降级），以及可视化工作流校验（含条件表达式求值、信号节点与多级 SLA 校验、流程变更影响分析、依次审批/自动审批/等待延迟节点规范化与模拟）：
+后端 130 个单元测试覆盖 Agent 循环、确认/取消、越权、知识检索、审批预审、数据洞察、智能填单、模型网关降级与用量、角色工具权限、费控校验、敏感脱敏、审批规则、消息中心（消息分类/文件夹/批量操作/待办聚合/已办查询/任务接收完成）、密码哈希与明文透明迁移、安全响应头与缓存策略、AI 流程生成（规则解析/阈值与区间分支/依次审批与抄送/LLM 草稿校验修复与降级）、AI 邮件助手（摘要/待办与截止日期提取/回复草稿/LLM 降级）、开放 API 令牌（创建/权限归一化/认证/吊销/过期/冻结账号/列表状态）与操作审计（记录/截断/容错/筛选分页），以及可视化工作流校验（含条件表达式求值、信号节点与多级 SLA 校验、流程变更影响分析、依次审批/自动审批/等待延迟节点规范化与模拟）：
 
 ```bash
 mvn -DskipTests=false \
-  -Dtest=AiToolRegistryTest,OaToolSupportTest,AiAgentServiceTest,KnowledgeServiceTest,ApprovalCopilotServiceTest,SmartFormServiceTest,InsightsServiceTest,LlmGatewayTest,ToolPermissionTest,ExpenseControlServiceTest,SensitiveMaskerTest,ApprovalRuleServiceTest,WorkflowServiceTest,MessageCenterServiceTest,PasswordHasherTest,SecurityHeadersFilterTest,WorkflowGenerationServiceTest,MailAssistantServiceTest \
+  -Dtest=AiToolRegistryTest,OaToolSupportTest,AiAgentServiceTest,KnowledgeServiceTest,ApprovalCopilotServiceTest,SmartFormServiceTest,InsightsServiceTest,LlmGatewayTest,ToolPermissionTest,ExpenseControlServiceTest,SensitiveMaskerTest,ApprovalRuleServiceTest,WorkflowServiceTest,MessageCenterServiceTest,PasswordHasherTest,SecurityHeadersFilterTest,WorkflowGenerationServiceTest,MailAssistantServiceTest,ApiTokenServiceTest,OperationLogServiceTest \
   test
 ```
 
@@ -632,6 +636,7 @@ npm run build
 - [AI 时代重构蓝图](docs/ai-oa-refactor-blueprint.md) — 现状审计、目标架构、Phase 1/2/2.5/3 落地记录与路线图
 - [AI 原生工作台 · 产品与 UI 重构方案](docs/ai-oa-ux-refactor.md) — 产品定位、信息架构、设计系统、页面设计与验证
 - [OA 头部厂商产品调研与差距落地](docs/oa-vendor-research.md) — 泛微 e-cology 10 / 蓝凌 EKP V17 产品拆解、真实痛点、差距矩阵与落地清单
+- [开放 API 文档](docs/open-api.md) — 个人访问令牌、权限范围、接口清单、响应格式与 curl 示例
 - [信创适配方案](docs/xinchuang-adaptation.md) — 国产 OS/JDK/数据库/中间件/浏览器适配清单、离线部署、等保 2.0 对照与生态合作对接点
 - [界面截图](docs/screenshots/) — 工作台、AI 助理、审批、流程效率分析、审批委托、数据洞察、智能填单、消息中心、待办、已办、邮件、文件、系统管理、登录页
 
@@ -656,6 +661,7 @@ npm run build
 - [x] **消息中心 / 待办 / 已办**：对标金蝶云星空信息中心与用友 BPM 消息中心，统一消息中心（收件箱/星标/归档/废件箱、分类筛选、批量操作、详情抽屉）、待办工作台（审批/任务/日程/会议聚合、逾期优先、批量批准/驳回、任务接收/完成）、已办查询（我审批的/我发起的/已完成任务、状态与日期筛选）、顶栏消息/提醒双 Tab 弹层与深链直达
 - [x] **生产级加固**：PBKDF2 密码哈希与明文透明迁移、安全响应头与 CSP、统一 API 异常与请求 ID、会话 Cookie 加固与优雅停机、15 个复合索引、滚动日志、健康检查增强、前端错误边界、Docker 健康检查
 - [x] **AI 工作流与邮件助手**：一句话生成审批流草稿（LLM 结构化生成 + 校验修复 + 规则降级，自动填充表单字段、审批人与条件分支并可在设计器继续调整）、AI 邮件助手（摘要、待办提取与截止日期识别、回复草稿、待办一键建任务）、全局搜索扩展（知识库 / 会议 / 日程 / 流程模板）
+- [x] **平台化与合规**：开放 API（`/api/open/v1/**` + OpenAPI 3.0 文档 + 个人访问令牌 read/write/approve 权限与有效期、SHA-256 哈希存储、吊销即时生效）、操作审计日志（管理员对用户/部门/职位/角色/工具权限/流程模板/提示词/API 令牌的操作留痕与筛选分页）
 
 ## 🤝 参与贡献
 

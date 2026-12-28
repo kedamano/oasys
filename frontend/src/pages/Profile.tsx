@@ -4,20 +4,23 @@ import {
   ChevronDown,
   ChevronUp,
   Clock,
+  Copy,
   KeyRound,
   Loader2,
   Mail,
   MapPin,
   Phone,
+  Plus,
   Save,
   ShieldCheck,
+  Trash2,
   UserCircle,
 } from 'lucide-react';
 import { api } from '../api';
 import { useToast } from '../components/Toast';
 import { Field } from '../components/Field';
 import { hasErrors, isEmail, isPhone, type FieldErrors } from '../utils/validate';
-import type { LoginRecord, ProfileData } from '../types';
+import type { ApiToken, LoginRecord, ProfileData } from '../types';
 
 const LOGIN_PREVIEW_COUNT = 8;
 
@@ -39,6 +42,13 @@ export function Profile() {
   const [changing, setChanging] = useState(false);
   const [showAllLogins, setShowAllLogins] = useState(false);
   const [errors, setErrors] = useState<FieldErrors>({});
+  const [tokens, setTokens] = useState<ApiToken[]>([]);
+  const [tokenName, setTokenName] = useState('');
+  const [tokenScopes, setTokenScopes] = useState<string[]>(['read']);
+  const [tokenExpiry, setTokenExpiry] = useState(90);
+  const [creatingToken, setCreatingToken] = useState(false);
+  const [newToken, setNewToken] = useState('');
+  const [tokenErrors, setTokenErrors] = useState<FieldErrors>({});
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -54,6 +64,10 @@ export function Profile() {
         setSign(response.user.sign || '');
         setLogins(response.logins || []);
       }
+      api
+        .apiTokens()
+        .then((tokenResponse) => setTokens(tokenResponse.tokens || []))
+        .catch(() => setTokens([]));
     } catch (error: any) {
       toast(error?.message || '加载个人资料失败', 'error');
     } finally {
@@ -132,6 +146,67 @@ export function Profile() {
 
   const visibleLogins = showAllLogins ? logins : logins.slice(0, LOGIN_PREVIEW_COUNT);
   const passwordMismatch = confirmPassword.length > 0 && newPassword !== confirmPassword;
+
+  const toggleTokenScope = (scope: string) => {
+    setTokenScopes((prev) => (prev.includes(scope) ? prev.filter((item) => item !== scope) : [...prev, scope]));
+    if (tokenErrors.scopes) setTokenErrors((prev) => ({ ...prev, scopes: '' }));
+  };
+
+  const createToken = async () => {
+    if (creatingToken) return;
+    const nextErrors: FieldErrors = {};
+    if (!tokenName.trim()) nextErrors.name = '请填写令牌名称';
+    if (tokenScopes.length === 0) nextErrors.scopes = '请至少选择一项权限';
+    setTokenErrors(nextErrors);
+    if (hasErrors(nextErrors)) return;
+    setCreatingToken(true);
+    try {
+      const response = await api.createApiToken({
+        name: tokenName.trim(),
+        scopes: tokenScopes.join(','),
+        expiresInDays: tokenExpiry || undefined,
+      });
+      if (!response.success) {
+        toast(response.message || '创建令牌失败', 'error');
+        return;
+      }
+      setNewToken(response.token || '');
+      setTokenName('');
+      setTokenScopes(['read']);
+      toast('令牌已创建，请立即复制保存', 'success');
+      const list = await api.apiTokens();
+      setTokens(list.tokens || []);
+    } catch (error: any) {
+      toast(error?.message || '创建令牌失败', 'error');
+    } finally {
+      setCreatingToken(false);
+    }
+  };
+
+  const copyToken = async () => {
+    try {
+      await navigator.clipboard.writeText(newToken);
+      toast('已复制到剪贴板', 'success');
+    } catch {
+      toast('复制失败，请手动选择复制', 'error');
+    }
+  };
+
+  const revokeToken = async (token: ApiToken) => {
+    if (!window.confirm(`确定吊销令牌「${token.name}」吗？吊销后使用该令牌的集成将立即失效。`)) return;
+    try {
+      const response = await api.revokeApiToken(token.id);
+      if (!response.success) {
+        toast(response.message || '吊销失败', 'error');
+        return;
+      }
+      toast('令牌已吊销', 'success');
+      const list = await api.apiTokens();
+      setTokens(list.tokens || []);
+    } catch (error: any) {
+      toast(error?.message || '吊销失败', 'error');
+    }
+  };
 
   return (
     <div className="stack" style={{ gap: 16 }}>
@@ -349,6 +424,126 @@ export function Profile() {
                       </td>
                       <td className="profile-login-ip">{login.ip || '—'}</td>
                       <td className="muted">{login.browser || '未知设备'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      </div>
+
+      <div className="card">
+        <div className="card-header">
+          <div className="card-title">
+            <KeyRound size={15} /> 个人访问令牌（开放 API）
+          </div>
+          <span className="badge badge-gray">{tokens.length} 个</span>
+        </div>
+        <div className="card-body stack">
+          <div className="muted" style={{ fontSize: 12, lineHeight: 1.7 }}>
+            使用个人访问令牌调用开放接口 <span className="mono">/api/open/v1</span>（请求头 <span className="mono">Authorization: Bearer &lt;令牌&gt;</span>），可用于第三方系统集成与自动化脚本；令牌明文只在创建时显示一次。
+          </div>
+          <div className="row" style={{ gap: 8, flexWrap: 'wrap', alignItems: 'flex-end' }}>
+            <Field label="令牌名称" required error={tokenErrors.name} style={{ flex: 2, minWidth: 180 }}>
+              <input
+                className={`input${tokenErrors.name ? ' is-invalid' : ''}`}
+                placeholder="例如：企业微信集成"
+                value={tokenName}
+                maxLength={60}
+                aria-invalid={!!tokenErrors.name}
+                onChange={(event) => {
+                  setTokenName(event.target.value);
+                  if (tokenErrors.name) setTokenErrors((prev) => ({ ...prev, name: '' }));
+                }}
+              />
+            </Field>
+            <div className="field" style={{ flex: 2, minWidth: 210 }}>
+              <label className="field-label">权限范围</label>
+              <div className="row" style={{ gap: 10, height: 34 }}>
+                {[
+                  ['read', '读取'],
+                  ['write', '写入'],
+                  ['approve', '审批'],
+                ].map(([value, label]) => (
+                  <label key={value} className="row" style={{ gap: 4, fontSize: 12, whiteSpace: 'nowrap' }}>
+                    <input type="checkbox" checked={tokenScopes.includes(value)} onChange={() => toggleTokenScope(value)} /> {label}
+                  </label>
+                ))}
+              </div>
+              {tokenErrors.scopes && <div className="field-error">{tokenErrors.scopes}</div>}
+            </div>
+            <div className="field" style={{ flex: 1, minWidth: 120 }}>
+              <label className="field-label">有效期</label>
+              <select className="select" value={tokenExpiry} onChange={(event) => setTokenExpiry(Number(event.target.value))}>
+                <option value={30}>30 天</option>
+                <option value={90}>90 天</option>
+                <option value={365}>365 天</option>
+                <option value={0}>永不过期</option>
+              </select>
+            </div>
+            <button className="btn btn-primary" onClick={createToken} disabled={creatingToken}>
+              {creatingToken ? <Loader2 size={14} className="spin" /> : <Plus size={14} />} 创建令牌
+            </button>
+          </div>
+          {newToken && (
+            <div className="card" style={{ borderColor: 'var(--success)' }}>
+              <div className="card-body stack" style={{ gap: 8 }}>
+                <div className="row-between">
+                  <div className="field-label" style={{ marginBottom: 0, color: 'var(--success)' }}>
+                    新令牌已创建，请立即复制保存（只显示一次）
+                  </div>
+                  <button className="btn btn-sm" onClick={copyToken}>
+                    <Copy size={13} /> 复制
+                  </button>
+                </div>
+                <div
+                  className="mono"
+                  style={{ wordBreak: 'break-all', padding: '8px 10px', background: 'var(--bg-inset)', borderRadius: 6, fontSize: 12 }}
+                >
+                  {newToken}
+                </div>
+              </div>
+            </div>
+          )}
+          {tokens.length === 0 ? (
+            <div className="muted" style={{ fontSize: 12 }}>
+              还没有创建访问令牌
+            </div>
+          ) : (
+            <div className="profile-login-table-wrap">
+              <table className="profile-login-table">
+                <thead>
+                  <tr>
+                    <th>名称</th>
+                    <th>令牌前缀</th>
+                    <th>权限</th>
+                    <th>状态</th>
+                    <th>最近使用</th>
+                    <th>过期时间</th>
+                    <th>操作</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {tokens.map((token) => (
+                    <tr key={token.id}>
+                      <td>{token.name}</td>
+                      <td className="profile-login-ip">{token.prefix}…</td>
+                      <td>{token.scopes}</td>
+                      <td>
+                        <span className={`badge ${token.active ? 'badge-green' : 'badge-gray'}`}>{token.status}</span>
+                      </td>
+                      <td className="muted">{token.lastUsedAt || '—'}</td>
+                      <td className="muted">{token.expiresAt || '永不过期'}</td>
+                      <td>
+                        {token.active ? (
+                          <button className="btn btn-sm" onClick={() => revokeToken(token)}>
+                            <Trash2 size={13} /> 吊销
+                          </button>
+                        ) : (
+                          <span className="muted">—</span>
+                        )}
+                      </td>
                     </tr>
                   ))}
                 </tbody>

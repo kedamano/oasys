@@ -422,6 +422,20 @@ src/main/resources/static/css/ai-assistant.css                        # 增强
    - 在任务、审批、通知、联系人、邮件、便签、讨论、计划、文件之外，新增知识库（按角色过滤）、会议、日程、流程模板四组结果，⌘K 命令面板同步展示。
 4. **测试**：新增 `WorkflowGenerationServiceTest`（11 个用例：请假追加阈值、采购区间分支、否则默认分支、依次审批与抄送、具体审批人、LLM 草稿采用、别名与名称目标修复、不支持节点旁路、悬空审批节点修复、无效草稿降级、空描述拒绝）与 `MailAssistantServiceTest`（5 个用例：规则摘要与待办/截止日期、无待办邮件、LLM 分析、LLM 失败降级、邮件不存在），后端单测总数 118。
 
+### 4.27 开放 API、个人访问令牌与操作审计日志（本次追加）
+
+1. **开放 API（`/api/open/v1/**`）**（`OpenApiController` + `ApiTokenService`）
+   - 个人访问令牌：`ai_api_token` 表（用户、名称、前缀、SHA-256 哈希、权限范围、过期时间、最近使用、吊销时间）；令牌格式 `oasys_pat_` + 32 字节随机数 Base64URL，明文只在创建时返回一次；权限范围 `read` / `write` / `approve`（勾选写入或审批自动包含读取），有效期 30 / 90 / 365 天或永不过期。
+   - 认证：`Authorization: Bearer <token>`；缺失、格式错误、无效、已吊销、已过期、账号冻结返回 401；权限不足返回 403；每次成功认证更新 `last_used_at`。
+   - 接口：`GET /openapi.json`（OpenAPI 3.0 文档）、`GET /me`、`GET /tasks`、`POST /tasks`、`GET /approvals/pending`、`GET /approvals/mine`、`POST /approvals/{id}/approve`、`GET /notices`、`GET /schedules`、`POST /schedules`、`GET /contacts`；全部委托给 AI 助理同款领域工具（`get_my_profile`、`get_my_tasks`、`create_task`、`get_pending_approvals`、`get_my_processes`、`approve_process`、`search_notices`、`get_my_schedule`、`create_schedule`、`search_contacts`），保证业务规则、权限与副作用一致。
+   - 会话拦截器排除 `/api/open/**`，开放接口不依赖浏览器会话；令牌创建/吊销入口在「个人中心 → 个人访问令牌（开放 API）」，文档见 `docs/open-api.md`。
+2. **操作审计日志**（`OperationLogService` + `ai_operation_log` 表）
+   - 记录字段：操作人（ID 与姓名）、模块、动作、对象、详情、IP（支持 `X-Forwarded-For` / `X-Real-IP`）、时间；字段超长自动截断，记录失败不影响业务。
+   - 覆盖范围：用户管理（创建/更新/冻结/解冻/删除）、部门管理、职位管理、角色管理、工具权限（保存/重置）、流程模板（创建/更新/删除/发布版本/回滚版本/迁移实例）、流程实例（批量终止/批量转办）、提示词版本（创建/更新/删除）、API 令牌（创建/吊销）。
+   - 查询：`GET /api/workspace/admin/operation-logs`（仅管理员），支持模块筛选、关键词搜索（操作人/动作/对象/详情）与分页；前端「系统管理 → 操作审计」页签展示。
+3. **顺带修复**：角色创建/更新时 `role_value` 按整数解析，避免非数字输入触发 500。
+4. **测试**：新增 `ApiTokenServiceTest`（8 个用例：创建与权限归一化、默认只读与未命名、认证与最近使用、缺失/无效令牌、吊销、过期、冻结账号、列表状态）与 `OperationLogServiceTest`（4 个用例：记录与操作人、超长截断、数据库异常容错、筛选分页与模块列表），后端单测总数 130。
+
 ## 5. 后续路线图
 
 ### Phase 2：从「能查能办」到「懂业务」（建议 2–4 周）
@@ -458,10 +472,10 @@ src/main/resources/static/css/ai-assistant.css                        # 增强
 
 ### Phase 4：平台化与现代化（建议 8–12 周）
 
-1. **API-first**：把领域能力沉淀为 REST/OpenAPI，前端、Agent、第三方系统共用。
+1. **API-first** ✅ 已落地：开放 API（`/api/open/v1/**`）+ OpenAPI 3.0 文档 + 个人访问令牌（read/write/approve、有效期、吊销），与前端、Agent 共用同一套领域工具。
 2. **模块化拆分**：按领域拆分模块（身份、流程、任务、日程、通知、知识），为微服务化做准备。
 3. **前端现代化**：SPA（Vue/React）或渐进式增强，组件化、实时通知（WebSocket/SSE）。
-4. **安全合规**：密码哈希（BCrypt）、CSRF、SQL 注入修复、密钥管理（KMS/Vault）、操作审计、数据脱敏。
+4. **安全合规** ⏳ 大部分落地：密码哈希（PBKDF2）、安全响应头与 CSP、统一异常、操作审计日志 ✅、敏感字段脱敏 ✅；CSRF 令牌与密钥管理（KMS/Vault）仍待做。
 5. **可观测性**：结构化日志、指标、链路追踪、AI 调用监控与告警。
 6. **AI 评测体系**：工具调用准确率、任务完成率、幻觉率、用户满意度、成本/延迟基线。
 
