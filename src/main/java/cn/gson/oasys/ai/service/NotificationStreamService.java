@@ -221,15 +221,17 @@ public class NotificationStreamService {
     }
 
     private Date toDate(Object value) {
-        if (value instanceof Timestamp) {
-            return new Date(((Timestamp) value).getTime());
-        }
-        if (value instanceof Date) {
-            return (Date) value;
-        }
+        java.time.LocalDateTime wall = null;
         if (value instanceof java.time.LocalDateTime) {
-            return Date.from(((java.time.LocalDateTime) value).atZone(java.time.ZoneId.of("Asia/Shanghai")).toInstant());
+            wall = (java.time.LocalDateTime) value;
+        } else if (value instanceof Timestamp) {
+            wall = ((Timestamp) value).toLocalDateTime();
+        } else if (value instanceof Date) {
+            wall = new Timestamp(((Date) value).getTime()).toLocalDateTime();
         }
-        return null;
+        if (wall == null) {
+            return null;
+        }
+        return Date.from(wall.atZone(java.time.ZoneId.of("Asia/Shanghai")).toInstant());
     }
 }
