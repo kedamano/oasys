@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { CalendarDays, Clock, Plus, Sparkles } from 'lucide-react';
+import { CalendarDays, Clock, Download, Plus, Sparkles } from 'lucide-react';
 import { api } from '../api';
 import { useToast } from '../components/Toast';
 import { Modal } from '../components/Modal';
@@ -39,6 +39,45 @@ export function Schedule() {
     remind: false,
   });
   const [errors, setErrors] = useState<FieldErrors>({});
+  const [icsOpen, setIcsOpen] = useState(false);
+  const [icsLoading, setIcsLoading] = useState(false);
+  const [icsUrl, setIcsUrl] = useState('');
+  const [icsExpires, setIcsExpires] = useState('');
+
+  const openIcs = () => {
+    setIcsUrl('');
+    setIcsExpires('');
+    setIcsOpen(true);
+  };
+
+  const generateIcs = async () => {
+    if (icsLoading) return;
+    setIcsLoading(true);
+    try {
+      const response = await api.calendarSubscription();
+      if (!response.success) {
+        toast(response.message || '生成订阅地址失败', 'error');
+        return;
+      }
+      setIcsUrl(response.url);
+      setIcsExpires(response.expiresAt || '');
+      toast(response.message || '订阅地址已生成', 'success');
+    } catch (error: any) {
+      toast(error?.message || '生成订阅地址失败', 'error');
+    } finally {
+      setIcsLoading(false);
+    }
+  };
+
+  const copyIcs = async () => {
+    if (!icsUrl) return;
+    try {
+      await navigator.clipboard.writeText(`${window.location.origin}${icsUrl}`);
+      toast('订阅地址已复制', 'success');
+    } catch {
+      toast('复制失败，请手动选择输入框内容复制', 'error');
+    }
+  };
 
   const openModal = () => {
     setForm({ title: '', start_time: defaultStart(), end_time: defaultEnd(), description: '', priority: '一般', remind: false });
@@ -152,9 +191,14 @@ export function Schedule() {
           <h1 className="page-title">日程</h1>
           <div className="page-desc">{range ? `当前范围：${range}` : '未来 7 天的日程安排'}</div>
         </div>
-        <button className="btn btn-primary" onClick={openModal}>
-          <Plus size={14} /> 新建日程
-        </button>
+        <div className="row">
+          <button className="btn" onClick={openIcs}>
+            <CalendarDays size={14} /> 订阅日历
+          </button>
+          <button className="btn btn-primary" onClick={openModal}>
+            <Plus size={14} /> 新建日程
+          </button>
+        </div>
       </div>
 
       {loading ? (
@@ -308,6 +352,61 @@ export function Schedule() {
                 <span className="secondary">开启日程提醒</span>
               </label>
             </Field>
+          </div>
+        </Modal>
+      )}
+
+      {icsOpen && (
+        <Modal
+          title="订阅日历（ICS）"
+          onClose={() => setIcsOpen(false)}
+          footer={
+            <button className="btn" onClick={() => setIcsOpen(false)}>
+              关闭
+            </button>
+          }
+        >
+          <div className="stack">
+            <div className="secondary">
+              把个人日程、共享日程与会议同步到 Outlook、Apple 日历、Google 日历等客户端。
+            </div>
+            <div className="row">
+              <a className="btn" href="/api/workspace/calendar.ics?download=1" download>
+                <Download size={14} /> 下载 .ics 文件
+              </a>
+              <span className="secondary">下载后可直接导入日历客户端</span>
+            </div>
+            <div className="card">
+              <div className="card-body stack">
+                <div className="card-title">订阅地址（自动刷新）</div>
+                <div className="secondary">
+                  生成只读令牌作为订阅地址，日历客户端会定时拉取最新日程；重新生成后旧地址立即失效。
+                </div>
+                {icsUrl ? (
+                  <>
+                    <input
+                      className="input"
+                      readOnly
+                      value={`${window.location.origin}${icsUrl}`}
+                      onFocus={(event) => event.target.select()}
+                    />
+                    <div className="row">
+                      <button className="btn btn-primary btn-sm" onClick={copyIcs}>
+                        复制订阅地址
+                      </button>
+                      {icsExpires && <span className="secondary">有效期至 {icsExpires}</span>}
+                    </div>
+                  </>
+                ) : (
+                  <div className="row">
+                    <button className="btn btn-primary" onClick={generateIcs} disabled={icsLoading}>
+                      {icsLoading ? '生成中...' : '生成订阅地址'}
+                    </button>
+                    <span className="secondary">使用个人访问令牌（只读，365 天有效）</span>
+                  </div>
+                )}
+              </div>
+            </div>
           </div>
         </Modal>
       )}

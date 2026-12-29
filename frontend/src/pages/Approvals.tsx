@@ -9,6 +9,7 @@ import {
   CheckSquare,
   ClipboardCheck,
   Clock,
+  Download,
   FileText,
   GitBranch,
   History,
@@ -1100,6 +1101,13 @@ export function Approvals() {
           <div className="page-desc">待我审批 {pending.length} 条 · 我发起的 {mine.length} 条</div>
         </div>
         <div className="row">
+          <a
+            className="btn"
+            href={`/api/workspace/export/approvals?scope=${tab === 'mine' ? 'mine' : 'pending'}`}
+            download
+          >
+            <Download size={14} /> 导出 CSV
+          </a>
           <button className="btn btn-primary" onClick={openSmartForm}>
             <Sparkles size={14} /> 智能填单
           </button>

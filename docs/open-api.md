@@ -100,7 +100,41 @@ curl -X POST https://oa.example.com/api/open/v1/approvals/83/approve \
 
 审批会走与页面相同的审批工具：关闭其余待办、写入审批意见、推进可视化工作流节点、记录存证链并通知申请人。
 
-## 6. 安全建议
+## 6. 日历订阅（ICS）与数据导出
+
+### 6.1 日历订阅地址
+
+在「日程 → 订阅日历」点击「生成订阅地址」，系统会创建一个只读（`read`）且有效期 365 天的个人访问令牌（名称「日历订阅」），并返回订阅地址：
+
+```
+https://oa.example.com/api/calendar/feed.ics?token=oasys_pat_xxxxxxxx
+```
+
+- 该地址无需登录会话，可直接填入 Outlook、Apple 日历、Google 日历的「订阅日历 / 通过 URL 添加日历」。
+- 每次生成都会吊销旧的「日历订阅」令牌，旧地址立即失效；可在「个人中心 → 个人访问令牌」查看或吊销。
+- 输出内容为 RFC 5545 iCalendar：个人日程、共享日程与本人组织/参会的会议，时间统一为 UTC（`Asia/Shanghai` 换算），客户端按 `REFRESH-INTERVAL:PT1H` 定时拉取。
+- 令牌无效、已吊销或已过期时返回 `401` JSON，客户端会保留上次成功拉取的日历。
+
+```bash
+# 用已有只读令牌手动验证订阅输出
+curl "https://oa.example.com/api/calendar/feed.ics?token=$OASYS_TOKEN" | head -20
+```
+
+### 6.2 CSV 导出接口（会话认证）
+
+以下接口使用浏览器会话（Cookie）认证，由前端「导出 CSV」按钮调用，也可在同源页面内直接访问：
+
+| 接口 | 说明 |
+|------|------|
+| `GET /api/workspace/export/tasks?status=` | 我的任务（我发布的 + 我负责的），`status` 支持 `全部` / `未完成` 或具体状态名 |
+| `GET /api/workspace/export/approvals?scope=pending&status=` | 待我审批的申请 |
+| `GET /api/workspace/export/approvals?scope=mine&status=` | 我发起的申请 |
+| `GET /api/workspace/export/done?type=&status=&keyword=&from=&to=` | 已办事项（我审批的 / 我发起的 / 已完成任务） |
+| `GET /api/workspace/calendar.ics?download=1` | 当前用户的日历 ICS 文件（`download=1` 以附件下载） |
+
+CSV 统一使用 UTF-8 BOM + CRLF 行尾，RFC 4180 转义，并对 `=` `+` `-` `@` 开头的单元格做公式注入中和。
+
+## 7. 安全建议
 
 - 为每个集成单独创建令牌并设置最短必要权限与有效期，不要共用令牌。
 - 令牌明文只显示一次，请保存在密钥管理系统中，不要写入代码仓库或日志。

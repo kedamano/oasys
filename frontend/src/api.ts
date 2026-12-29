@@ -122,6 +122,11 @@ async function request<T>(url: string, options?: RequestInit): Promise<T> {
 
 export const api = {
   me: () => request<MeResponse>('/api/workspace/me'),
+  calendarSubscription: () =>
+    request<{ success: boolean; url: string; expiresAt: string; scopes: string; message: string }>(
+      '/api/workspace/calendar/subscription',
+      { method: 'POST', body: JSON.stringify({}) },
+    ),
   overview: () => request<{ success: boolean; data: any; reminders: Reminder[] }>('/api/workspace/overview'),
   reminders: () => request<{ success: boolean; count: number; reminders: Reminder[] }>('/api/workspace/reminders'),
   tasks: (status?: string) =>

@@ -26,6 +26,7 @@ public class Interceptorconfig implements WebMvcConfigurer{
                     "/sw.js",
                     "/api/health",
                     "/api/open/**",
+                    "/api/calendar/**",
                     "/manifest.webmanifest",
                     "/favicon.ico",
                     "/error",

@@ -14,6 +14,7 @@ import {
   ChevronRight,
   ClipboardCheck,
   Clock,
+  Download,
   FileText,
   History,
   Inbox,
@@ -1267,13 +1268,26 @@ function DoneTab({ refreshKey }: { refreshKey: number }) {
         </button>
       </div>
 
-      <div className="mc-chips">
-        {types.map((item) => (
-          <button key={item.key} className={`mc-chip ${type === item.key ? 'active' : ''}`} onClick={() => setType(item.key)}>
-            {item.label}
-            <span className="mc-chip-count">{item.count}</span>
-          </button>
-        ))}
+      <div className="row-between">
+        <div className="mc-chips">
+          {types.map((item) => (
+            <button key={item.key} className={`mc-chip ${type === item.key ? 'active' : ''}`} onClick={() => setType(item.key)}>
+              {item.label}
+              <span className="mc-chip-count">{item.count}</span>
+            </button>
+          ))}
+        </div>
+        <a
+          className="btn btn-sm"
+          href={`/api/workspace/export/done?type=${encodeURIComponent(type)}${
+            status ? `&status=${encodeURIComponent(status)}` : ''
+          }${keyword ? `&keyword=${encodeURIComponent(keyword)}` : ''}${from ? `&from=${encodeURIComponent(from)}` : ''}${
+            to ? `&to=${encodeURIComponent(to)}` : ''
+          }`}
+          download
+        >
+          <Download size={14} /> 导出 CSV
+        </a>
       </div>
 
       <div className="toolbar" style={{ marginBottom: 0 }}>

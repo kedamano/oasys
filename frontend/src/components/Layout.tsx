@@ -38,6 +38,7 @@ import {
 } from 'lucide-react';
 import { api } from '../api';
 import { useWorkspace } from '../context';
+import { useToast } from './Toast';
 import type { MessageItem, Reminder } from '../types';
 import { CommandPalette } from './CommandPalette';
 
@@ -75,8 +76,12 @@ const PAGE_META: Record<string, { title: string; subtitle: string }> = {
 
 export function Layout() {
   const { me, theme, toggleTheme, refreshMe } = useWorkspace();
+  const { toast } = useToast();
   const location = useLocation();
   const navigate = useNavigate();
+  const [liveConnected, setLiveConnected] = useState(false);
+  const lastNoticeRef = useRef(0);
+  const userId = me?.user?.id;
   const [commandOpen, setCommandOpen] = useState(false);
   const [remindersOpen, setRemindersOpen] = useState(false);
   const [reminders, setReminders] = useState<Reminder[]>([]);
@@ -112,6 +117,48 @@ export function Layout() {
     document.addEventListener('mousedown', handler);
     return () => document.removeEventListener('mousedown', handler);
   }, []);
+
+  useEffect(() => {
+    if (!userId || typeof EventSource === 'undefined') {
+      return;
+    }
+    const source = new EventSource('/api/workspace/events');
+    const applySnapshot = (payload: any, announce: boolean) => {
+      const latestId = Number(payload?.latestNoticeId || 0);
+      const previous = lastNoticeRef.current;
+      if (latestId > 0) {
+        if (announce && previous > 0 && latestId > previous && payload?.latestNoticeTitle) {
+          toast(`新通知：${payload.latestNoticeTitle}`, 'info');
+        }
+        lastNoticeRef.current = Math.max(previous, latestId);
+      }
+    };
+    source.addEventListener('connected', (event) => {
+      setLiveConnected(true);
+      try {
+        applySnapshot(JSON.parse((event as MessageEvent).data), false);
+      } catch {
+        // ignore malformed payload
+      }
+      refreshMe();
+    });
+    source.addEventListener('update', (event) => {
+      setLiveConnected(true);
+      try {
+        applySnapshot(JSON.parse((event as MessageEvent).data), true);
+      } catch {
+        // ignore malformed payload
+      }
+      refreshMe();
+    });
+    source.addEventListener('ping', () => setLiveConnected(true));
+    source.onopen = () => setLiveConnected(true);
+    source.onerror = () => setLiveConnected(false);
+    return () => {
+      source.close();
+      setLiveConnected(false);
+    };
+  }, [userId, refreshMe, toast]);
 
   const openBell = async () => {
     const next = !remindersOpen;
@@ -298,8 +345,14 @@ export function Layout() {
             <kbd>⌘K</kbd>
           </button>
           <div className="topbar-actions" ref={actionsRef}>
-            <button className="icon-btn" onClick={openBell} aria-label="消息与提醒">
+            <button
+              className="icon-btn"
+              onClick={openBell}
+              aria-label="消息与提醒"
+              title={liveConnected ? '实时通知已连接' : '实时通知连接中...'}
+            >
               <Bell size={17} />
+              {liveConnected && <span className="live-dot" />}
               {!!(counts?.unreadMessages ?? counts?.unreadNotices) && (
                 <span className="icon-count">{Math.min(99, counts?.unreadMessages ?? counts?.unreadNotices ?? 0)}</span>
               )}

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { AlertTriangle, CheckSquare, Clock, Plus, Search, Sparkles, User } from 'lucide-react';
+import { AlertTriangle, CheckSquare, Clock, Download, Plus, Search, Sparkles, User } from 'lucide-react';
 import { api } from '../api';
 import { useWorkspace } from '../context';
 import { useToast } from '../components/Toast';
@@ -166,9 +166,18 @@ export function Tasks() {
           <h1 className="page-title">任务</h1>
           <div className="page-desc">共 {total} 条相关任务 · 未完成 {openCount} 条</div>
         </div>
-        <button className="btn btn-primary" onClick={openModal}>
-          <Plus size={14} /> 新建任务
-        </button>
+        <div className="row">
+          <a
+            className="btn"
+            href={`/api/workspace/export/tasks${tab === '全部' ? '' : `?status=${encodeURIComponent(tab)}`}`}
+            download
+          >
+            <Download size={14} /> 导出 CSV
+          </a>
+          <button className="btn btn-primary" onClick={openModal}>
+            <Plus size={14} /> 新建任务
+          </button>
+        </div>
       </div>
 
       <div className="tabs">

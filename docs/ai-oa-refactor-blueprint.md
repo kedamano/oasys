@@ -436,6 +436,25 @@ src/main/resources/static/css/ai-assistant.css                        # 增强
 3. **顺带修复**：角色创建/更新时 `role_value` 按整数解析，避免非数字输入触发 500。
 4. **测试**：新增 `ApiTokenServiceTest`（8 个用例：创建与权限归一化、默认只读与未命名、认证与最近使用、缺失/无效令牌、吊销、过期、冻结账号、列表状态）与 `OperationLogServiceTest`（4 个用例：记录与操作人、超长截断、数据库异常容错、筛选分页与模块列表），后端单测总数 130。
 
+### 4.28 实时通知推送（SSE）、CSV 导出与日历 ICS 订阅（本次追加）
+
+1. **实时通知推送**（`NotificationStreamService` + `NotificationStreamController` + `GET /api/workspace/events`）
+   - `SseEmitter` 注册表按用户维护连接（30 分钟超时，`EventSource` 到期自动重连）；订阅时立即推送 `connected` 事件与完整快照。
+   - `@Scheduled(fixedDelayString = "${ai.stream.poll-ms:5000}")` 定时比较每用户快照指纹（未读通知数、待办任务数、待审批数、逾期任务数、最新通知 ID），仅在变化时推送 `update` 事件；空闲连接每 25 秒发送 `ping` 心跳，发送失败自动摘除连接并清理用户状态。
+   - 快照复用 `BriefingService.collect` 与顶栏 `me()` 相同的统计口径（未读通知、待办任务、待审批、逾期任务），并附带最新通知标题与时间，保证实时角标与 `me()` 完全一致。
+   - 前端 `Layout` 在登录后建立 `EventSource('/api/workspace/events')`：收到 `connected`/`update` 调用 `refreshMe()` 刷新侧边栏与铃铛角标；当 `latestNoticeId` 比上次更大时弹出「新通知：<标题>」toast；铃铛右下角以绿色呼吸圆点表示实时连接状态（`title` 提示「实时通知已连接」）。
+2. **CSV 导出**（`ExportService` + `ExportController` + `CsvUtil`）
+   - 接口：`GET /api/workspace/export/tasks?status=`、`GET /api/workspace/export/approvals?scope=pending|mine&status=`、`GET /api/workspace/export/done?type=&status=&keyword=&from=&to=`。
+   - 输出 RFC 4180 转义（逗号、分号、引号、换行自动加引号并双写引号）、UTF-8 BOM 与 CRLF 行尾（Excel / WPS 直接打开不乱码），并对以 `=` `+` `-` `@` 开头的单元格做公式注入中和（前置 `'`）。
+   - 任务导出与 `get_my_tasks` 同口径（我发布的 + 我负责的，支持全部/未完成/各状态筛选）；审批导出区分「待我审批」（`aoa_reviewed` 待审 + 流程开启）与「我发起的」；已办导出复用消息中心 `done()` 分页聚合（我审批的 / 我发起的 / 已完成任务），自动翻页拉全量。
+   - 响应带 `Content-Disposition: attachment; filename="tasks.csv"; filename*=UTF-8''...`；前端在任务、审批、已办三处页面头部/筛选行提供「导出 CSV」按钮，导出参数与当前筛选保持一致。
+3. **日历 ICS 订阅**（`ExportService.calendarIcs` + `CalendarFeedController`）
+   - `GET /api/workspace/calendar.ics?download=1`（会话）：输出个人日程、共享日程（`aoa_schedule_user`）与本人组织/参会的会议（`ai_meeting`），遵循 RFC 5545：UTC 时间、`UID`/`DTSTAMP`/`SUMMARY`/`DESCRIPTION`/`LOCATION`、文本转义、75 字节折行、`REFRESH-INTERVAL:PT1H`。
+   - `POST /api/workspace/calendar/subscription`（会话）：轮换名为「日历订阅」的只读个人访问令牌（365 天有效，旧令牌自动吊销），返回 `/api/calendar/feed.ics?token=oasys_pat_...` 订阅地址，并写入操作审计。
+   - `GET /api/calendar/feed.ics?token=...`（无需会话，拦截器排除 `/api/calendar/**`）：校验令牌有效性与 `read` 权限，失效返回 401 JSON 提示；供 Outlook / Apple 日历 / Google 日历定时拉取。
+   - 前端「日程」页头部新增「订阅日历」按钮，弹窗内提供「下载 .ics 文件」与「生成订阅地址 → 复制订阅地址（含有效期提示）」。
+4. **测试**：新增 `ExportServiceTest`（8 个用例：CSV 转义、公式中和、BOM 与 CRLF、任务导出筛选与转义、待审批/我发起的审批导出、已办分页聚合、ICS 内容与折行、任务状态筛选语义）与 `NotificationStreamServiceTest`（6 个用例：订阅推送初始快照、仅变化时推送 update、新通知触发 update、发送失败摘除连接、统计失败降级、指纹仅随业务字段变化），后端单测总数 144。
+
 ## 5. 后续路线图
 
 ### Phase 2：从「能查能办」到「懂业务」（建议 2–4 周）
@@ -474,7 +493,7 @@ src/main/resources/static/css/ai-assistant.css                        # 增强
 
 1. **API-first** ✅ 已落地：开放 API（`/api/open/v1/**`）+ OpenAPI 3.0 文档 + 个人访问令牌（read/write/approve、有效期、吊销），与前端、Agent 共用同一套领域工具。
 2. **模块化拆分**：按领域拆分模块（身份、流程、任务、日程、通知、知识），为微服务化做准备。
-3. **前端现代化**：SPA（Vue/React）或渐进式增强，组件化、实时通知（WebSocket/SSE）。
+3. **前端现代化** ✅ 大部分落地：SPA（React + Vite）组件化、设计系统与双主题、实时通知（SSE 角标与通知推送）✅；WebSocket 双向通道与移动端小程序仍待做。
 4. **安全合规** ⏳ 大部分落地：密码哈希（PBKDF2）、安全响应头与 CSP、统一异常、操作审计日志 ✅、敏感字段脱敏 ✅；CSRF 令牌与密钥管理（KMS/Vault）仍待做。
 5. **可观测性**：结构化日志、指标、链路追踪、AI 调用监控与告警。
 6. **AI 评测体系**：工具调用准确率、任务完成率、幻觉率、用户满意度、成本/延迟基线。
