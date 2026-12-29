@@ -1983,13 +1983,16 @@ public class WorkflowService {
 
     @Scheduled(fixedDelayString = "${ai.workflow.timeout-scan-ms:60000}")
     public void scanTimeouts() {
+        long start = System.currentTimeMillis();
         try {
             Map<String, Object> result = processTimeouts();
             long processed = result.get("processed") == null ? 0 : ((Number) result.get("processed")).longValue();
+            JobRuns.mark("工作流超时扫描", true, "处理超时任务 " + processed + " 项", System.currentTimeMillis() - start);
             if (processed > 0) {
                 logger.info("Workflow timeout scan processed {} tasks", processed);
             }
         } catch (Exception e) {
+            JobRuns.mark("工作流超时扫描", false, e.getMessage(), System.currentTimeMillis() - start);
             logger.warn("Workflow timeout scan failed: {}", e.getMessage());
         }
     }

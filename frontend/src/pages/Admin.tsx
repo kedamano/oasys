@@ -1,7 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
+  Activity,
+  AlertTriangle,
   Building2,
   Clock,
+  Cpu,
+  Database,
   History,
   ListTree,
   Loader2,
@@ -11,8 +15,10 @@ import {
   RefreshCw,
   Search,
   ShieldCheck,
+  Server,
   SlidersHorizontal,
   Tags,
+  Timer,
   Trash2,
   Unlock,
   UserCog,
@@ -33,10 +39,11 @@ import type {
   AdminType,
   AdminUser,
   OperationLogResponse,
+  SystemStatus,
   ToolPermissionData,
 } from '../types';
 
-type TabKey = 'users' | 'depts' | 'positions' | 'roles' | 'menus' | 'statuses' | 'types' | 'logs' | 'tools' | 'oplogs';
+type TabKey = 'users' | 'depts' | 'positions' | 'roles' | 'menus' | 'statuses' | 'types' | 'logs' | 'tools' | 'oplogs' | 'sysmon';
 
 const TABS: { key: TabKey; label: string; icon: any }[] = [
   { key: 'users', label: '用户管理', icon: Users },
@@ -49,6 +56,7 @@ const TABS: { key: TabKey; label: string; icon: any }[] = [
   { key: 'logs', label: '登录日志', icon: Clock },
   { key: 'tools', label: '工具权限', icon: SlidersHorizontal },
   { key: 'oplogs', label: '操作审计', icon: History },
+  { key: 'sysmon', label: '系统监控', icon: Activity },
 ];
 
 export function Admin() {
@@ -68,6 +76,7 @@ export function Admin() {
   const [logs, setLogs] = useState<AdminLogs>({ logins: [], logs: [] });
   const [toolPerms, setToolPerms] = useState<ToolPermissionData | null>(null);
   const [opLogs, setOpLogs] = useState<OperationLogResponse | null>(null);
+  const [sysStatus, setSysStatus] = useState<SystemStatus | null>(null);
   const [opModule, setOpModule] = useState('');
   const [opKeyword, setOpKeyword] = useState('');
   const [opPage, setOpPage] = useState(1);
@@ -188,6 +197,16 @@ export function Admin() {
               break;
             }
             setOpLogs(response);
+            break;
+          }
+          case 'sysmon': {
+            const response = await api.systemStatus();
+            if (!response.success) {
+              setDenied(response.message || '无权限访问管理后台');
+              setSysStatus(null);
+              break;
+            }
+            setSysStatus(response);
             break;
           }
           case 'tools': {
@@ -790,6 +809,197 @@ export function Admin() {
                 </button>
               </div>
             )}
+          </div>
+        );
+      }
+      case 'sysmon': {
+        if (!sysStatus) {
+          return null;
+        }
+        const { app, db, realtime, ai, jobs, logs } = sysStatus;
+        const countEntries: { key: string; label: string }[] = [
+          { key: 'users', label: '用户' },
+          { key: 'processes', label: '流程' },
+          { key: 'tasks', label: '任务' },
+          { key: 'notices', label: '通知' },
+          { key: 'conversations', label: 'AI 会话' },
+          { key: 'toolAudits', label: '工具调用' },
+        ];
+        return (
+          <div className="card-body stack">
+            <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+              <span className="badge badge-green">
+                <Server size={12} style={{ verticalAlign: -2, marginRight: 4 }} /> 服务运行中 · {app.uptimeText}
+              </span>
+              <span className="badge badge-gray">版本 {app.version}</span>
+              <span className="badge badge-gray">{app.os}</span>
+              <span className="badge badge-gray">Java {app.javaVersion}</span>
+              <span className="badge badge-gray">{app.processors} 核 · {app.threadCount} 线程</span>
+              <span className="muted" style={{ fontSize: 12 }}>
+                采集时间 {sysStatus.generatedAt}
+              </span>
+            </div>
+
+            <div className="stat-grid">
+              <div className="card stat-card">
+                <div className="stat-label">
+                  <Cpu size={14} /> 堆内存
+                </div>
+                <div className="stat-value">
+                  {app.heapUsedMb} / {app.heapMaxMb} MB
+                </div>
+                <div className="stat-hint">
+                  已使用 {app.heapUsedPercent}% · 启动于 {app.startedAt}
+                </div>
+                <div
+                  style={{
+                    height: 6,
+                    borderRadius: 3,
+                    background: 'var(--bg-inset)',
+                    overflow: 'hidden',
+                    marginTop: 8,
+                  }}
+                >
+                  <div
+                    style={{
+                      width: `${Math.min(100, Math.max(0, app.heapUsedPercent))}%`,
+                      height: '100%',
+                      background: app.heapUsedPercent >= 85 ? 'var(--danger)' : app.heapUsedPercent >= 65 ? '#d4a72c' : 'var(--success)',
+                    }}
+                  />
+                </div>
+              </div>
+              <div className="card stat-card">
+                <div className="stat-label">
+                  <Database size={14} /> 数据库
+                </div>
+                <div className="stat-value">{db.ok ? `${db.latencyMs} ms` : '异常'}</div>
+                <div className="stat-hint">
+                  {db.ok ? `连通正常 · 用户 ${db.counts.users ?? '—'} · 流程 ${db.counts.processes ?? '—'}` : db.error || '连接失败'}
+                </div>
+              </div>
+              <div className="card stat-card">
+                <div className="stat-label">
+                  <Activity size={14} /> 实时连接
+                </div>
+                <div className="stat-value">{realtime.sseUsers} 人</div>
+                <div className="stat-hint">{realtime.sseConnections} 个 SSE 长连接在线</div>
+              </div>
+              <div className="card stat-card">
+                <div className="stat-label">
+                  <Timer size={14} /> AI 今日用量
+                </div>
+                <div className="stat-value">{ai.todayCalls} 次</div>
+                <div className="stat-hint">
+                  {ai.todayTokens} tokens · 成功率 {ai.todaySuccessRate}% · 累计 {ai.totalCalls} 次
+                </div>
+              </div>
+            </div>
+
+            <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
+              {countEntries.map((item) => (
+                <span key={item.key} className="badge badge-gray">
+                  {item.label} {db.counts[item.key] ?? '—'}
+                </span>
+              ))}
+              {ai.lastCallAt && <span className="badge badge-blue">最近 AI 调用 {ai.lastCallAt}</span>}
+            </div>
+
+            <div>
+              <div className="card-title" style={{ marginBottom: 8 }}>
+                <Timer size={15} /> 定时任务
+              </div>
+              <div className="profile-login-table-wrap">
+                <table className="profile-login-table">
+                  <thead>
+                    <tr>
+                      <th>任务</th>
+                      <th>调度</th>
+                      <th>最近运行</th>
+                      <th>状态</th>
+                      <th>结果</th>
+                      <th>耗时</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {jobs.map((job) => (
+                      <tr key={job.name}>
+                        <td>
+                          <div>{job.name}</div>
+                          <div className="muted" style={{ fontSize: 12 }}>
+                            {job.description}
+                          </div>
+                        </td>
+                        <td className="muted">{job.schedule}</td>
+                        <td className="muted" style={{ whiteSpace: 'nowrap' }}>
+                          {job.ran ? job.lastRunAt : '—'}
+                        </td>
+                        <td>
+                          {job.ran ? (
+                            <span className={`badge ${job.ok ? 'badge-green' : 'badge-red'}`}>{job.ok ? '成功' : '失败'}</span>
+                          ) : (
+                            <span className="badge badge-gray">尚未执行</span>
+                          )}
+                        </td>
+                        <td className="muted" style={{ maxWidth: 260 }}>
+                          {job.ran ? job.detail || '—' : '—'}
+                        </td>
+                        <td className="muted" style={{ whiteSpace: 'nowrap' }}>
+                          {job.ran && job.durationMs > 0 ? `${job.durationMs} ms` : '—'}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div>
+              <div className="card-title" style={{ marginBottom: 8 }}>
+                <AlertTriangle size={15} /> 最近告警日志
+                <span className="badge badge-gray" style={{ marginLeft: 8 }}>
+                  {logs.length} 条
+                </span>
+              </div>
+              {logs.length === 0 ? (
+                <div className="empty">
+                  <div className="empty-icon">
+                    <AlertTriangle size={20} />
+                  </div>
+                  <div className="empty-title">暂无告警</div>
+                  <div className="empty-desc">服务启动以来的 WARN / ERROR 日志会显示在这里，最多保留最近 50 条</div>
+                </div>
+              ) : (
+                <div className="profile-login-table-wrap">
+                  <table className="profile-login-table">
+                    <thead>
+                      <tr>
+                        <th>时间</th>
+                        <th>级别</th>
+                        <th>来源</th>
+                        <th>内容</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {logs.map((log, index) => (
+                        <tr key={`${log.time}-${index}`}>
+                          <td className="muted" style={{ whiteSpace: 'nowrap' }}>
+                            {log.time}
+                          </td>
+                          <td>
+                            <span className={`badge ${log.level === 'ERROR' ? 'badge-red' : 'badge-yellow'}`}>{log.level}</span>
+                          </td>
+                          <td className="muted">{log.logger || '—'}</td>
+                          <td className="muted" style={{ maxWidth: 420 }}>
+                            {log.message}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
           </div>
         );
       }

@@ -455,6 +455,20 @@ src/main/resources/static/css/ai-assistant.css                        # 增强
    - 前端「日程」页头部新增「订阅日历」按钮，弹窗内提供「下载 .ics 文件」与「生成订阅地址 → 复制订阅地址（含有效期提示）」。
 4. **测试**：新增 `ExportServiceTest`（8 个用例：CSV 转义、公式中和、BOM 与 CRLF、任务导出筛选与转义、待审批/我发起的审批导出、已办分页聚合、ICS 内容与折行、任务状态筛选语义）与 `NotificationStreamServiceTest`（6 个用例：订阅推送初始快照、仅变化时推送 update、新通知触发 update、发送失败摘除连接、统计失败降级、指纹仅随业务字段变化），后端单测总数 144。
 
+### 4.29 AI 个人长期记忆与系统监控（本次追加）
+
+1. **AI 个人长期记忆**（`MemoryService` + `MemoryController` + `ListMemoriesTool` / `SaveMemoryTool`）
+   - 表 `ai_user_memory`（`SchemaMigration` 幂等创建）：用户、内容、来源（`manual` / `assistant`）、创建/更新时间，按 `(user_id, updated_at)` 建索引；每人最多 50 条、单条 200 字，空白压缩、重复内容自动去重并刷新时间，所有读写按 `user_id` 归属校验。
+   - 工具：只读 `list_my_memories`（查看长期记忆）与写工具 `save_memory`（需用户确认，`describeAction` 生成「保存长期记忆：<内容>」确认摘要）；写入时来源标记为「AI 助理」。
+   - 提示词注入：`AiAgentService.runLoop` 每轮对话把最近 10 条记忆（总长 ≤ 1000 字）作为「用户长期记忆」区块追加到系统提示词末尾，要求模型自然参考且不得编造；无记忆或数据库异常时静默跳过。
+   - 接口：`GET /api/workspace/memories`、`POST /api/workspace/memories`、`DELETE /api/workspace/memories/{id}`、`DELETE /api/workspace/memories`；前端「个人中心 → AI 记忆」卡片支持新增（回车提交、必填与 200 字校验）、列表（内容 / 来源徽标 / 更新时间）、单条删除与清空全部。
+2. **系统监控与可观测性**（`SystemMonitorService` + `SystemMonitorController` + `JobRuns` + `LogBuffer` + `LogBufferAppender`）
+   - `GET /api/workspace/admin/system-status`（仅 `role_id <= 4` 管理员）：应用信息（运行时长、启动时间、版本、Java/OS、CPU 核数、线程数、堆内存已用/最大/占比）、数据库（`SELECT 1` 连通性、查询延迟、用户/流程/任务/通知/AI 会话/工具调用数据量）、实时连接（`NotificationStreamService` 在线用户数与 SSE 连接数）、AI 今日用量（调用次数、Token、成功率、成本、最近调用时间与累计调用）、定时任务列表与最近告警日志。
+   - 定时任务可观测：`JobRuns` 内存注册表记录每个任务最近运行时间、成功/失败、结果摘要与耗时；`PushService`（每日简报推送、待办提醒推送）、`CollectService`（智能采集）、`WorkflowService`（工作流超时扫描）与 `NotificationStreamService`（实时通知轮询）均已埋点，未运行的任务显示「尚未执行」。
+   - 告警日志缓冲：`LogBuffer` 环形缓冲保留最近 50 条 WARN/ERROR 日志（时间、级别、短类名、截断消息），Logback `LogBufferAppender` 挂在 root 上采集，应用内异常写入不影响日志系统。
+   - 前端「系统管理 → 系统监控」页签：顶部状态徽标（运行中/版本/OS/Java/核数与线程/采集时间）、四张统计卡（堆内存含进度条、数据库延迟、实时连接、AI 今日用量）、关键数据量徽标、定时任务表格（任务/调度/最近运行/状态/结果/耗时）与最近告警日志表格，空态说明保留条数。
+3. **测试**：新增 `MemoryServiceTest`（9 个用例：空值与超长校验、空白压缩与默认来源、去重、50 条上限、归属校验删除与清空、列表来源标签与时间格式、提示词块为空/格式化、最多 10 条、数据库异常降级）、`SystemMonitorServiceTest`（5 个用例：全部分区字段、任务运行记录展示、数据库故障降级、告警日志展示、运行时长文案）、`LogBufferTest`（4 个用例：级别过滤、倒序与短类名、容量与条数上限、消息截断与换行归一）与 `JobRunsTest`（3 个用例：记录与未知任务、覆盖与截断、空名称忽略），后端单测总数 165。
+
 ## 5. 后续路线图
 
 ### Phase 2：从「能查能办」到「懂业务」（建议 2–4 周）
@@ -495,7 +509,7 @@ src/main/resources/static/css/ai-assistant.css                        # 增强
 2. **模块化拆分**：按领域拆分模块（身份、流程、任务、日程、通知、知识），为微服务化做准备。
 3. **前端现代化** ✅ 大部分落地：SPA（React + Vite）组件化、设计系统与双主题、实时通知（SSE 角标与通知推送）✅；WebSocket 双向通道与移动端小程序仍待做。
 4. **安全合规** ⏳ 大部分落地：密码哈希（PBKDF2）、安全响应头与 CSP、统一异常、操作审计日志 ✅、敏感字段脱敏 ✅；CSRF 令牌与密钥管理（KMS/Vault）仍待做。
-5. **可观测性**：结构化日志、指标、链路追踪、AI 调用监控与告警。
+5. **可观测性** ✅ 基础版已落地：管理后台系统监控（JVM / 数据库 / SSE / AI 用量 / 定时任务最近运行 / 告警日志缓冲）；Prometheus 指标导出、链路追踪与告警通知仍待做。
 6. **AI 评测体系**：工具调用准确率、任务完成率、幻觉率、用户满意度、成本/延迟基线。
 
 ---

@@ -65,7 +65,9 @@ public class NotificationStreamService {
 
     @Scheduled(fixedDelayString = "${ai.stream.poll-ms:5000}", initialDelayString = "${ai.stream.poll-ms:5000}")
     public void poll() {
+        long start = System.currentTimeMillis();
         if (emitters.isEmpty()) {
+            JobRuns.mark("实时通知轮询", true, "当前无在线连接", 0);
             return;
         }
         long now = System.currentTimeMillis();
@@ -98,10 +100,19 @@ public class NotificationStreamService {
                 }
             }
         }
+        JobRuns.mark("实时通知轮询", true, "在线用户 " + emitters.size() + " 人", System.currentTimeMillis() - start);
     }
 
     public int connectedUsers() {
         return emitters.size();
+    }
+
+    public int connectedEmitters() {
+        int total = 0;
+        for (List<SseEmitter> list : emitters.values()) {
+            total += list.size();
+        }
+        return total;
     }
 
     SseEmitter createEmitter() {

@@ -18,8 +18,11 @@
         </rollingPolicy>
     </appender>
 
+    <appender name="BUFFER" class="cn.gson.oasys.ai.config.LogBufferAppender"/>
+
     <root level="INFO">
         <appender-ref ref="CONSOLE"/>
         <appender-ref ref="FILE"/>
+        <appender-ref ref="BUFFER"/>
     </root>
 </configuration>

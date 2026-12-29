@@ -37,6 +37,7 @@ public class SchemaMigration {
         createMessageStateTable();
         createApiTokenTable();
         createOperationLogTable();
+        createUserMemoryTable();
         ensureIndexes();
     }
 
@@ -137,6 +138,24 @@ public class SchemaMigration {
                     + ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
         } catch (Exception e) {
             logger.warn("Schema migration failed to create ai_operation_log: {}", e.getMessage());
+        }
+    }
+
+    private void createUserMemoryTable() {
+        try {
+            jdbc.execute("CREATE TABLE IF NOT EXISTS ai_user_memory ("
+                    + "id BIGINT NOT NULL AUTO_INCREMENT, "
+                    + "user_id BIGINT NOT NULL, "
+                    + "content VARCHAR(500) NOT NULL, "
+                    + "source VARCHAR(20) NOT NULL DEFAULT 'manual', "
+                    + "created_at DATETIME NOT NULL, "
+                    + "updated_at DATETIME NOT NULL, "
+                    + "PRIMARY KEY (id), "
+                    + "KEY idx_ai_user_memory_user (user_id), "
+                    + "KEY idx_ai_user_memory_updated (user_id, updated_at)"
+                    + ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+        } catch (Exception e) {
+            logger.warn("Schema migration failed to create ai_user_memory: {}", e.getMessage());
         }
     }
 

@@ -70,29 +70,45 @@ public class PushService {
     @Scheduled(cron = "${ai.push.briefing-cron:0 0 8 * * ?}")
     public void scheduledBriefing() {
         if (!enabled) {
+            JobRuns.mark("每日简报推送", true, "推送开关已关闭，跳过");
             return;
         }
+        long start = System.currentTimeMillis();
+        int processed = 0;
+        int failed = 0;
         for (Long userId : activeUserIds()) {
             try {
                 pushBriefing(userId, null, true);
+                processed++;
             } catch (Exception e) {
+                failed++;
                 logger.warn("Scheduled briefing push failed for user {}: {}", userId, e.getMessage());
             }
         }
+        JobRuns.mark("每日简报推送", failed == 0, "已处理 " + processed + " 人" + (failed > 0 ? "，失败 " + failed + " 人" : ""),
+                System.currentTimeMillis() - start);
     }
 
     @Scheduled(cron = "${ai.push.reminder-cron:0 0 9,14,18 * * ?}")
     public void scheduledReminders() {
         if (!enabled) {
+            JobRuns.mark("待办提醒推送", true, "推送开关已关闭，跳过");
             return;
         }
+        long start = System.currentTimeMillis();
+        int processed = 0;
+        int failed = 0;
         for (Long userId : activeUserIds()) {
             try {
                 pushReminders(userId, null, true);
+                processed++;
             } catch (Exception e) {
+                failed++;
                 logger.warn("Scheduled reminder push failed for user {}: {}", userId, e.getMessage());
             }
         }
+        JobRuns.mark("待办提醒推送", failed == 0, "已处理 " + processed + " 人" + (failed > 0 ? "，失败 " + failed + " 人" : ""),
+                System.currentTimeMillis() - start);
     }
 
     // ------------------------------------------------------------------

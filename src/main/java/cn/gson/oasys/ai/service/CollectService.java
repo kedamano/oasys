@@ -156,9 +156,15 @@ public class CollectService {
 
     @Scheduled(cron = "${ai.collect.cron:0 30 8 * * *}")
     public void scheduledFetch() {
+        long start = System.currentTimeMillis();
         try {
-            fetchAll();
-        } catch (Exception ignored) {
+            Map<String, Object> result = fetchAll();
+            Object fetched = result == null ? null : result.get("fetched");
+            Object inserted = result == null ? null : result.get("inserted");
+            JobRuns.mark("智能采集", true, "抓取 " + (fetched == null ? 0 : fetched) + " 条，新增 " + (inserted == null ? 0 : inserted) + " 条",
+                    System.currentTimeMillis() - start);
+        } catch (Exception e) {
+            JobRuns.mark("智能采集", false, e.getMessage(), System.currentTimeMillis() - start);
             // scheduled fetch must never break the scheduler
         }
     }

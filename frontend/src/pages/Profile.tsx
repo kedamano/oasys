@@ -13,6 +13,7 @@ import {
   Plus,
   Save,
   ShieldCheck,
+  Sparkles,
   Trash2,
   UserCircle,
 } from 'lucide-react';
@@ -20,7 +21,7 @@ import { api } from '../api';
 import { useToast } from '../components/Toast';
 import { Field } from '../components/Field';
 import { hasErrors, isEmail, isPhone, type FieldErrors } from '../utils/validate';
-import type { ApiToken, LoginRecord, ProfileData } from '../types';
+import type { ApiToken, LoginRecord, MemoryItem, ProfileData } from '../types';
 
 const LOGIN_PREVIEW_COUNT = 8;
 
@@ -49,6 +50,11 @@ export function Profile() {
   const [creatingToken, setCreatingToken] = useState(false);
   const [newToken, setNewToken] = useState('');
   const [tokenErrors, setTokenErrors] = useState<FieldErrors>({});
+  const [memories, setMemories] = useState<MemoryItem[]>([]);
+  const [memoryLimit, setMemoryLimit] = useState(50);
+  const [memoryInput, setMemoryInput] = useState('');
+  const [memorySaving, setMemorySaving] = useState(false);
+  const [memoryErrors, setMemoryErrors] = useState<FieldErrors>({});
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -68,6 +74,15 @@ export function Profile() {
         .apiTokens()
         .then((tokenResponse) => setTokens(tokenResponse.tokens || []))
         .catch(() => setTokens([]));
+      api
+        .memories()
+        .then((memoryResponse) => {
+          setMemories(memoryResponse.memories || []);
+          if (memoryResponse.limit) {
+            setMemoryLimit(memoryResponse.limit);
+          }
+        })
+        .catch(() => setMemories([]));
     } catch (error: any) {
       toast(error?.message || '加载个人资料失败', 'error');
     } finally {
@@ -205,6 +220,68 @@ export function Profile() {
       setTokens(list.tokens || []);
     } catch (error: any) {
       toast(error?.message || '吊销失败', 'error');
+    }
+  };
+
+  const addMemory = async () => {
+    if (memorySaving) return;
+    const content = memoryInput.trim();
+    if (!content) {
+      setMemoryErrors({ content: '请填写要记住的内容' });
+      return;
+    }
+    if (content.length > 200) {
+      setMemoryErrors({ content: '记忆内容不能超过 200 个字' });
+      return;
+    }
+    setMemoryErrors({});
+    setMemorySaving(true);
+    try {
+      const response = await api.addMemory(content);
+      if (!response.success) {
+        toast(response.message || '保存记忆失败', 'error');
+        return;
+      }
+      toast(response.message || '已记住', 'success');
+      setMemoryInput('');
+      const list = await api.memories();
+      setMemories(list.memories || []);
+      if (list.limit) {
+        setMemoryLimit(list.limit);
+      }
+    } catch (error: any) {
+      toast(error?.message || '保存记忆失败', 'error');
+    } finally {
+      setMemorySaving(false);
+    }
+  };
+
+  const deleteMemory = async (id: number) => {
+    try {
+      const response = await api.deleteMemory(id);
+      if (!response.success) {
+        toast(response.message || '删除失败', 'error');
+        return;
+      }
+      setMemories((prev) => prev.filter((item) => item.id !== id));
+      toast('已删除该记忆', 'success');
+    } catch (error: any) {
+      toast(error?.message || '删除失败', 'error');
+    }
+  };
+
+  const clearMemories = async () => {
+    if (!window.confirm('确定清空全部 AI 记忆吗？清空后 AI 助理将不再参考这些偏好。')) return;
+    try {
+      const response = await api.clearMemories();
+      if (!response.success) {
+        toast(response.message || '清空失败', 'error');
+        return;
+      }
+      setMemories([]);
+      toast(response.message || '已清空记忆', 'success');
+    } catch (error: any) {
+      toast(error?.message || '清空失败', 'error');
     }
   };
 
@@ -548,6 +625,89 @@ export function Profile() {
                   ))}
                 </tbody>
               </table>
+            </div>
+          )}
+        </div>
+      </div>
+
+      <div className="card">
+        <div className="card-header">
+          <div className="card-title">
+            <Sparkles size={15} /> AI 记忆
+          </div>
+          <span className="badge badge-gray">
+            {memories.length} / {memoryLimit} 条
+          </span>
+        </div>
+        <div className="card-body stack">
+          <div className="muted" style={{ fontSize: 12, lineHeight: 1.7 }}>
+            保存你的工作偏好与背景信息（例如「报销审批时提醒我核对发票抬头」「回复尽量简洁」），AI 助理在每次对话中都会自动参考；也可以在对话中说「记住…」，由助理经确认后保存。
+          </div>
+          <div className="row" style={{ gap: 8, alignItems: 'flex-end' }}>
+            <Field label="新增记忆" required error={memoryErrors.content} style={{ flex: 1 }}>
+              <input
+                className={`input${memoryErrors.content ? ' is-invalid' : ''}`}
+                placeholder="例如：我习惯用要点列表查看每日安排"
+                value={memoryInput}
+                maxLength={200}
+                aria-invalid={!!memoryErrors.content}
+                onChange={(event) => {
+                  setMemoryInput(event.target.value);
+                  if (memoryErrors.content) setMemoryErrors({});
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') {
+                    event.preventDefault();
+                    addMemory();
+                  }
+                }}
+              />
+            </Field>
+            <button className="btn btn-primary" onClick={addMemory} disabled={memorySaving}>
+              {memorySaving ? <Loader2 size={14} className="spin" /> : <Plus size={14} />} 添加记忆
+            </button>
+          </div>
+          {memories.length === 0 ? (
+            <div className="muted" style={{ fontSize: 12 }}>
+              还没有保存任何记忆，添加后 AI 助理会立刻在对话中参考
+            </div>
+          ) : (
+            <div className="profile-login-table-wrap">
+              <table className="profile-login-table">
+                <thead>
+                  <tr>
+                    <th>记忆内容</th>
+                    <th>来源</th>
+                    <th>更新时间</th>
+                    <th>操作</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {memories.map((memory) => (
+                    <tr key={memory.id}>
+                      <td style={{ maxWidth: 420 }}>{memory.content}</td>
+                      <td>
+                        <span className={`badge ${memory.source === 'assistant' ? 'badge-blue' : 'badge-gray'}`}>
+                          {memory.sourceLabel}
+                        </span>
+                      </td>
+                      <td className="muted">{memory.updatedAt || '—'}</td>
+                      <td>
+                        <button className="btn btn-sm" onClick={() => deleteMemory(memory.id)}>
+                          <Trash2 size={13} /> 删除
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          {memories.length > 0 && (
+            <div className="row" style={{ justifyContent: 'flex-end' }}>
+              <button className="btn btn-sm" onClick={clearMemories}>
+                <Trash2 size={13} /> 清空全部记忆
+              </button>
             </div>
           )}
         </div>

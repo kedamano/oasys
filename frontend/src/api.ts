@@ -32,7 +32,9 @@ import type {
   WorkflowDraft,
   MailAssistResult,
   ApiToken,
+  MemoryListResponse,
   OperationLogResponse,
+  SystemStatus,
   WorkflowFormData,
   WorkflowImpact,
   WorkflowInstanceDetail,
@@ -127,6 +129,17 @@ export const api = {
       '/api/workspace/calendar/subscription',
       { method: 'POST', body: JSON.stringify({}) },
     ),
+  memories: () => request<MemoryListResponse>('/api/workspace/memories'),
+  addMemory: (content: string) =>
+    request<{ success: boolean; message: string; id?: number }>('/api/workspace/memories', {
+      method: 'POST',
+      body: JSON.stringify({ content }),
+    }),
+  deleteMemory: (id: number) =>
+    request<{ success: boolean; message: string }>(`/api/workspace/memories/${id}`, { method: 'DELETE' }),
+  clearMemories: () =>
+    request<{ success: boolean; message: string; removed?: number }>('/api/workspace/memories', { method: 'DELETE' }),
+  systemStatus: () => request<SystemStatus>('/api/workspace/admin/system-status'),
   overview: () => request<{ success: boolean; data: any; reminders: Reminder[] }>('/api/workspace/overview'),
   reminders: () => request<{ success: boolean; count: number; reminders: Reminder[] }>('/api/workspace/reminders'),
   tasks: (status?: string) =>

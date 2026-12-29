@@ -1201,6 +1201,82 @@ export interface OperationLogItem {
   createdAt: string;
 }
 
+export interface MemoryItem {
+  id: number;
+  content: string;
+  source: string;
+  sourceLabel: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface MemoryListResponse {
+  success: boolean;
+  memories: MemoryItem[];
+  total: number;
+  limit: number;
+  message?: string;
+}
+
+export interface SystemJob {
+  name: string;
+  schedule: string;
+  target: string;
+  description: string;
+  lastRunAt: string;
+  ok: boolean;
+  detail: string;
+  durationMs: number;
+  ran: boolean;
+}
+
+export interface SystemLogEntry {
+  time: string;
+  level: string;
+  logger: string;
+  message: string;
+}
+
+export interface SystemStatus {
+  success: boolean;
+  message?: string;
+  generatedAt: string;
+  app: {
+    uptimeSeconds: number;
+    uptimeText: string;
+    startedAt: string;
+    version: string;
+    javaVersion: string;
+    os: string;
+    processors: number;
+    threadCount: number;
+    heapUsedMb: number;
+    heapMaxMb: number;
+    heapUsedPercent: number;
+  };
+  db: {
+    ok: boolean;
+    latencyMs: number;
+    error: string;
+    counts: Record<string, number>;
+  };
+  realtime: {
+    sseUsers: number;
+    sseConnections: number;
+  };
+  ai: {
+    totalCalls: number;
+    todayCalls: number;
+    todayTokens: number;
+    todaySuccess: number;
+    todaySuccessRate: number;
+    todayCost: number;
+    lastCallAt: string;
+  };
+  jobs: SystemJob[];
+  logs: SystemLogEntry[];
+}
+
 export interface OperationLogResponse {
   success: boolean;
   items: OperationLogItem[];

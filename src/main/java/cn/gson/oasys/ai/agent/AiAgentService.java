@@ -78,6 +78,9 @@ public class AiAgentService {
     @Autowired(required = false)
     private PromptService promptService;
 
+    @Autowired(required = false)
+    private cn.gson.oasys.ai.service.MemoryService memoryService;
+
     private final ExecutorService executor = Executors.newFixedThreadPool(4, r -> {
         Thread t = new Thread(r, "ai-agent");
         t.setDaemon(true);
@@ -464,6 +467,10 @@ public class AiAgentService {
         String defaultPrompt = defaultSystemPrompt(user);
         PromptService.Choice agentPrompt = promptService == null ? null : promptService.choose("agent", defaultPrompt);
         String systemPrompt = agentPrompt == null ? defaultPrompt : agentPrompt.getContent();
+        String memoryBlock = memoryService == null ? "" : memoryService.promptBlock(userId);
+        if (memoryBlock != null && !memoryBlock.isEmpty()) {
+            systemPrompt = systemPrompt + "\n\n" + memoryBlock;
+        }
         for (int step = 0; step < MAX_STEPS; step++) {
             List<Map<String, Object>> messages = buildLlmMessages(conversation, user, systemPrompt);
             sink.emit("status", OaToolSupport.map("stage", "thinking",
@@ -714,6 +721,8 @@ public class AiAgentService {
             case "approve_process":
                 return a.getString("decision") + "流程申请 #" + a.get("process_id") + "，意见："
                         + (a.getString("advice") == null ? a.getString("decision") : a.getString("advice"));
+            case "save_memory":
+                return "保存长期记忆：" + a.getString("content");
             default:
                 return tool.label() + "：" + a.toJSONString();
         }
