@@ -2,8 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle,
+  ArrowUpRight,
   Ban,
   Check,
+  CheckCircle2,
   Clock,
   Download,
   Loader2,
@@ -13,11 +15,13 @@ import {
   Plus,
   Search,
   Send,
+  ShieldCheck,
   Sparkles,
   ThumbsDown,
   ThumbsUp,
   Trash2,
   X,
+  XCircle,
 } from 'lucide-react';
 import { api, streamChat } from '../api';
 import { useWorkspace } from '../context';
@@ -81,6 +85,77 @@ function nextId(prefix: string) {
   return `${prefix}-${Date.now()}-${idCounter}`;
 }
 
+const CONFIRM_FIELD_LABELS: Record<string, string> = {
+  title: '标题',
+  content: '内容',
+  receiver: '收件人',
+  catalog: '分类',
+  important: '重要',
+  file_id: '文件 ID',
+  notes: '会议要点',
+  meeting_id: '会议 ID',
+  draft: '存草稿',
+  fix_date: '补卡日期',
+  fix_time: '补卡时间',
+  fix_type: '补卡类型',
+  reason: '原因',
+  leave_type: '请假类型',
+  start_time: '开始时间',
+  end_time: '结束时间',
+  task_id: '任务 ID',
+  status: '状态',
+  keyword: '关键词',
+  name: '名称',
+  description: '描述',
+  deadline: '截止时间',
+  priority: '优先级',
+  room: '会议室',
+  attendees: '参会人',
+};
+
+function formatConfirmSummary(summary: string) {
+  const match = summary.match(/^([^{]*?)\s*(\{[\s\S]*\})$/);
+  if (!match) {
+    return summary;
+  }
+  try {
+    const data = JSON.parse(match[2]);
+    if (!data || typeof data !== 'object' || Array.isArray(data)) {
+      return summary;
+    }
+    const entries = Object.entries(data).filter(
+      ([, value]) => value !== null && value !== undefined && String(value).trim() !== '',
+    );
+    if (entries.length === 0) {
+      return summary;
+    }
+    const prefix = match[1].replace(/[：:]\s*$/, '').trim();
+    return (
+      <>
+        {prefix && <div className="confirm-action-label">{prefix}</div>}
+        <div className="confirm-fields">
+          {entries.map(([key, value]) => (
+            <div className="confirm-field" key={key}>
+              <span>{CONFIRM_FIELD_LABELS[key] || key}</span>
+              <strong>
+                {typeof value === 'boolean'
+                  ? value
+                    ? '是'
+                    : '否'
+                  : typeof value === 'object'
+                    ? JSON.stringify(value)
+                    : String(value)}
+              </strong>
+            </div>
+          ))}
+        </div>
+      </>
+    );
+  } catch {
+    return summary;
+  }
+}
+
 export function Assistant() {
   const { me, refreshMe } = useWorkspace();
   const { toast } = useToast();
@@ -128,6 +203,9 @@ export function Assistant() {
         return;
       }
       setInput('');
+      if (inputRef.current) {
+        inputRef.current.style.height = 'auto';
+      }
       setSending(true);
       const userItem: UserItem = { kind: 'user', id: nextId('u'), content: message };
       const assistantId = nextId('a');
@@ -438,6 +516,7 @@ export function Assistant() {
         <div className="card-header">
           <div className="card-title">
             <MessageSquare size={15} /> 对话历史
+            {conversations.length > 0 && <span className="badge badge-gray">{conversations.length}</span>}
           </div>
           <button className="btn btn-sm btn-primary" onClick={newConversation}>
             <Plus size={13} /> 新对话
@@ -519,14 +598,22 @@ export function Assistant() {
       </aside>
 
       <section className="card chat-main">
-        <div className="card-header">
-          <div className="card-title">
-            <Sparkles size={15} /> AI 办公助理
-            <span className={`badge ${aiConfigured ? 'badge-green' : 'badge-yellow'}`}>
-              {aiConfigured ? '在线' : '未配置模型'}
+        <div className="card-header chat-header">
+          <div className="chat-header-title">
+            <span className="chat-avatar chat-avatar-header">
+              <Sparkles size={16} />
             </span>
+            <div>
+              <div className="card-title chat-title">
+                AI 办公助理
+                <span className={`badge ${aiConfigured ? 'badge-green' : 'badge-yellow'}`}>
+                  {aiConfigured ? '在线' : '未配置模型'}
+                </span>
+              </div>
+              <div className="chat-header-sub">连接任务、审批、日程、考勤与知识库</div>
+            </div>
           </div>
-          <div className="row" style={{ gap: 8 }}>
+          <div className="chat-header-actions">
             {conversationId && (
               <button
                 className="btn btn-sm"
@@ -538,9 +625,9 @@ export function Assistant() {
                 <Download size={13} /> 导出
               </button>
             )}
-            <div className="muted" style={{ fontSize: 12 }}>
-              写操作会先请你确认
-            </div>
+            <span className="chat-safety">
+              <ShieldCheck size={13} /> 写操作先确认
+            </span>
           </div>
         </div>
 
@@ -552,25 +639,27 @@ export function Assistant() {
         )}
 
         <div className="chat-messages" ref={scrollRef}>
-          {!hasMessages ? (
-            <div className="chat-welcome">
-              <div className="chat-welcome-icon">
-                <Sparkles size={22} />
+          <div className="chat-thread">
+            {!hasMessages ? (
+              <div className="chat-welcome">
+                <div className="chat-welcome-icon">
+                  <Sparkles size={24} />
+                </div>
+                <h2>你好，我是 OASYS AI 办公助理</h2>
+                <p>我可以直接读取你的任务、日程、考勤、审批和通知，也能帮你发起请假、报销、任务和日程，还能查找文件、搜索便签与记录便签。写操作会先请你确认。</p>
+                <div className="prompt-grid">
+                  {PROMPTS.map((prompt) => (
+                    <button key={prompt.label} className="prompt-btn" onClick={() => send(prompt.text)}>
+                      <span className="prompt-label">
+                        {prompt.label}
+                        <ArrowUpRight size={13} />
+                      </span>
+                      <span className="prompt-text">{prompt.text}</span>
+                    </button>
+                  ))}
+                </div>
               </div>
-              <h2>你好，我是 OASYS AI 办公助理</h2>
-              <p>我可以直接读取你的任务、日程、考勤、审批和通知，也能帮你发起请假、报销、任务和日程，还能查找文件、搜索便签与记录便签。写操作会先请你确认。</p>
-              <div className="prompt-grid">
-                {PROMPTS.map((prompt) => (
-                  <button key={prompt.label} className="prompt-btn" onClick={() => send(prompt.text)}>
-                    {prompt.label}
-                    <div className="muted" style={{ fontSize: 11, marginTop: 2 }}>
-                      {prompt.text}
-                    </div>
-                  </button>
-                ))}
-              </div>
-            </div>
-          ) : (
+            ) : (
             items.map((item) =>
               item.kind === 'user' ? (
                 <div className="chat-message user" key={item.id}>
@@ -578,9 +667,12 @@ export function Assistant() {
                 </div>
               ) : (
                 <div className="chat-message assistant" key={item.id}>
-                  <div className="chat-bubble" style={{ minWidth: 120 }}>
+                  <div className="chat-avatar">
+                    <Sparkles size={15} />
+                  </div>
+                  <div className="chat-bubble">
                     {item.tools.length > 0 && (
-                      <div className="mb-8">
+                      <div className="chat-tools">
                         {item.tools.map((tool) => (
                           <span key={tool.id} className={`tool-chip ${tool.state}`}>
                             {toolIcon(tool.state)}
@@ -599,14 +691,47 @@ export function Assistant() {
                     )}
                     {item.content && <Markdown content={item.content} />}
                     {item.confirmation && (
-                      <div className="confirm-card">
-                        <div className="confirm-title">
-                          <AlertTriangle size={14} /> 需要你确认后才会执行
+                      <div
+                        className={`confirm-card ${
+                          item.confirmation.resolved
+                            ? `is-resolved ${item.confirmation.resultKind || 'cancelled'}`
+                            : 'is-pending'
+                        }`}
+                      >
+                        <div className="confirm-head">
+                          <div className="confirm-title">
+                            {item.confirmation.resolved ? (
+                              item.confirmation.resultKind === 'success' ? (
+                                <CheckCircle2 size={14} />
+                              ) : item.confirmation.resultKind === 'cancelled' ? (
+                                <Ban size={14} />
+                              ) : (
+                                <XCircle size={14} />
+                              )
+                            ) : (
+                              <AlertTriangle size={14} />
+                            )}
+                            {item.confirmation.resolved
+                              ? item.confirmation.resultKind === 'success'
+                                ? '已确认执行'
+                                : item.confirmation.resultKind === 'cancelled'
+                                  ? '已取消操作'
+                                  : '执行失败'
+                              : '需要你确认后才会执行'}
+                          </div>
+                          <span className="confirm-kind">{item.confirmation.label}</span>
                         </div>
-                        <div className="confirm-summary">{item.confirmation.summary}</div>
+                        <div className="confirm-summary">{formatConfirmSummary(item.confirmation.summary)}</div>
                         {item.confirmation.resolved ? (
                           <div className={`confirm-result ${item.confirmation.resultKind || 'cancelled'}`}>
-                            {item.confirmation.resultText}
+                            {item.confirmation.resultKind === 'success' ? (
+                              <Check size={13} />
+                            ) : item.confirmation.resultKind === 'cancelled' ? (
+                              <Ban size={13} />
+                            ) : (
+                              <AlertTriangle size={13} />
+                            )}
+                            <span>{item.confirmation.resultText}</span>
                           </div>
                         ) : (
                           <div className="confirm-actions">
@@ -615,6 +740,7 @@ export function Assistant() {
                               disabled={item.confirmation.pending}
                               onClick={() => handleConfirm(item.id, item.confirmation!.actionId, true)}
                             >
+                              <Check size={13} />
                               {item.confirmation.pending ? '处理中...' : '确认执行'}
                             </button>
                             <button
@@ -622,7 +748,7 @@ export function Assistant() {
                               disabled={item.confirmation.pending}
                               onClick={() => handleConfirm(item.id, item.confirmation!.actionId, false)}
                             >
-                              取消
+                              <X size={13} /> 取消
                             </button>
                           </div>
                         )}
@@ -666,31 +792,39 @@ export function Assistant() {
                 </div>
               ),
             )
-          )}
-          {loadingHistory && <div className="muted">正在加载历史对话...</div>}
+            )}
+            {loadingHistory && <div className="muted">正在加载历史对话...</div>}
+          </div>
         </div>
 
         <div className="chat-input-area">
-          <div className="chat-input-row">
-            <textarea
-              ref={inputRef}
-              className="chat-input"
-              rows={1}
-              placeholder="试试：帮我请明天上午的假 / 我有哪些待办任务？"
-              value={input}
-              onChange={(event) => handleInput(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter' && !event.shiftKey) {
-                  event.preventDefault();
-                  send(input);
-                }
-              }}
-            />
-            <button className="chat-send" disabled={!input.trim() || sending} onClick={() => send(input)} aria-label="发送">
-              <Send size={17} />
-            </button>
+          <div className="chat-composer">
+            <div className="chat-input-row">
+              <textarea
+                ref={inputRef}
+                className="chat-input"
+                rows={1}
+                placeholder="输入你的问题，例如：帮我请明天上午的假 / 我有哪些待办任务？"
+                value={input}
+                onChange={(event) => handleInput(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter' && !event.shiftKey) {
+                    event.preventDefault();
+                    send(input);
+                  }
+                }}
+              />
+              <button className="chat-send" disabled={!input.trim() || sending} onClick={() => send(input)} aria-label="发送">
+                <Send size={16} />
+              </button>
+            </div>
+            <div className="chat-hint">
+              <span>
+                <kbd>Enter</kbd> 发送 · <kbd>Shift</kbd> + <kbd>Enter</kbd> 换行
+              </span>
+              <span>写操作会先弹出确认卡片</span>
+            </div>
           </div>
-          <div className="chat-hint">按 Enter 发送，Shift + Enter 换行 · 写操作会先弹出确认卡片</div>
         </div>
       </section>
     </div>
