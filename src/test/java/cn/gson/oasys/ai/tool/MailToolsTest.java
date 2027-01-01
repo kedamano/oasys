@@ -39,6 +39,15 @@ class MailToolsTest {
                 }
                 return out;
             }
+            if (sql.startsWith("SELECT mail_id, mail_push, mail_del FROM aoa_in_mail_list WHERE mail_id = ? AND mail_in_push_user_id = ?")) {
+                for (Map<String, Object> mail : mails) {
+                    if (toLong(mail.get("mail_id")) == toLong(args[0])
+                            && toLong(mail.get("mail_in_push_user_id")) == toLong(args[1])) {
+                        out.add(mail);
+                    }
+                }
+                return out;
+            }
             if (sql.startsWith("SELECT user_id, real_name, user_name FROM aoa_user WHERE real_name LIKE ? OR user_name LIKE ?")) {
                 String kw = String.valueOf(args[0]).replace("%", "");
                 for (Map<String, Object> user : users) {
@@ -77,6 +86,24 @@ class MailToolsTest {
                 mails.add(row);
                 lastInsertId = toLong(row.get("mail_id"));
                 return 1;
+            }
+            if (sql.startsWith("UPDATE aoa_in_mail_list SET mail_title = ?, mail_content = ?, mail_push = ?, in_receiver = ?")) {
+                for (Map<String, Object> mail : mails) {
+                    if (toLong(mail.get("mail_id")) == toLong(args[4])
+                            && toLong(mail.get("mail_in_push_user_id")) == toLong(args[5])) {
+                        mail.put("mail_title", args[0]);
+                        mail.put("mail_content", args[1]);
+                        mail.put("mail_push", args[2]);
+                        mail.put("in_receiver", args[3]);
+                        return 1;
+                    }
+                }
+                return 0;
+            }
+            if (sql.startsWith("DELETE FROM aoa_mail_reciver WHERE mail_id = ?")) {
+                int before = receivers.size();
+                receivers.removeIf(row -> toLong(row.get("mail_id")) == toLong(args[0]));
+                return before - receivers.size();
             }
             if (sql.startsWith("INSERT INTO aoa_mail_reciver")) {
                 Map<String, Object> row = new LinkedHashMap<>();
@@ -168,6 +195,63 @@ class MailToolsTest {
         Map<String, Object> data = (Map<String, Object>) result.getData();
         assertEquals("邮件已发送", data.get("message"));
         assertEquals(200L, ((Number) data.get("id")).longValue());
+    }
+
+    private Map<String, Object> draftRow(Long id, Long userId, String title) {
+        Map<String, Object> row = new LinkedHashMap<>();
+        row.put("mail_id", id);
+        row.put("mail_title", title);
+        row.put("mail_content", "");
+        row.put("mail_in_push_user_id", userId);
+        row.put("mail_push", 0);
+        row.put("in_receiver", "");
+        jdbc.mails.add(row);
+        return row;
+    }
+
+    private Map<String, Object> body(Object... kv) {
+        Map<String, Object> map = new LinkedHashMap<>();
+        for (int i = 0; i + 1 < kv.length; i += 2) {
+            map.put(String.valueOf(kv[i]), kv[i + 1]);
+        }
+        return map;
+    }
+
+    @Test
+    void updateDraftThenSendAndRejectAlreadySent() {
+        draftRow(300L, 4L, "旧草稿");
+        draftRow(301L, 4L, "另一草稿");
+        draftRow(302L, 5L, "别人的草稿");
+
+        Map<String, Object> sent = service.send(4L, body("id", 300L, "receiver", "小罗", "title", "周会通知", "content", "内容", "draft", false));
+        assertEquals(Boolean.TRUE, sent.get("success"));
+        assertEquals("邮件已发送", sent.get("message"));
+        assertEquals(300L, sent.get("id"));
+        assertEquals(3, jdbc.mails.size());
+        Map<String, Object> first = jdbc.mails.get(0);
+        assertEquals("周会通知", first.get("mail_title"));
+        assertEquals(1, ((Number) first.get("mail_push")).intValue());
+        assertEquals("小罗", first.get("in_receiver"));
+        assertEquals(1, jdbc.receivers.size());
+        assertEquals(300L, ((Number) jdbc.receivers.get(0).get("mail_id")).longValue());
+
+        Map<String, Object> saved = service.send(4L, body("id", 301L, "receiver", "", "title", "改过的草稿", "content", "草稿内容", "draft", true));
+        assertEquals(Boolean.TRUE, saved.get("success"));
+        assertEquals("已保存草稿", saved.get("message"));
+        assertEquals("改过的草稿", jdbc.mails.get(1).get("mail_title"));
+        assertEquals(0, ((Number) jdbc.mails.get(1).get("mail_push")).intValue());
+        assertEquals(1, jdbc.receivers.size());
+
+        Map<String, Object> alreadySent = service.send(4L, body("id", 300L, "receiver", "小罗", "title", "再改", "content", "内容", "draft", true));
+        assertEquals(Boolean.FALSE, alreadySent.get("success"));
+        assertEquals("该邮件已发送，不能再作为草稿修改", alreadySent.get("message"));
+
+        Map<String, Object> foreign = service.send(4L, body("id", 302L, "receiver", "小罗", "title", "越权", "content", "内容", "draft", true));
+        assertEquals(Boolean.FALSE, foreign.get("success"));
+        assertEquals("草稿不存在或无权操作", foreign.get("message"));
+
+        Map<String, Object> missing = service.send(4L, body("id", 999L, "receiver", "小罗", "title", "不存在", "content", "内容", "draft", true));
+        assertEquals("草稿不存在或无权操作", missing.get("message"));
     }
 
     @Test

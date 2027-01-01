@@ -637,7 +637,7 @@ export const api = {
   mailDetail: (id: number) => request<{ success: boolean; mail?: MailDetail; message?: string }>(`/api/workspace/mail/${id}`),
   mailAssist: (id: number) =>
     request<MailAssistResult>(`/api/workspace/mail/${id}/ai-assist`, { method: 'POST', body: JSON.stringify({}) }),
-  sendMail: (body: { title: string; content: string; receiver: string; draft?: boolean }) =>
+  sendMail: (body: { id?: number; title: string; content: string; receiver: string; draft?: boolean }) =>
     request<{ success: boolean; id?: number; message?: string }>('/api/workspace/mail/send', {
       method: 'POST',
       body: JSON.stringify(body),

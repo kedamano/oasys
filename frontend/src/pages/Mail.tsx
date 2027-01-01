@@ -43,6 +43,7 @@ export function Mail() {
   const [detail, setDetail] = useState<MailDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [composeOpen, setComposeOpen] = useState(false);
+  const [editingDraftId, setEditingDraftId] = useState<number | null>(null);
   const [composeTitle, setComposeTitle] = useState('');
   const [composeReceiver, setComposeReceiver] = useState('');
   const [composeContent, setComposeContent] = useState('');
@@ -133,11 +134,17 @@ export function Mail() {
   };
 
   const openCompose = () => {
+    setEditingDraftId(null);
     setComposeTitle('');
     setComposeReceiver('');
     setComposeContent('');
     setComposeErrors({});
     setComposeOpen(true);
+  };
+
+  const closeCompose = () => {
+    setComposeOpen(false);
+    setEditingDraftId(null);
   };
 
   const sendMail = async (draft: boolean) => {
@@ -162,6 +169,7 @@ export function Mail() {
     setSending(true);
     try {
       const response = await api.sendMail({
+        id: editingDraftId ?? undefined,
         title: composeTitle.trim(),
         content: composeContent,
         receiver: composeReceiver.trim(),
@@ -172,7 +180,7 @@ export function Mail() {
         return;
       }
       toast(response.message || '已发送', 'success');
-      setComposeOpen(false);
+      closeCompose();
       setComposeTitle('');
       setComposeReceiver('');
       setComposeContent('');
@@ -487,43 +495,64 @@ export function Mail() {
                 </div>
               </div>
               <div className="row">
-                <button
-                  className="btn"
-                  onClick={() => {
-                    setComposeTitle('回复：' + detail.title);
-                    setComposeReceiver(detail.sender);
-                    setComposeContent('\n\n--- 原邮件 ---\n' + detail.content);
-                    setComposeErrors({});
-                    setDetail(null);
-                    setComposeOpen(true);
-                  }}
-                >
-                  <Send size={14} /> 回复
-                </button>
-                <button
-                  className="btn"
-                  onClick={() => {
-                    setComposeTitle(('转发：' + detail.title).slice(0, 120));
-                    setComposeReceiver('');
-                    setComposeContent(
-                      '\n\n---------- 转发邮件 ----------\n发件人：' +
-                        detail.sender +
-                        '\n时间：' +
-                        detail.time +
-                        '\n收件人：' +
-                        detail.receiver +
-                        '\n主题：' +
-                        detail.title +
-                        '\n\n' +
-                        detail.content,
-                    );
-                    setComposeErrors({});
-                    setDetail(null);
-                    setComposeOpen(true);
-                  }}
-                >
-                  <Forward size={14} /> 转发
-                </button>
+                {folder === 'draft' && detail.mine ? (
+                  <button
+                    className="btn btn-primary"
+                    onClick={() => {
+                      setEditingDraftId(detail.id);
+                      setComposeTitle(detail.title || '');
+                      setComposeReceiver(detail.receiver || '');
+                      setComposeContent(detail.content || '');
+                      setComposeErrors({});
+                      setDetail(null);
+                      setComposeOpen(true);
+                    }}
+                  >
+                    <PenSquare size={14} /> 继续编辑
+                  </button>
+                ) : (
+                  <>
+                    <button
+                      className="btn"
+                      onClick={() => {
+                        setEditingDraftId(null);
+                        setComposeTitle('回复：' + detail.title);
+                        setComposeReceiver(detail.sender);
+                        setComposeContent('\n\n--- 原邮件 ---\n' + detail.content);
+                        setComposeErrors({});
+                        setDetail(null);
+                        setComposeOpen(true);
+                      }}
+                    >
+                      <Send size={14} /> 回复
+                    </button>
+                    <button
+                      className="btn"
+                      onClick={() => {
+                        setEditingDraftId(null);
+                        setComposeTitle(('转发：' + detail.title).slice(0, 120));
+                        setComposeReceiver('');
+                        setComposeContent(
+                          '\n\n---------- 转发邮件 ----------\n发件人：' +
+                            detail.sender +
+                            '\n时间：' +
+                            detail.time +
+                            '\n收件人：' +
+                            detail.receiver +
+                            '\n主题：' +
+                            detail.title +
+                            '\n\n' +
+                            detail.content,
+                        );
+                        setComposeErrors({});
+                        setDetail(null);
+                        setComposeOpen(true);
+                      }}
+                    >
+                      <Forward size={14} /> 转发
+                    </button>
+                  </>
+                )}
                 <button className="btn" onClick={() => setDetail(null)}>
                   <X size={14} /> 关闭
                 </button>
@@ -535,11 +564,11 @@ export function Mail() {
 
       {composeOpen && (
         <Modal
-          title="写邮件"
-          onClose={() => setComposeOpen(false)}
+          title={editingDraftId ? '编辑草稿' : '写邮件'}
+          onClose={closeCompose}
           footer={
             <>
-              <button className="btn" onClick={() => setComposeOpen(false)} disabled={sending}>
+              <button className="btn" onClick={closeCompose} disabled={sending}>
                 取消
               </button>
               <button className="btn" onClick={() => sendMail(true)} disabled={sending}>

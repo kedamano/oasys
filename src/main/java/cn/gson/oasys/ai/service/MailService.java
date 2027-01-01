@@ -37,6 +37,24 @@ public class MailService {
         String content = str(body.get("content"));
         String receiver = str(body.get("receiver"));
         boolean draft = Boolean.TRUE.equals(body.get("draft")) || "true".equalsIgnoreCase(str(body.get("draft")));
+        Long draftId = toLong(body.get("id"));
+        if (draftId != null) {
+            try {
+                List<Map<String, Object>> rows = jdbc.queryForList(
+                        "SELECT mail_id, mail_push, mail_del FROM aoa_in_mail_list WHERE mail_id = ? AND mail_in_push_user_id = ?",
+                        draftId, userId);
+                if (rows.isEmpty()) {
+                    return fail(result, "草稿不存在或无权操作");
+                }
+                Long push = toLong(rows.get(0).get("mail_push"));
+                if (push != null && push == 1L) {
+                    return fail(result, "该邮件已发送，不能再作为草稿修改");
+                }
+            } catch (Exception e) {
+                logger.warn("Failed to load draft {}: {}", draftId, e.getMessage());
+                return fail(result, "加载草稿失败");
+            }
+        }
         if (title.isEmpty()) {
             return fail(result, "请填写邮件主题");
         }
@@ -67,16 +85,31 @@ public class MailService {
         }
         Long mailId;
         try {
-            jdbc.update(
-                    "INSERT INTO aoa_in_mail_list (mail_title, mail_content, mail_create_time, mail_in_push_user_id, "
-                            + "mail_push, mail_del, mail_star, in_receiver, mail_type, mail_status_id) VALUES (?, ?, NOW(), ?, ?, 0, 0, ?, 20, 20)",
-                    title, content, userId, draft ? 0 : 1, receiver);
-            mailId = jdbc.queryForObject("SELECT LAST_INSERT_ID()", Long.class);
+            if (draftId != null) {
+                jdbc.update(
+                        "UPDATE aoa_in_mail_list SET mail_title = ?, mail_content = ?, mail_push = ?, in_receiver = ?, "
+                                + "mail_create_time = NOW(), mail_del = 0 WHERE mail_id = ? AND mail_in_push_user_id = ?",
+                        title, content, draft ? 0 : 1, receiver, draftId, userId);
+                mailId = draftId;
+            } else {
+                jdbc.update(
+                        "INSERT INTO aoa_in_mail_list (mail_title, mail_content, mail_create_time, mail_in_push_user_id, "
+                                + "mail_push, mail_del, mail_star, in_receiver, mail_type, mail_status_id) VALUES (?, ?, NOW(), ?, ?, 0, 0, ?, 20, 20)",
+                        title, content, userId, draft ? 0 : 1, receiver);
+                mailId = jdbc.queryForObject("SELECT LAST_INSERT_ID()", Long.class);
+            }
         } catch (Exception e) {
             logger.warn("Failed to send mail: {}", e.getMessage());
             return fail(result, draft ? "保存草稿失败" : "发送邮件失败");
         }
         if (!draft && mailId != null) {
+            if (draftId != null) {
+                try {
+                    jdbc.update("DELETE FROM aoa_mail_reciver WHERE mail_id = ?", mailId);
+                } catch (Exception e) {
+                    logger.warn("Failed to reset draft recipients {}: {}", mailId, e.getMessage());
+                }
+            }
             for (Map<String, Object> recipient : recipients) {
                 try {
                     jdbc.update(
