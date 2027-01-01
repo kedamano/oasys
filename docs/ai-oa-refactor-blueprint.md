@@ -469,6 +469,20 @@ src/main/resources/static/css/ai-assistant.css                        # 增强
    - 前端「系统管理 → 系统监控」页签：顶部状态徽标（运行中/版本/OS/Java/核数与线程/采集时间）、四张统计卡（堆内存含进度条、数据库延迟、实时连接、AI 今日用量）、关键数据量徽标、定时任务表格（任务/调度/最近运行/状态/结果/耗时）与最近告警日志表格，空态说明保留条数。
 3. **测试**：新增 `MemoryServiceTest`（9 个用例：空值与超长校验、空白压缩与默认来源、去重、50 条上限、归属校验删除与清空、列表来源标签与时间格式、提示词块为空/格式化、最多 10 条、数据库异常降级）、`SystemMonitorServiceTest`（5 个用例：全部分区字段、任务运行记录展示、数据库故障降级、告警日志展示、运行时长文案）、`LogBufferTest`（4 个用例：级别过滤、倒序与短类名、容量与条数上限、消息截断与换行归一）与 `JobRunsTest`（3 个用例：记录与未知任务、覆盖与截断、空名称忽略），后端单测总数 165。
 
+### 4.30 通知公告中心（发布、实时推送与已读统计）（本次追加）
+
+1. **数据模型**：`SchemaMigration` 幂等创建 `ai_announcement`（`notice_id`、`publisher_id`、`target_type`（all/dept/users）、`target_desc`、`priority`（normal/important/urgent）、`created_at`）并将 `aoa_notice_list.content` 升级为 `MEDIUMTEXT`（原 `VARCHAR(255)` 无法容纳长公告）；公告正文复用 `aoa_notice_list`，接收人复用 `aoa_notice_user_relation`，因此公告天然进入消息中心、顶栏角标与 SSE 实时推送。
+2. **发布与权限**（`AnnouncementService.publish` + `AnnouncementController`）
+   - 仅管理员（`role_id <= 4`）可发布、查询推送对象；标题必填且 ≤100 字、正文必填且 ≤2000 字；重要程度映射 `aoa_notice_list.status_id`（一般 14 / 重要 15 / 紧急 16），`type_id = 10`（公告），支持置顶 `is_top`。
+   - 推送范围：`all` 解析全部未冻结用户；`dept` 按部门 ID 解析成员并校验部门存在，`target_desc` 记录部门名称；`users` 校验成员存在且未冻结，`target_desc` 记录姓名或人数；接收人去重后批量写入 `aoa_notice_user_relation`（未读）；发布成功写入操作审计（模块「通知公告」，动作「发布公告」）。
+   - 推送对象接口 `GET /api/workspace/announcements/targets` 返回部门（含人数）与在职成员（姓名/部门/职位），供前端选择器使用。
+3. **公告列表、已读统计与删除**
+   - `GET /api/workspace/announcements?keyword=`：管理员可见全部公告及 `targetCount` / `readCount` / `readRate`，普通成员仅见推送给自己且带个人已读状态；每条公告返回 `recipient` 标记（当前用户是否为接收人），非接收人不显示未读标记也不触发已读请求；`canManage = 管理员或发布人`。
+   - `GET /api/workspace/announcements/{id}`：仅管理员或发布人可查看，返回已读率、已读成员列表与未读成员列表（含部门）；`DELETE /api/workspace/announcements/{id}`：仅管理员或发布人可删除，级联删除 `aoa_notice_user_relation`、`aoa_notice_list` 与 `ai_announcement` 并写入操作审计。
+   - 已读状态复用现有 `POST /api/workspace/notices/{id}/read`，阅读后同步刷新顶栏角标与列表已读率。
+4. **前端「通知公告」页面**（`/announcements`，侧边栏「工作」分组）：公告卡片列表（置顶/重要程度/未读徽标、发布人、时间、推送范围、正文预览与展开、管理员已读率进度条）；「发布公告」弹窗（标题、正文含字数统计、重要程度、置顶、推送范围单选 + 部门/成员复选选择器，成员支持按姓名/部门/职位搜索）；「已读统计」弹窗（已读率进度条、未读/已读双页签人员列表）；删除二次确认。发布后在线成员在 5 秒内经 SSE 收到角标更新与「新通知：<标题>」toast。
+5. **测试**：新增 `AnnouncementServiceTest`（9 个用例：非管理员与非法输入校验、全员发布写入公告/接收关系/公告元数据、按部门推送与部门不存在校验、指定成员跳过冻结用户与范围描述、重要程度与置顶映射、管理员/成员列表权限与已读率、已读统计明细与权限、删除权限与级联清理、推送对象列表），后端单测总数 174；顺带修复 `MailAssistantServiceTest` 中「12月31日」推断当前年份导致的跨年日期脆弱断言。
+
 ## 5. 后续路线图
 
 ### Phase 2：从「能查能办」到「懂业务」（建议 2–4 周）

@@ -21,6 +21,7 @@ import {
   ListTodo,
   LogOut,
   Mail,
+  Megaphone,
   MessagesSquare,
   Moon,
   ReceiptText,
@@ -57,6 +58,7 @@ const PAGE_META: Record<string, { title: string; subtitle: string }> = {
   '/collect': { title: '智能采集', subtitle: 'RSS/Atom 行业资讯抓取与推送' },
   '/attendance': { title: '考勤', subtitle: '考勤记录与统计' },
   '/messages': { title: '消息中心', subtitle: '消息、待办与已办一站式处理' },
+  '/announcements': { title: '通知公告', subtitle: '公司公告发布、已读统计与实时推送' },
   '/todo': { title: '待办', subtitle: '待我审批、任务、日程与会议' },
   '/done': { title: '已办', subtitle: '我审批的、我发起的与已完成任务' },
   '/notices': { title: '消息中心', subtitle: '消息、待办与已办一站式处理' },
@@ -232,6 +234,10 @@ export function Layout() {
             {!!(counts?.unreadMessages ?? counts?.unreadNotices) && (
               <span className="nav-count">{counts?.unreadMessages ?? counts?.unreadNotices}</span>
             )}
+          </NavLink>
+          <NavLink to="/announcements" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}>
+            <Megaphone size={17} />
+            <span className="label">通知公告</span>
           </NavLink>
           <NavLink to="/todo" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}>
             <ListTodo size={17} />

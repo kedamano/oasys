@@ -38,6 +38,8 @@ public class SchemaMigration {
         createApiTokenTable();
         createOperationLogTable();
         createUserMemoryTable();
+        createAnnouncementTable();
+        widenNoticeContent();
         ensureIndexes();
     }
 
@@ -156,6 +158,40 @@ public class SchemaMigration {
                     + ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
         } catch (Exception e) {
             logger.warn("Schema migration failed to create ai_user_memory: {}", e.getMessage());
+        }
+    }
+
+    private void createAnnouncementTable() {
+        try {
+            jdbc.execute("CREATE TABLE IF NOT EXISTS ai_announcement ("
+                    + "id BIGINT NOT NULL AUTO_INCREMENT, "
+                    + "notice_id BIGINT NOT NULL, "
+                    + "publisher_id BIGINT NOT NULL, "
+                    + "target_type VARCHAR(20) NOT NULL DEFAULT 'all', "
+                    + "target_desc VARCHAR(255) NOT NULL DEFAULT '', "
+                    + "priority VARCHAR(20) NOT NULL DEFAULT 'normal', "
+                    + "created_at DATETIME NOT NULL, "
+                    + "PRIMARY KEY (id), "
+                    + "KEY idx_ai_announcement_notice (notice_id), "
+                    + "KEY idx_ai_announcement_publisher (publisher_id)"
+                    + ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+        } catch (Exception e) {
+            logger.warn("Schema migration failed to create ai_announcement: {}", e.getMessage());
+        }
+    }
+
+    private void widenNoticeContent() {
+        try {
+            String type = jdbc.queryForObject(
+                    "SELECT DATA_TYPE FROM information_schema.columns WHERE table_schema = DATABASE() "
+                            + "AND table_name = 'aoa_notice_list' AND column_name = 'content'",
+                    String.class);
+            if (type != null && !"mediumtext".equalsIgnoreCase(type) && !"text".equalsIgnoreCase(type)) {
+                jdbc.execute("ALTER TABLE aoa_notice_list MODIFY COLUMN content MEDIUMTEXT");
+                logger.info("Schema migration: widened aoa_notice_list.content to MEDIUMTEXT");
+            }
+        } catch (Exception e) {
+            logger.warn("Schema migration failed to widen aoa_notice_list.content: {}", e.getMessage());
         }
     }
 

@@ -194,6 +194,7 @@ OASYS 是一个面向 AI 时代的开源 OA 办公自动化系统。它不只是
 - **自然语言生成审批规则**：在「流程设计 → 自动审批规则」输入一句话（如「500 元以下的费用报销自动批准」）即可生成规则草稿并填入表单；AI 助理也可通过 `create_approval_rule` 工具创建规则（需确认）。
 - **AI 一句话生成审批流**：在「流程设计 → 新建流程模板」输入一句话（如「员工请假 3 天以上需要部门经理审批，超过 5 天加总经理审批」「采购 1000 元以下由部门经理审批，1000 到 5000 元由财务经理审批，超过 5000 元由总经理审批，抄送人事」），自动生成流程名称、分类、说明、动态表单字段、审批人与可视化流程图（条件分支 / 依次审批 / 会签 / 抄送 / 自动通过），可直接打开设计器继续拖拽调整后保存；LLM 结构化生成后经 `WorkflowService.normalize` 校验与修复（节点类型别名、审批人令牌归一化、按名称解析目标节点、补全开始/结束与悬空连线、剔除不支持节点并旁路连线），模型不可用或草稿无效时自动降级为中文规则解析（阈值/区间/否则分支/会签/依次/抄送/具体审批人）。
 - **开放 API 与个人访问令牌**：在「个人中心 → 个人访问令牌（开放 API）」创建令牌（名称、权限范围 read/write/approve、有效期 30/90/365 天或永不过期），明文只显示一次，列表展示前缀、权限、状态、最近使用与过期时间并支持吊销；令牌以 SHA-256 哈希存储，通过 `Authorization: Bearer oasys_pat_...` 调用 `/api/open/v1/**` 开放接口（当前用户档案、我的任务、创建任务、待我审批、我发起的、审批流程、通知公告、我的日程、创建日程、搜索通讯录），并自动跳过会话登录拦截；提供 OpenAPI 3.0 文档 `/api/open/v1/openapi.json` 与 [开放 API 文档](docs/open-api.md)；过期、已吊销、账号冻结返回 401，权限不足返回 403。
+- **通知公告中心**：`ai_announcement` 表记录发布人、推送范围与重要程度；公告正文写入 `aoa_notice_list`（content 升级为 MEDIUMTEXT）并为每位接收人生成 `aoa_notice_user_relation`，与消息中心、顶栏角标和 SSE 实时推送天然打通；发布/删除公告写入操作审计。
 - **系统监控**：管理后台「系统监控」页签（`GET /api/workspace/admin/system-status`，仅管理员）展示服务运行时长、JVM 堆内存与线程、数据库连通性与延迟、关键表数据量（用户/流程/任务/通知/AI 会话/工具调用）、SSE 实时连接数、AI 今日调用与 Token 用量、5 个定时任务最近运行状态（成功/失败/耗时/结果，`JobRuns` 内存注册表）以及最近 WARN/ERROR 告警日志（`LogBuffer` 环形缓冲 + Logback `LogBufferAppender`，保留最近 50 条）。
 - **操作审计日志**：新增 `ai_operation_log` 表与「系统管理 → 操作审计」页签，自动记录管理员对用户（创建/更新/冻结/解冻/删除）、部门、职位、角色、工具权限、流程模板（创建/更新/删除/发布版本/回滚/迁移实例）、流程实例批量终止/转办、提示词版本与 API 令牌（创建/吊销）的操作，包含操作人、模块、动作、对象、详情、IP 与时间，支持按模块筛选、关键词搜索与分页。
 - **AI 邮件助手**：邮件详情抽屉一键「摘要与待办」——生成邮件摘要、提取待办事项并识别截止日期（`yyyy-MM-dd`、`M月D日`、今天/明天/后天、本周/下周X、N 天内）、起草建议回复；每条待办可一键创建为任务（自动带入截止日期并指派给当前用户），建议回复可一键填入回复邮件；LLM 不可用时降级为规则提取。
@@ -209,7 +210,7 @@ OASYS 是一个面向 AI 时代的开源 OA 办公自动化系统。它不只是
 | **审批 / 流程** | 待我审批 / 我发起的，费用报销、出差、请假、加班、离职等流程，AI 预审与智能填单 |
 | **日程 / 会议 / 考勤** | 日程安排与日历视图；会议室预定、冲突检测、会议纪要与待办；月度考勤统计与明细 |
 | **消息中心 / 待办 / 已办** | 统一消息中心（收件箱/星标/归档/废件箱、分类筛选、批量操作、详情抽屉）；待办工作台（审批/任务/日程/会议聚合、逾期优先、批量批准/驳回、任务接收/完成）；已办查询（我审批的/我发起的/已完成任务、状态与日期筛选） |
-| **通知 / 通讯录** | 通知公告、未读提醒；同事通讯录与个人地址簿 |
+| **通知公告 / 通讯录** | 通知公告中心：管理员发布公告（全员 / 按部门 / 指定成员，一般/重要/紧急，置顶，正文最长 2000 字），发布后实时推送到在线成员（SSE 角标 + toast）并进入消息中心；公告列表含当前用户已读状态，发布者可查看已读率与已读/未读明细；同事通讯录与个人地址簿 |
 | **邮件** | 收件箱、已发送、草稿箱、星标、回收站，写邮件、星标、删除 |
 | **文件** | 个人云盘：文件夹、上传、下载、删除 |
 | **便签 / 讨论 / 计划** | 分类便签与重要标记；话题与回复；周/月计划与状态 |
@@ -620,11 +621,11 @@ oasys/
 
 ## ✅ 测试
 
-后端 165 个单元测试覆盖 Agent 循环、确认/取消、越权、知识检索、审批预审、数据洞察、智能填单、模型网关降级与用量、角色工具权限、费控校验、敏感脱敏、审批规则、消息中心（消息分类/文件夹/批量操作/待办聚合/已办查询/任务接收完成）、密码哈希与明文透明迁移、安全响应头与缓存策略、AI 流程生成（规则解析/阈值与区间分支/依次审批与抄送/LLM 草稿校验修复与降级）、AI 邮件助手（摘要/待办与截止日期提取/回复草稿/LLM 降级）、开放 API 令牌（创建/权限归一化/认证/吊销/过期/冻结账号/列表状态）与操作审计（记录/截断/容错/筛选分页），可视化工作流校验（含条件表达式求值、信号节点与多级 SLA 校验、流程变更影响分析、依次审批/自动审批/等待延迟节点规范化与模拟），CSV 导出（转义/公式中和/BOM/分页聚合）与 ICS 订阅（时区换算/折行/转义）、SSE 快照与增量推送、AI 长期记忆（校验/去重/上限/归属/提示词注入）与系统监控（状态聚合/数据库故障降级/定时任务记录/告警日志缓冲）：
+后端 174 个单元测试覆盖 Agent 循环、确认/取消、越权、知识检索、审批预审、数据洞察、智能填单、模型网关降级与用量、角色工具权限、费控校验、敏感脱敏、审批规则、消息中心（消息分类/文件夹/批量操作/待办聚合/已办查询/任务接收完成）、密码哈希与明文透明迁移、安全响应头与缓存策略、AI 流程生成（规则解析/阈值与区间分支/依次审批与抄送/LLM 草稿校验修复与降级）、AI 邮件助手（摘要/待办与截止日期提取/回复草稿/LLM 降级）、开放 API 令牌（创建/权限归一化/认证/吊销/过期/冻结账号/列表状态）与操作审计（记录/截断/容错/筛选分页），可视化工作流校验（含条件表达式求值、信号节点与多级 SLA 校验、流程变更影响分析、依次审批/自动审批/等待延迟节点规范化与模拟），CSV 导出（转义/公式中和/BOM/分页聚合）与 ICS 订阅（时区换算/折行/转义）、SSE 快照与增量推送、AI 长期记忆（校验/去重/上限/归属/提示词注入）、系统监控（状态聚合/数据库故障降级/定时任务记录/告警日志缓冲）与通知公告（权限校验/全员与部门与指定成员推送/重要程度与置顶/已读统计与明细/删除）：
 
 ```bash
 mvn -DskipTests=false \
-  -Dtest=AiToolRegistryTest,OaToolSupportTest,AiAgentServiceTest,KnowledgeServiceTest,ApprovalCopilotServiceTest,SmartFormServiceTest,InsightsServiceTest,LlmGatewayTest,ToolPermissionTest,ExpenseControlServiceTest,SensitiveMaskerTest,ApprovalRuleServiceTest,WorkflowServiceTest,MessageCenterServiceTest,PasswordHasherTest,SecurityHeadersFilterTest,WorkflowGenerationServiceTest,MailAssistantServiceTest,ApiTokenServiceTest,OperationLogServiceTest,ExportServiceTest,NotificationStreamServiceTest,MemoryServiceTest,SystemMonitorServiceTest,LogBufferTest,JobRunsTest \
+  -Dtest=AiToolRegistryTest,OaToolSupportTest,AiAgentServiceTest,KnowledgeServiceTest,ApprovalCopilotServiceTest,SmartFormServiceTest,InsightsServiceTest,LlmGatewayTest,ToolPermissionTest,ExpenseControlServiceTest,SensitiveMaskerTest,ApprovalRuleServiceTest,WorkflowServiceTest,MessageCenterServiceTest,PasswordHasherTest,SecurityHeadersFilterTest,WorkflowGenerationServiceTest,MailAssistantServiceTest,ApiTokenServiceTest,OperationLogServiceTest,ExportServiceTest,NotificationStreamServiceTest,MemoryServiceTest,SystemMonitorServiceTest,LogBufferTest,JobRunsTest,AnnouncementServiceTest \
   test
 ```
 
@@ -643,7 +644,7 @@ npm run build
 - [OA 头部厂商产品调研与差距落地](docs/oa-vendor-research.md) — 泛微 e-cology 10 / 蓝凌 EKP V17 产品拆解、真实痛点、差距矩阵与落地清单
 - [开放 API 文档](docs/open-api.md) — 个人访问令牌、权限范围、接口清单、响应格式与 curl 示例
 - [信创适配方案](docs/xinchuang-adaptation.md) — 国产 OS/JDK/数据库/中间件/浏览器适配清单、离线部署、等保 2.0 对照与生态合作对接点
-- [界面截图](docs/screenshots/) — 工作台、AI 助理、审批、流程效率分析、审批委托、数据洞察、智能填单、消息中心、待办、已办、邮件、文件、系统管理、登录页
+- [界面截图](docs/screenshots/) — 工作台、AI 助理、审批、流程效率分析、审批委托、数据洞察、智能填单、消息中心、待办、已办、通知公告、AI 记忆、系统监控、邮件、文件、系统管理、登录页
 
 ## 🗺️ 路线图
 
@@ -665,6 +666,7 @@ npm run build
 - [x] **工作流高级能力**：并行网关与汇聚、子流程嵌套、超时边界与自动升级/批准/驳回、流程版本发布/灰度/回滚、表单字段级权限矩阵、流程模拟运行与图形回放、实例监控看板与超时催办
 - [x] **实时通知与开放集成**：SSE 实时角标与通知推送、任务/审批/已办 CSV 导出、日历 ICS 订阅（只读令牌 + 可吊销）、开放 API（OpenAPI 3.0 + 个人访问令牌）、操作审计日志
 - [x] **AI 记忆与可观测性**：AI 个人长期记忆（个人中心管理 + `save_memory` 确认保存 + 提示词注入）、管理后台系统监控（JVM/数据库/SSE/AI 用量/定时任务最近运行/最近告警日志）
+- [x] **通知公告中心**：发布公告（全员/按部门/指定成员、重要程度、置顶、2000 字正文）、实时推送（SSE 角标与 toast）、已读状态与已读率统计、已读/未读明细、删除与操作审计
 - [x] **消息中心 / 待办 / 已办**：对标金蝶云星空信息中心与用友 BPM 消息中心，统一消息中心（收件箱/星标/归档/废件箱、分类筛选、批量操作、详情抽屉）、待办工作台（审批/任务/日程/会议聚合、逾期优先、批量批准/驳回、任务接收/完成）、已办查询（我审批的/我发起的/已完成任务、状态与日期筛选）、顶栏消息/提醒双 Tab 弹层与深链直达
 - [x] **生产级加固**：PBKDF2 密码哈希与明文透明迁移、安全响应头与 CSP、统一 API 异常与请求 ID、会话 Cookie 加固与优雅停机、15 个复合索引、滚动日志、健康检查增强、前端错误边界、Docker 健康检查
 - [x] **AI 工作流与邮件助手**：一句话生成审批流草稿（LLM 结构化生成 + 校验修复 + 规则降级，自动填充表单字段、审批人与条件分支并可在设计器继续调整）、AI 邮件助手（摘要、待办提取与截止日期识别、回复草稿、待办一键建任务）、全局搜索扩展（知识库 / 会议 / 日程 / 流程模板）

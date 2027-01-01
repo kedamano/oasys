@@ -31,6 +31,9 @@ import type {
   WorkflowDef,
   WorkflowDraft,
   MailAssistResult,
+  AnnouncementDetail,
+  AnnouncementListResponse,
+  AnnouncementTargets,
   ApiToken,
   MemoryListResponse,
   OperationLogResponse,
@@ -129,6 +132,24 @@ export const api = {
       '/api/workspace/calendar/subscription',
       { method: 'POST', body: JSON.stringify({}) },
     ),
+  announcements: (keyword?: string) =>
+    request<AnnouncementListResponse>(`/api/workspace/announcements${keyword ? `?keyword=${encodeURIComponent(keyword)}` : ''}`),
+  announcementTargets: () => request<AnnouncementTargets>('/api/workspace/announcements/targets'),
+  publishAnnouncement: (body: {
+    title: string;
+    content: string;
+    priority: string;
+    targetType: string;
+    targetIds: number[];
+    top: boolean;
+  }) =>
+    request<{ success: boolean; message: string; id?: number; noticeId?: number; recipients?: number }>(
+      '/api/workspace/announcements',
+      { method: 'POST', body: JSON.stringify(body) },
+    ),
+  announcementDetail: (id: number) => request<AnnouncementDetail>(`/api/workspace/announcements/${id}`),
+  deleteAnnouncement: (id: number) =>
+    request<{ success: boolean; message: string }>(`/api/workspace/announcements/${id}`, { method: 'DELETE' }),
   memories: () => request<MemoryListResponse>('/api/workspace/memories'),
   addMemory: (content: string) =>
     request<{ success: boolean; message: string; id?: number }>('/api/workspace/memories', {

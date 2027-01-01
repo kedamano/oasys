@@ -1201,6 +1201,60 @@ export interface OperationLogItem {
   createdAt: string;
 }
 
+export interface AnnouncementItem {
+  id: number;
+  noticeId: number;
+  title: string;
+  content: string;
+  publisherId: number;
+  publisher: string;
+  targetType: string;
+  targetDesc: string;
+  priority: string;
+  priorityLabel: string;
+  top: boolean;
+  noticeTime: string;
+  createdAt: string;
+  read: boolean;
+  recipient: boolean;
+  canManage: boolean;
+  targetCount?: number;
+  readCount?: number;
+  readRate?: number;
+}
+
+export interface AnnouncementListResponse {
+  success: boolean;
+  items: AnnouncementItem[];
+  total: number;
+  canPublish: boolean;
+}
+
+export interface AnnouncementPerson {
+  userId: number;
+  name: string;
+  dept: string;
+  read: boolean;
+}
+
+export interface AnnouncementDetail {
+  success: boolean;
+  message?: string;
+  announcement?: AnnouncementItem;
+  readers: AnnouncementPerson[];
+  unreaders: AnnouncementPerson[];
+  readCount: number;
+  targetCount: number;
+  readRate: number;
+}
+
+export interface AnnouncementTargets {
+  success: boolean;
+  message?: string;
+  depts: { id: number; name: string; userCount: number }[];
+  users: { id: number; name: string; dept: string; position: string }[];
+}
+
 export interface MemoryItem {
   id: number;
   content: string;

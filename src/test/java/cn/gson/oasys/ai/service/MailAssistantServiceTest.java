@@ -70,7 +70,7 @@ class MailAssistantServiceTest {
         assertTrue(String.valueOf(todos.get(0).get("title")).contains("提交年度总结"));
         assertEquals("2026-12-30", todos.get(0).get("dueDate"));
         assertTrue(String.valueOf(todos.get(1).get("title")).contains("核对预算"));
-        assertEquals("2026-12-31", todos.get(1).get("dueDate"));
+        assertEquals(java.time.LocalDate.now().getYear() + "-12-31", todos.get(1).get("dueDate"));
         assertTrue(String.valueOf(result.get("reply")).contains("收到"));
     }
 
