@@ -1042,6 +1042,41 @@ public class MessageCenterService {
         return updateTaskStatus(userId, taskId, 7L, "已完成任务");
     }
 
+    /** Moves a task to any workflow column of the kanban board (3..7) with an audit log entry. */
+    public Map<String, Object> changeTaskStatus(Long userId, Long taskId, Object status) {
+        Long statusId = null;
+        if (status instanceof Number) {
+            statusId = ((Number) status).longValue();
+        } else {
+            String text = status == null ? "" : String.valueOf(status).trim();
+            if ("新任务".equals(text)) {
+                statusId = 3L;
+            } else if ("已接收".equals(text)) {
+                statusId = 4L;
+            } else if ("进行中".equals(text)) {
+                statusId = 5L;
+            } else if ("已提交".equals(text)) {
+                statusId = 6L;
+            } else if ("已完成".equals(text)) {
+                statusId = 7L;
+            }
+        }
+        if (statusId == null || statusId < 3L || statusId > 7L) {
+            return fail("不支持的任务状态，可选：新任务 / 已接收 / 进行中 / 已提交 / 已完成");
+        }
+        String statusName = support.statusName(statusId);
+        if (statusName == null || statusName.isEmpty()) {
+            statusName = "新任务";
+        }
+        Map<String, Object> result = updateTaskStatus(userId, taskId, statusId, "状态变更为「" + statusName + "」");
+        if (Boolean.TRUE.equals(result.get("success"))) {
+            result.put("statusId", statusId);
+            result.put("status", statusName);
+            result.put("message", "任务状态已更新为「" + statusName + "」");
+        }
+        return result;
+    }
+
     private Map<String, Object> updateTaskStatus(Long userId, Long taskId, long statusId, String logText) {
         List<Map<String, Object>> rows = jdbc.queryForList(
                 "SELECT task_id, title, status_id, task_push_user_id FROM aoa_task_list WHERE task_id = ?", taskId);

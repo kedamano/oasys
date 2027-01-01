@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { AlertTriangle, CheckSquare, Clock, Download, Plus, Search, Sparkles, User } from 'lucide-react';
+import { AlertTriangle, CheckSquare, Clock, Download, List, Plus, Search, Sparkles, SquareKanban, User } from 'lucide-react';
 import { api } from '../api';
 import { useWorkspace } from '../context';
 import { useToast } from '../components/Toast';
@@ -18,6 +18,14 @@ const STATUS_BADGE: Record<string, string> = {
   已取消: 'badge-gray',
 };
 
+const BOARD_COLUMNS: { status: string; hint: string }[] = [
+  { status: '新任务', hint: '待接收' },
+  { status: '已接收', hint: '已确认' },
+  { status: '进行中', hint: '处理中' },
+  { status: '已提交', hint: '待验收' },
+  { status: '已完成', hint: '已交付' },
+];
+
 export function Tasks() {
   const navigate = useNavigate();
   const { refreshMe } = useWorkspace();
@@ -27,6 +35,10 @@ export function Tasks() {
   const [counts, setCounts] = useState<Record<string, number>>({});
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [view, setView] = useState<'list' | 'board'>(() => (localStorage.getItem('oasys_tasks_view') === 'board' ? 'board' : 'list'));
+  const [dragTaskId, setDragTaskId] = useState<number | null>(null);
+  const [dragOverStatus, setDragOverStatus] = useState<string | null>(null);
+  const [movingId, setMovingId] = useState<number | null>(null);
   const [tab, setTab] = useState<'全部' | '未完成' | '已完成'>('全部');
   const [keyword, setKeyword] = useState('');
   const [modalOpen, setModalOpen] = useState(false);
@@ -56,24 +68,37 @@ export function Tasks() {
     }
   };
 
-  const load = useCallback(async (status: string) => {
-    setLoading(true);
-    try {
-      const response = await api.tasks(status === '全部' ? undefined : status);
-      const data = response.data;
-      setTasks(data?.tasks || []);
-      setCounts(data?.counts || {});
-      setTotal(data?.total || 0);
-    } catch (error: any) {
-      toast(error?.message || '加载任务失败', 'error');
-    } finally {
-      setLoading(false);
-    }
-  }, [toast]);
+  const load = useCallback(
+    async (status: string, silent = false) => {
+      if (!silent) {
+        setLoading(true);
+      }
+      try {
+        const response = await api.tasks(status === '全部' ? undefined : status, 50);
+        const data = response.data;
+        setTasks(data?.tasks || []);
+        setCounts(data?.counts || {});
+        setTotal(data?.total || 0);
+      } catch (error: any) {
+        if (!silent) {
+          toast(error?.message || '加载任务失败', 'error');
+        }
+      } finally {
+        if (!silent) {
+          setLoading(false);
+        }
+      }
+    },
+    [toast],
+  );
 
   useEffect(() => {
     load(tab);
   }, [load, tab]);
+
+  useEffect(() => {
+    localStorage.setItem('oasys_tasks_view', view);
+  }, [view]);
 
   useEffect(() => {
     if (searchParams.get('new') === '1') {
@@ -111,6 +136,52 @@ export function Tasks() {
         task.description?.toLowerCase().includes(q),
     );
   }, [keyword, tasks]);
+
+  const moveTask = async (task: Task, targetStatus: string) => {
+    if (task.status === targetStatus || movingId) {
+      return;
+    }
+    if (task.status === '已完成') {
+      toast('已完成的任务不能重新打开', 'error');
+      return;
+    }
+    setMovingId(task.taskId);
+    setTasks((prev) => prev.map((entry) => (entry.taskId === task.taskId ? { ...entry, status: targetStatus } : entry)));
+    try {
+      const response = await api.changeTaskStatus(task.taskId, targetStatus);
+      if (!response.success) {
+        toast(response.message || '更新任务状态失败', 'error');
+        await load(tab, true);
+        return;
+      }
+      toast(response.message || `任务已移动到「${targetStatus}」`, 'success');
+      await load(tab, true);
+      refreshMe();
+    } catch (error: any) {
+      toast(error?.message || '更新任务状态失败', 'error');
+      await load(tab, true);
+    } finally {
+      setMovingId(null);
+    }
+  };
+
+  const boardGroups = useMemo(() => {
+    const groups: Record<string, Task[]> = {};
+    BOARD_COLUMNS.forEach((column) => {
+      groups[column.status] = [];
+    });
+    filtered.forEach((task) => {
+      if (groups[task.status]) {
+        groups[task.status].push(task);
+      }
+    });
+    return groups;
+  }, [filtered]);
+
+  const otherTasks = useMemo(
+    () => filtered.filter((task) => !BOARD_COLUMNS.some((column) => column.status === task.status)),
+    [filtered],
+  );
 
   const submit = async () => {
     if (submitting) return;
@@ -198,8 +269,132 @@ export function Tasks() {
             onChange={(event) => setKeyword(event.target.value)}
           />
         </div>
+        <div className="row" style={{ gap: 4 }}>
+          <button className={`btn btn-sm${view === 'list' ? ' btn-primary' : ''}`} onClick={() => setView('list')}>
+            <List size={14} /> 列表
+          </button>
+          <button className={`btn btn-sm${view === 'board' ? ' btn-primary' : ''}`} onClick={() => setView('board')}>
+            <SquareKanban size={14} /> 看板
+          </button>
+        </div>
       </div>
 
+      {view === 'board' ? (
+        loading ? (
+          <div className="card">
+            <div className="card-body stack">
+              <div className="skeleton" style={{ height: 120 }} />
+              <div className="skeleton" style={{ height: 120 }} />
+            </div>
+          </div>
+        ) : (
+          <div className="kanban">
+            {BOARD_COLUMNS.map((column) => {
+              const items = boardGroups[column.status] || [];
+              const over = dragOverStatus === column.status;
+              return (
+                <div
+                  key={column.status}
+                  className={`kanban-col${over ? ' drag-over' : ''}`}
+                  onDragOver={(event) => {
+                    event.preventDefault();
+                    if (dragOverStatus !== column.status) {
+                      setDragOverStatus(column.status);
+                    }
+                  }}
+                  onDragLeave={(event) => {
+                    if (!event.currentTarget.contains(event.relatedTarget as Node)) {
+                      setDragOverStatus(null);
+                    }
+                  }}
+                  onDrop={(event) => {
+                    event.preventDefault();
+                    const raw = event.dataTransfer.getData('text/plain');
+                    const id = Number(raw || dragTaskId || 0);
+                    const task = tasks.find((entry) => entry.taskId === id);
+                    setDragOverStatus(null);
+                    setDragTaskId(null);
+                    if (task) {
+                      moveTask(task, column.status);
+                    }
+                  }}
+                >
+                  <div className="kanban-col-head">
+                    <span className={`badge ${STATUS_BADGE[column.status] || 'badge-gray'}`}>{column.status}</span>
+                    <span className="muted" style={{ fontSize: 12 }}>
+                      {column.hint}
+                    </span>
+                    <span className="kanban-count">{items.length}</span>
+                  </div>
+                  <div className="kanban-col-body">
+                    {items.length === 0 ? (
+                      <div className="kanban-empty">拖动任务到此列</div>
+                    ) : (
+                      items.map((task) => (
+                        <div
+                          key={task.taskId}
+                          id={`task-${task.taskId}`}
+                          className={`kanban-card${dragTaskId === task.taskId ? ' dragging' : ''}${
+                            movingId === task.taskId ? ' moving' : ''
+                          }`}
+                          draggable={task.status !== '已完成' && movingId !== task.taskId}
+                          onDragStart={(event) => {
+                            event.dataTransfer.setData('text/plain', String(task.taskId));
+                            event.dataTransfer.effectAllowed = 'move';
+                            setDragTaskId(task.taskId);
+                          }}
+                          onDragEnd={() => {
+                            setDragTaskId(null);
+                            setDragOverStatus(null);
+                          }}
+                        >
+                          <div className="kanban-card-title">{task.title}</div>
+                          <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+                            <span className="badge badge-gray">{task.type}</span>
+                            {task.overdue && (
+                              <span className="badge badge-red">
+                                <AlertTriangle size={11} /> 已逾期
+                              </span>
+                            )}
+                          </div>
+                          <div className="kanban-card-meta">
+                            <span className="row">
+                              <User size={12} /> {task.assignees}
+                            </span>
+                            <span className="row">
+                              <Clock size={12} /> {task.endTime || '未设置'}
+                            </span>
+                          </div>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+            {otherTasks.length > 0 && (
+              <div className="kanban-col">
+                <div className="kanban-col-head">
+                  <span className="badge badge-gray">已取消</span>
+                  <span className="kanban-count">{otherTasks.length}</span>
+                </div>
+                <div className="kanban-col-body">
+                  {otherTasks.map((task) => (
+                    <div key={task.taskId} id={`task-${task.taskId}`} className="kanban-card">
+                      <div className="kanban-card-title">{task.title}</div>
+                      <div className="kanban-card-meta">
+                        <span className="row">
+                          <User size={12} /> {task.assignees}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )
+      ) : (
       <div className="card">
         {loading ? (
           <div className="card-body stack">
@@ -256,6 +451,7 @@ export function Tasks() {
           </div>
         )}
       </div>
+      )}
 
       {modalOpen && (
         <Modal

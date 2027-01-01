@@ -121,6 +121,13 @@ public class MessageCenterController {
         return messageCenterService.completeTask(userId, id);
     }
 
+    @PostMapping("/tasks/{id}/status")
+    public Map<String, Object> changeTaskStatus(@SessionAttribute("userId") Long userId, @PathVariable("id") Long id,
+            @RequestBody(required = false) Map<String, Object> body) {
+        Object status = body == null ? null : (body.get("status") != null ? body.get("status") : body.get("statusId"));
+        return messageCenterService.changeTaskStatus(userId, id, status);
+    }
+
     private List<Long> ids(Map<String, Object> body) {
         List<Long> list = new ArrayList<>();
         if (body == null || !(body.get("ids") instanceof List)) {

@@ -163,8 +163,18 @@ export const api = {
   systemStatus: () => request<SystemStatus>('/api/workspace/admin/system-status'),
   overview: () => request<{ success: boolean; data: any; reminders: Reminder[] }>('/api/workspace/overview'),
   reminders: () => request<{ success: boolean; count: number; reminders: Reminder[] }>('/api/workspace/reminders'),
-  tasks: (status?: string) =>
-    request<ToolResponse<TaskData>>(`/api/workspace/tasks${status ? `?status=${encodeURIComponent(status)}` : ''}`),
+  tasks: (status?: string, limit?: number) => {
+    const params = new URLSearchParams();
+    if (status) params.set('status', status);
+    if (limit) params.set('limit', String(limit));
+    const qs = params.toString();
+    return request<ToolResponse<TaskData>>(`/api/workspace/tasks${qs ? `?${qs}` : ''}`);
+  },
+  changeTaskStatus: (id: number, status: string) =>
+    request<{ success: boolean; message?: string; status?: string; statusId?: number }>(
+      `/api/workspace/tasks/${id}/status`,
+      { method: 'POST', body: JSON.stringify({ status }) },
+    ),
   createTask: (body: any) => request<ToolResponse>('/api/workspace/tasks', { method: 'POST', body: JSON.stringify(body) }),
   approvals: (scope = 'pending', status?: string) =>
     request<ToolResponse<any>>(

@@ -236,6 +236,93 @@ class MessageCenterServiceTest {
         assertEquals(7L, result.get("statusId"));
     }
 
+    @Test
+    void changeTaskStatusRejectsUnsupportedStatus() {
+        Map<String, Object> result = service.changeTaskStatus(5L, 1L, "已爆炸");
+        assertFalse(Boolean.TRUE.equals(result.get("success")));
+        assertTrue(String.valueOf(result.get("message")).contains("不支持的任务状态"));
+        Map<String, Object> nullResult = service.changeTaskStatus(5L, 1L, null);
+        assertFalse(Boolean.TRUE.equals(nullResult.get("success")));
+        Map<String, Object> outOfRange = service.changeTaskStatus(5L, 1L, 9);
+        assertFalse(Boolean.TRUE.equals(outOfRange.get("success")));
+    }
+
+    @Test
+    void changeTaskStatusMovesTaskByNameAndReturnsStatusName() {
+        Map<String, Object> task = new LinkedHashMap<>();
+        task.put("task_id", 1L);
+        task.put("title", "整理客户反馈");
+        task.put("status_id", 4L);
+        task.put("task_push_user_id", 1L);
+        jdbc.listResult = Arrays.asList(task);
+        jdbc.objectResult = 1;
+        jdbc.updateResult = 1;
+        OaToolSupport support = mock(OaToolSupport.class);
+        when(support.statusName(5L)).thenReturn("进行中");
+        when(support.userName(5L)).thenReturn("小罗");
+        ReflectionTestUtils.setField(service, "support", support);
+        Map<String, Object> result = service.changeTaskStatus(5L, 1L, "进行中");
+        assertTrue(Boolean.TRUE.equals(result.get("success")));
+        assertEquals(5L, result.get("statusId"));
+        assertEquals("进行中", result.get("status"));
+        assertEquals("任务状态已更新为「进行中」", result.get("message"));
+        assertEquals(3, jdbc.updateCalls);
+    }
+
+    @Test
+    void changeTaskStatusAcceptsNumericStatusId() {
+        Map<String, Object> task = new LinkedHashMap<>();
+        task.put("task_id", 2L);
+        task.put("title", "提交周报");
+        task.put("status_id", 5L);
+        task.put("task_push_user_id", 1L);
+        jdbc.listResult = Arrays.asList(task);
+        jdbc.objectResult = 1;
+        jdbc.updateResult = 1;
+        OaToolSupport support = mock(OaToolSupport.class);
+        when(support.statusName(6L)).thenReturn("已提交");
+        when(support.userName(5L)).thenReturn("小罗");
+        ReflectionTestUtils.setField(service, "support", support);
+        Map<String, Object> result = service.changeTaskStatus(5L, 2L, 6);
+        assertTrue(Boolean.TRUE.equals(result.get("success")));
+        assertEquals(6L, result.get("statusId"));
+        assertEquals("已提交", result.get("status"));
+    }
+
+    @Test
+    void changeTaskStatusBlocksCompletedTaskFromReopening() {
+        Map<String, Object> task = new LinkedHashMap<>();
+        task.put("task_id", 3L);
+        task.put("title", "已结束任务");
+        task.put("status_id", 7L);
+        task.put("task_push_user_id", 1L);
+        jdbc.listResult = Arrays.asList(task);
+        jdbc.objectResult = 1;
+        OaToolSupport support = mock(OaToolSupport.class);
+        when(support.statusName(5L)).thenReturn("进行中");
+        ReflectionTestUtils.setField(service, "support", support);
+        Map<String, Object> result = service.changeTaskStatus(5L, 3L, "进行中");
+        assertFalse(Boolean.TRUE.equals(result.get("success")));
+        assertEquals("任务已完成", result.get("message"));
+    }
+
+    @Test
+    void changeTaskStatusRejectsUnrelatedUser() {
+        Map<String, Object> task = new LinkedHashMap<>();
+        task.put("task_id", 4L);
+        task.put("title", "别人的任务");
+        task.put("status_id", 3L);
+        task.put("task_push_user_id", 1L);
+        jdbc.listResult = Arrays.asList(task);
+        jdbc.objectResult = 0;
+        OaToolSupport support = mock(OaToolSupport.class);
+        when(support.statusName(5L)).thenReturn("进行中");
+        ReflectionTestUtils.setField(service, "support", support);
+        Map<String, Object> result = service.changeTaskStatus(5L, 4L, "进行中");
+        assertFalse(Boolean.TRUE.equals(result.get("success")));
+        assertEquals("无权操作该任务", result.get("message"));
+    }
+
     private Map<String, Object> item(Object... kv) {
         Map<String, Object> map = new LinkedHashMap<>();
         for (int i = 0; i + 1 < kv.length; i += 2) {
