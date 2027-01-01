@@ -40,6 +40,7 @@ public class SchemaMigration {
         createUserMemoryTable();
         createAnnouncementTable();
         createWeeklyReportTable();
+        createTaskCollabTables();
         widenNoticeContent();
         ensureIndexes();
     }
@@ -199,6 +200,34 @@ public class SchemaMigration {
                     + ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
         } catch (Exception e) {
             logger.warn("Schema migration failed to create ai_weekly_report: {}", e.getMessage());
+        }
+    }
+
+    private void createTaskCollabTables() {
+        try {
+            jdbc.execute("CREATE TABLE IF NOT EXISTS ai_task_subtask ("
+                    + "id BIGINT NOT NULL AUTO_INCREMENT, "
+                    + "task_id BIGINT NOT NULL, "
+                    + "title VARCHAR(200) NOT NULL, "
+                    + "done TINYINT NOT NULL DEFAULT 0, "
+                    + "sort_order INT NOT NULL DEFAULT 0, "
+                    + "created_by BIGINT DEFAULT NULL, "
+                    + "created_at DATETIME NOT NULL, "
+                    + "done_at DATETIME DEFAULT NULL, "
+                    + "PRIMARY KEY (id), "
+                    + "KEY idx_ai_task_subtask_task (task_id)"
+                    + ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+            jdbc.execute("CREATE TABLE IF NOT EXISTS ai_task_comment ("
+                    + "id BIGINT NOT NULL AUTO_INCREMENT, "
+                    + "task_id BIGINT NOT NULL, "
+                    + "user_id BIGINT NOT NULL, "
+                    + "content VARCHAR(1000) NOT NULL, "
+                    + "created_at DATETIME NOT NULL, "
+                    + "PRIMARY KEY (id), "
+                    + "KEY idx_ai_task_comment_task (task_id)"
+                    + ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+        } catch (Exception e) {
+            logger.warn("Schema migration failed to create task collaboration tables: {}", e.getMessage());
         }
     }
 

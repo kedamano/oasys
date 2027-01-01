@@ -1634,3 +1634,64 @@ export interface WeeklyReportListResponse {
   items: WeeklyReportRecord[];
   total: number;
 }
+
+export interface TaskSubtask {
+  id: number;
+  title: string;
+  done: boolean;
+  sortOrder?: number;
+  creator?: string;
+  createdAt?: string;
+  doneAt?: string;
+}
+
+export interface TaskComment {
+  id: number;
+  userId: number;
+  author: string;
+  content: string;
+  createdAt: string;
+}
+
+export interface TaskLogEntry {
+  id: number;
+  time: string;
+  action: string;
+  username: string;
+}
+
+export interface TaskDetail {
+  success: boolean;
+  message?: string;
+  task?: {
+    taskId: number;
+    title: string;
+    status: string;
+    type: string;
+    publisher: string;
+    assignees: string;
+    description: string;
+    startTime: string;
+    endTime: string;
+    publishTime: string;
+  };
+  subtasks: TaskSubtask[];
+  comments: TaskComment[];
+  logs: TaskLogEntry[];
+  progress: { total: number; done: number };
+  isAdmin?: boolean;
+}
+
+export interface SubtaskResponse {
+  success: boolean;
+  message?: string;
+  subtasks?: TaskSubtask[];
+  progress?: { total: number; done: number };
+  generatedBy?: string;
+}
+
+export interface CommentResponse {
+  success: boolean;
+  message?: string;
+  comments?: TaskComment[];
+}

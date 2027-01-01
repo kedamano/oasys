@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { AlertTriangle, CheckSquare, Clock, Download, List, Plus, Search, Sparkles, SquareKanban, User } from 'lucide-react';
+import { AlertTriangle, CheckSquare, Clock, Download, Eye, List, Plus, Search, Sparkles, SquareKanban, User } from 'lucide-react';
 import { api } from '../api';
 import { useWorkspace } from '../context';
 import { useToast } from '../components/Toast';
 import { Modal } from '../components/Modal';
+import { TaskDetailDrawer } from '../components/TaskDetailDrawer';
 import { Field } from '../components/Field';
 import { hasErrors, todayDateString, type FieldErrors } from '../utils/validate';
 import type { Contact, Task } from '../types';
@@ -46,6 +47,7 @@ export function Tasks() {
   const [form, setForm] = useState({ title: '', description: '', assignees: '', due_date: '', type: '公事' });
   const [errors, setErrors] = useState<FieldErrors>({});
   const [contacts, setContacts] = useState<Contact[]>([]);
+  const [detailId, setDetailId] = useState<number | null>(null);
   const focusId = searchParams.get('focus');
 
   useEffect(() => {
@@ -348,7 +350,9 @@ export function Tasks() {
                             setDragOverStatus(null);
                           }}
                         >
-                          <div className="kanban-card-title">{task.title}</div>
+                          <div className="kanban-card-title kanban-card-link" title="查看任务详情" onClick={() => setDetailId(task.taskId)}>
+                            {task.title}
+                          </div>
                           <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
                             <span className="badge badge-gray">{task.type}</span>
                             {task.overdue && (
@@ -381,7 +385,9 @@ export function Tasks() {
                 <div className="kanban-col-body">
                   {otherTasks.map((task) => (
                     <div key={task.taskId} id={`task-${task.taskId}`} className="kanban-card">
-                      <div className="kanban-card-title">{task.title}</div>
+                      <div className="kanban-card-title kanban-card-link" title="查看任务详情" onClick={() => setDetailId(task.taskId)}>
+                        {task.title}
+                      </div>
                       <div className="kanban-card-meta">
                         <span className="row">
                           <User size={12} /> {task.assignees}
@@ -439,6 +445,9 @@ export function Tasks() {
                   {task.description && <div className="list-desc">{task.description}</div>}
                 </div>
                 <div className="list-actions">
+                  <button className="btn btn-sm" onClick={() => setDetailId(task.taskId)}>
+                    <Eye size={13} /> 详情
+                  </button>
                   <button
                     className="btn btn-sm"
                     onClick={() => navigate(`/assistant?q=${encodeURIComponent(`帮我看看任务「${task.title}」的进展，并给出推进建议`)}`)}
@@ -451,6 +460,10 @@ export function Tasks() {
           </div>
         )}
       </div>
+      )}
+
+      {detailId !== null && (
+        <TaskDetailDrawer taskId={detailId} onClose={() => setDetailId(null)} onChanged={() => load(tab, true)} />
       )}
 
       {modalOpen && (

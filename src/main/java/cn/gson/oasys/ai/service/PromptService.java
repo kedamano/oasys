@@ -46,6 +46,8 @@ public class PromptService {
         KEY_DESCRIPTIONS.put("mail_assist", "邮件摘要、待办提取与回复草稿，要求输出 JSON");
         KEY_LABELS.put("weekly", "AI 周报");
         KEY_DESCRIPTIONS.put("weekly", "根据本周真实工作数据生成 Markdown 工作周报（本周成果、进行中与风险、下周计划）");
+        KEY_LABELS.put("task_breakdown", "任务拆解");
+        KEY_DESCRIPTIONS.put("task_breakdown", "把任务标题与描述拆解为 3–5 个可执行子任务，要求输出 JSON 数组");
     }
 
     @Autowired

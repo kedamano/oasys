@@ -38,6 +38,9 @@ import type {
   MemoryListResponse,
   OperationLogResponse,
   SystemStatus,
+  CommentResponse,
+  SubtaskResponse,
+  TaskDetail,
   WeeklyReportListResponse,
   WeeklyReportPreview,
   WeeklyReportRecord,
@@ -191,6 +194,28 @@ export const api = {
       `/api/workspace/tasks/${id}/status`,
       { method: 'POST', body: JSON.stringify({ status }) },
     ),
+  taskDetail: (id: number) => request<TaskDetail>(`/api/workspace/tasks/${id}/detail`),
+  addSubtask: (id: number, title: string) =>
+    request<SubtaskResponse>(`/api/workspace/tasks/${id}/subtasks`, {
+      method: 'POST',
+      body: JSON.stringify({ title }),
+    }),
+  toggleSubtask: (id: number, subtaskId: number, done: boolean) =>
+    request<SubtaskResponse>(`/api/workspace/tasks/${id}/subtasks/${subtaskId}/toggle`, {
+      method: 'POST',
+      body: JSON.stringify({ done }),
+    }),
+  deleteSubtask: (id: number, subtaskId: number) =>
+    request<SubtaskResponse>(`/api/workspace/tasks/${id}/subtasks/${subtaskId}`, { method: 'DELETE' }),
+  breakdownSubtasks: (id: number) =>
+    request<SubtaskResponse>(`/api/workspace/tasks/${id}/subtasks/ai`, { method: 'POST', body: JSON.stringify({}) }),
+  addTaskComment: (id: number, content: string) =>
+    request<CommentResponse>(`/api/workspace/tasks/${id}/comments`, {
+      method: 'POST',
+      body: JSON.stringify({ content }),
+    }),
+  deleteTaskComment: (id: number, commentId: number) =>
+    request<CommentResponse>(`/api/workspace/tasks/${id}/comments/${commentId}`, { method: 'DELETE' }),
   createTask: (body: any) => request<ToolResponse>('/api/workspace/tasks', { method: 'POST', body: JSON.stringify(body) }),
   approvals: (scope = 'pending', status?: string) =>
     request<ToolResponse<any>>(
