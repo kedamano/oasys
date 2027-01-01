@@ -39,6 +39,7 @@ public class SchemaMigration {
         createOperationLogTable();
         createUserMemoryTable();
         createAnnouncementTable();
+        createWeeklyReportTable();
         widenNoticeContent();
         ensureIndexes();
     }
@@ -177,6 +178,27 @@ public class SchemaMigration {
                     + ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
         } catch (Exception e) {
             logger.warn("Schema migration failed to create ai_announcement: {}", e.getMessage());
+        }
+    }
+
+    private void createWeeklyReportTable() {
+        try {
+            jdbc.execute("CREATE TABLE IF NOT EXISTS ai_weekly_report ("
+                    + "id BIGINT NOT NULL AUTO_INCREMENT, "
+                    + "user_id BIGINT NOT NULL, "
+                    + "week_start DATE NOT NULL, "
+                    + "week_end DATE NOT NULL, "
+                    + "title VARCHAR(200) NOT NULL DEFAULT '', "
+                    + "summary VARCHAR(500) NOT NULL DEFAULT '', "
+                    + "content MEDIUMTEXT, "
+                    + "stats_json TEXT, "
+                    + "generated_by VARCHAR(20) NOT NULL DEFAULT 'rule', "
+                    + "created_at DATETIME NOT NULL, "
+                    + "PRIMARY KEY (id), "
+                    + "KEY idx_ai_weekly_report_user_week (user_id, week_start)"
+                    + ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+        } catch (Exception e) {
+            logger.warn("Schema migration failed to create ai_weekly_report: {}", e.getMessage());
         }
     }
 

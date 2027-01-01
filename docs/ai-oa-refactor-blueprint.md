@@ -498,6 +498,26 @@ src/main/resources/static/css/ai-assistant.css                        # 增强
    - `MessageCenterServiceTest` 新增 5 个用例（不支持状态与 null/越界状态 ID、按名称流转并写日志、数字状态 ID 流转、已完成不可重开、非接收人无权操作），后端单测总数 179。
    - API 实测：任务 33 按 新任务 → 进行中 → 已提交 → 新任务 流转成功，非法状态与已完成任务被拒；浏览器实测看板五列渲染、合成 `DragEvent` 拖拽「新任务 → 进行中」出现列高亮与 toast「任务状态已更新为「进行中」」并同步列计数，再拖回「新任务」成功；验证后已恢复演示任务状态、`modify_time` 并清理测试日志与登录记录。
 
+### 4.32 AI 周报（工作复盘）与周数据聚合（本次追加）
+
+1. **数据模型**：`SchemaMigration` 幂等创建 `ai_weekly_report`（`id`、`user_id`、`week_start` DATE、`week_end` DATE、`title`、`summary`、`content` MEDIUMTEXT、`stats_json`、`generated_by`（ai/rule）、`created_at`，索引 `(user_id, week_start)`）；同一用户同一自然周只保留最新一份（重新生成先删后插）。
+2. **周数据聚合**（`WeeklyReportService.collect`）：以自然周（周一 00:00 至下周一 00:00，按 Asia/Shanghai）为窗口，直接查询真实业务表：
+   - 完成任务（`aoa_task_list.status_id = 7` 且 `modify_time` 落在窗口内、接收人为当前用户，附发布人与截止时间）；
+   - 待办任务（`aoa_task_user` 关联、`status_id IN (3,4,5,6)`，计算是否逾期并统计逾期数）；
+   - 我发布的任务（`task_push_user_id` 且 `publish_time` 在窗口内的计数）；
+   - 处理审批（`aoa_reviewed` 关联 `aoa_process_list`，`status_id IN (25,26)` 且 `reviewed_time` 在窗口内，区分批准/驳回与审批意见）；
+   - 我发起的申请（`aoa_process_list.process_user_id` 且 `apply_time` 在窗口内，映射状态名）；
+   - 会议（`ai_meeting` 中我组织或参会且 `start_time` 在窗口内）与日程（`aoa_schedule_list` 本人或共享且 `start_time` 在窗口内）。
+   - 汇总为 `stats`（10 项计数）与 `sections`（6 组明细），单条查询失败只记录告警并降级为空列表。
+3. **周报生成与降级**（`generate`）：按 `weekStart`（任意属于目标周的日期，缺省本周，格式非法返回「周起始日期格式应为 yyyy-MM-dd」）归一化到周一；模型已配置时经 `PromptService.choose("weekly", 默认提示词)` 取系统提示词（新增「AI 周报」场景，可版本化与 A/B 评测）并调用 `LlmClient.chat` 生成固定三节 Markdown（本周成果 / 进行中与风险 / 下周计划），失败或未配置时由规则模板根据真实数据拼装（含逾期优先、流转中申请跟进等建议），`summary` 为确定性统计摘要；落库并返回 `report`（含 id、标题、摘要、正文、统计、generatedBy、createdAt）。
+4. **接口**（`WeeklyReportController`，`/api/workspace/weekly-reports`）
+   - `GET /preview?weekStart=`：返回周期、`current` 标记、`stats`、`sections` 以及该周已保存的 `report`（没有则为 null），前端无需生成即可看到统计与明细；
+   - `POST`（body `{weekStart}`）：生成并保存周报，返回与 preview 同构的结果（`report` 为新报告）；
+   - `GET ?limit=`：历史周报列表（周期、标题、摘要、generatedBy、createdAt），`GET /{id}`：查看本人周报详情（含统计），`DELETE /{id}`：仅本人可删除。
+5. **AI 助理工具**：新增 `generate_weekly_report`（只读生成类，无需确认），参数 `weekStart`，调用同一 `generate` 方法，工具总数 19 → 20；工具权限矩阵自动包含该工具。
+6. **前端「AI 周报」页面**（`/weekly-report`，侧边栏「工作」分组、⌘K 命令面板）：顶部「本周 / 上周 / 日期选择 + 周期文案」、4 个统计卡（完成任务含我发布数、待办任务含逾期数、审批处理含批准/驳回、会议与日程）、周报卡片（标题、AI 撰写/规则模板徽标与时间、摘要高亮、Markdown 正文渲染、复制与下载 Markdown、未生成时显示空态与「生成周报」按钮）、已完成任务 / 待办与逾期 / 审批处理 / 会议与日程 / 我发起的申请明细卡片、右侧历史周报列表（当前周高亮、点击切换、删除二次确认）。
+7. **测试与验证**：新增 `WeeklyReportServiceTest`（6 个用例：周数据聚合与逾期识别、模型未配置时规则模板落库与回读、模型配置时 AI 撰写与提示词记录、非法日期校验、空周仍产出可用周报、历史列表/详情/删除归属校验），后端单测总数 179 → 185。真实环境验证：`/api/health` UP 后 `ai_weekly_report` 自动建表；preview 返回本周 2 项逾期待办；POST 生成（`generatedBy: ai`，标题「工作周报（2026-12-28 ~ 2027-01-03）」）与浏览器「重新生成周报」按钮均成功并覆盖同周记录；非法 `weekStart` 返回格式提示；工具权限接口返回 20 个工具且包含 `generate_weekly_report`；验证后已清理测试周报、测试登录记录与测试模型调用记录。
+
 ## 5. 后续路线图
 
 ### Phase 2：从「能查能办」到「懂业务」（建议 2–4 周）

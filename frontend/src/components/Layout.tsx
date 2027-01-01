@@ -61,6 +61,7 @@ const PAGE_META: Record<string, { title: string; subtitle: string }> = {
   '/announcements': { title: '通知公告', subtitle: '公司公告发布、已读统计与实时推送' },
   '/todo': { title: '待办', subtitle: '待我审批、任务、日程与会议' },
   '/done': { title: '已办', subtitle: '我审批的、我发起的与已完成任务' },
+  '/weekly-report': { title: 'AI 周报', subtitle: '自动汇总本周工作，一键生成可交付的周报' },
   '/notices': { title: '消息中心', subtitle: '消息、待办与已办一站式处理' },
   '/contacts': { title: '通讯录', subtitle: '同事通讯录与地址簿' },
   '/insights': { title: '数据洞察', subtitle: '自然语言问数与可视化分析' },
@@ -247,6 +248,10 @@ export function Layout() {
           <NavLink to="/done" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}>
             <History size={17} />
             <span className="label">已办</span>
+          </NavLink>
+          <NavLink to="/weekly-report" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}>
+            <FileText size={17} />
+            <span className="label">AI 周报</span>
           </NavLink>
           <NavLink to="/contacts" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}>
             <Users size={17} />

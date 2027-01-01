@@ -38,6 +38,9 @@ import type {
   MemoryListResponse,
   OperationLogResponse,
   SystemStatus,
+  WeeklyReportListResponse,
+  WeeklyReportPreview,
+  WeeklyReportRecord,
   WorkflowFormData,
   WorkflowImpact,
   WorkflowInstanceDetail,
@@ -150,6 +153,19 @@ export const api = {
   announcementDetail: (id: number) => request<AnnouncementDetail>(`/api/workspace/announcements/${id}`),
   deleteAnnouncement: (id: number) =>
     request<{ success: boolean; message: string }>(`/api/workspace/announcements/${id}`, { method: 'DELETE' }),
+  weeklyReportPreview: (weekStart?: string) =>
+    request<WeeklyReportPreview>(
+      `/api/workspace/weekly-reports/preview${weekStart ? `?weekStart=${encodeURIComponent(weekStart)}` : ''}`,
+    ),
+  weeklyReports: (limit = 20) => request<WeeklyReportListResponse>(`/api/workspace/weekly-reports?limit=${limit}`),
+  generateWeeklyReport: (weekStart?: string) =>
+    request<WeeklyReportPreview>('/api/workspace/weekly-reports', {
+      method: 'POST',
+      body: JSON.stringify({ weekStart: weekStart || '' }),
+    }),
+  weeklyReportDetail: (id: number) => request<WeeklyReportRecord>(`/api/workspace/weekly-reports/${id}`),
+  deleteWeeklyReport: (id: number) =>
+    request<{ success: boolean; message: string }>(`/api/workspace/weekly-reports/${id}`, { method: 'DELETE' }),
   memories: () => request<MemoryListResponse>('/api/workspace/memories'),
   addMemory: (content: string) =>
     request<{ success: boolean; message: string; id?: number }>('/api/workspace/memories', {

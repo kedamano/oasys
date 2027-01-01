@@ -15,6 +15,7 @@ const Schedule = lazy(() => import('./pages/Schedule').then((m) => ({ default: m
 const Attendance = lazy(() => import('./pages/Attendance').then((m) => ({ default: m.Attendance })));
 const MessageCenter = lazy(() => import('./pages/MessageCenter').then((m) => ({ default: m.MessageCenter })));
 const Announcements = lazy(() => import('./pages/Announcements').then((m) => ({ default: m.Announcements })));
+const WeeklyReport = lazy(() => import('./pages/WeeklyReport').then((m) => ({ default: m.WeeklyReport })));
 const Contacts = lazy(() => import('./pages/Contacts').then((m) => ({ default: m.Contacts })));
 const Apps = lazy(() => import('./pages/Apps').then((m) => ({ default: m.Apps })));
 const Audit = lazy(() => import('./pages/Audit').then((m) => ({ default: m.Audit })));
@@ -161,6 +162,14 @@ export default function App() {
                 element={
                   <Suspense fallback={<PageFallback />}>
                     <Announcements />
+                  </Suspense>
+                }
+              />
+              <Route
+                path="weekly-report"
+                element={
+                  <Suspense fallback={<PageFallback />}>
+                    <WeeklyReport />
                   </Suspense>
                 }
               />

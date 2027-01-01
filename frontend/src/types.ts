@@ -1536,3 +1536,101 @@ export interface CollectItem {
   pushed: boolean;
   createdAt: string;
 }
+
+export interface WeeklyReportStats {
+  completedTasks: number;
+  pendingTasks: number;
+  overdueTasks: number;
+  publishedTasks: number;
+  approvalsHandled: number;
+  approvalsApproved: number;
+  approvalsRejected: number;
+  processesSubmitted: number;
+  meetings: number;
+  schedules: number;
+}
+
+export interface WeeklyReportTask {
+  taskId: number;
+  title: string;
+  status?: string;
+  completedAt?: string;
+  deadline?: string;
+  publisher?: string;
+  overdue?: boolean;
+}
+
+export interface WeeklyReportApproval {
+  processId: number;
+  title: string;
+  type: string;
+  applicant: string;
+  result: string;
+  advice: string;
+  time: string;
+}
+
+export interface WeeklyReportProcess {
+  processId: number;
+  title: string;
+  type: string;
+  status: string;
+  time: string;
+}
+
+export interface WeeklyReportMeeting {
+  id: number;
+  title: string;
+  startTime: string;
+  endTime: string;
+  room: string;
+  organizer: string;
+}
+
+export interface WeeklyReportSchedule {
+  id: number;
+  title: string;
+  startTime: string;
+  endTime: string;
+  description: string;
+}
+
+export interface WeeklyReportSections {
+  completed: WeeklyReportTask[];
+  pending: WeeklyReportTask[];
+  approvals: WeeklyReportApproval[];
+  submitted: WeeklyReportProcess[];
+  meetings: WeeklyReportMeeting[];
+  schedules: WeeklyReportSchedule[];
+}
+
+export interface WeeklyReportRecord {
+  id: number | null;
+  weekStart: string;
+  weekEnd: string;
+  weekLabel?: string;
+  title: string;
+  summary: string;
+  content?: string;
+  generatedBy: string;
+  createdAt: string;
+  stats?: WeeklyReportStats;
+}
+
+export interface WeeklyReportPreview {
+  success: boolean;
+  message?: string;
+  weekStart: string;
+  weekEnd: string;
+  weekLabel: string;
+  current?: boolean;
+  stats: WeeklyReportStats;
+  sections: WeeklyReportSections;
+  report?: WeeklyReportRecord | null;
+}
+
+export interface WeeklyReportListResponse {
+  success: boolean;
+  items: WeeklyReportRecord[];
+  total: number;
+}

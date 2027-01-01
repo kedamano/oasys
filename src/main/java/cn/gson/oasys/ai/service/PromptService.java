@@ -44,6 +44,8 @@ public class PromptService {
         KEY_DESCRIPTIONS.put("workflow_gen", "把一句话审批需求转换为可视化流程草稿（表单字段、审批人与节点连线），要求输出 JSON");
         KEY_LABELS.put("mail_assist", "邮件助手");
         KEY_DESCRIPTIONS.put("mail_assist", "邮件摘要、待办提取与回复草稿，要求输出 JSON");
+        KEY_LABELS.put("weekly", "AI 周报");
+        KEY_DESCRIPTIONS.put("weekly", "根据本周真实工作数据生成 Markdown 工作周报（本周成果、进行中与风险、下周计划）");
     }
 
     @Autowired
