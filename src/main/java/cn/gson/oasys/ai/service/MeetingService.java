@@ -32,6 +32,9 @@ public class MeetingService {
     @Autowired
     private JdbcTemplate jdbc;
 
+    @Autowired
+    private AiWritingService writingService;
+
     public Map<String, Object> listMine(Long userId, String startDate, String endDate, String keyword, int limit) {
         Map<String, Object> result = new LinkedHashMap<>();
         String realName = userName(userId);
@@ -285,6 +288,97 @@ public class MeetingService {
         result.put("id", toLong(row.get("id")));
         result.put("title", str(row.get("title")));
         result.put("startTime", fmt(row.get("start_time")));
+        return result;
+    }
+
+    public Map<String, Object> resolveMeeting(Long userId, Long meetingId, String titleKeyword) {
+        Map<String, Object> result = new LinkedHashMap<>();
+        if (meetingId != null) {
+            Map<String, Object> row = meetingRow(meetingId);
+            if (row == null) {
+                return fail(result, "会议不存在");
+            }
+            result.put("success", true);
+            result.put("id", toLong(row.get("id")));
+            result.put("title", str(row.get("title")));
+            result.put("startTime", fmt(row.get("start_time")));
+            return result;
+        }
+        String keyword = titleKeyword == null ? "" : titleKeyword.trim();
+        if (keyword.isEmpty()) {
+            return fail(result, "请提供会议 ID 或会议标题关键词");
+        }
+        List<Map<String, Object>> rows;
+        try {
+            rows = jdbc.queryForList(
+                    "SELECT m.id, m.title, m.start_time, m.organizer_id, m.attendees, m.status FROM ai_meeting m "
+                            + "WHERE (m.organizer_id = ? OR m.attendees LIKE ?) AND m.status <> 'cancelled' "
+                            + "AND m.title LIKE ? ORDER BY m.start_time DESC LIMIT 10",
+                    userId, "%" + userName(userId) + "%", "%" + keyword + "%");
+        } catch (Exception e) {
+            logger.warn("Failed to resolve meeting by title: {}", e.getMessage());
+            return fail(result, "查询会议失败");
+        }
+        if (rows.isEmpty()) {
+            return fail(result, "没有找到标题包含「" + keyword + "」的会议");
+        }
+        if (rows.size() > 1) {
+            List<String> titles = new ArrayList<>();
+            for (Map<String, Object> row : rows) {
+                titles.add("「" + str(row.get("title")) + "」(" + fmt(row.get("start_time")) + ")");
+            }
+            return fail(result, "找到多个匹配的会议：" + String.join("、", titles) + "，请提供更精确的标题或会议 ID");
+        }
+        Map<String, Object> row = rows.get(0);
+        result.put("success", true);
+        result.put("id", toLong(row.get("id")));
+        result.put("title", str(row.get("title")));
+        result.put("startTime", fmt(row.get("start_time")));
+        return result;
+    }
+
+    public Map<String, Object> generateMinutes(Long userId, Long meetingId, String notes) {
+        Map<String, Object> result = new LinkedHashMap<>();
+        Map<String, Object> meeting = meetingRow(meetingId);
+        if (meeting == null) {
+            return fail(result, "会议不存在");
+        }
+        String text = notes == null ? "" : notes.trim();
+        if (text.isEmpty()) {
+            return fail(result, "请填写会议记录或讨论要点");
+        }
+        String roomName = "";
+        Long roomId = toLong(meeting.get("room_id"));
+        if (roomId != null) {
+            try {
+                List<Map<String, Object>> rooms = jdbc.queryForList("SELECT name, location FROM ai_meeting_room WHERE id = ?", roomId);
+                if (!rooms.isEmpty()) {
+                    roomName = str(rooms.get(0).get("name"))
+                            + (rooms.get(0).get("location") == null ? "" : "（" + rooms.get(0).get("location") + "）");
+                }
+            } catch (Exception e) {
+                logger.warn("Failed to load meeting room {}: {}", roomId, e.getMessage());
+            }
+        }
+        String organizer = userName(toLong(meeting.get("organizer_id")));
+        String context = "会议主题：" + str(meeting.get("title")) + "；时间：" + fmt(meeting.get("start_time")) + " ~ "
+                + fmt(meeting.get("end_time")) + "；地点：" + (roomName.isEmpty() ? "未指定" : roomName)
+                + "；组织者：" + organizer + "；参会人：" + str(meeting.get("attendees"));
+        Map<String, Object> written = writingService.write("minutes", text, "正式", context);
+        String minutesText = written.get("text") == null ? "" : String.valueOf(written.get("text"));
+        try {
+            jdbc.update("UPDATE ai_meeting SET minutes = ? WHERE id = ?", minutesText, meetingId);
+        } catch (Exception e) {
+            logger.warn("Failed to save meeting minutes {}: {}", meetingId, e.getMessage());
+            return fail(result, "保存会议纪要失败");
+        }
+        result.put("success", true);
+        result.put("meetingId", meetingId);
+        result.put("title", str(meeting.get("title")));
+        result.put("minutes", minutesText);
+        result.put("generatedBy", written.get("generatedBy"));
+        result.put("attendees", str(meeting.get("attendees")));
+        result.put("message", "会议纪要已生成");
         return result;
     }
 

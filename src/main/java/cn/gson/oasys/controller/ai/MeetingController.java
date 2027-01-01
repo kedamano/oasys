@@ -162,30 +162,13 @@ public class MeetingController {
     public Map<String, Object> minutes(@SessionAttribute("userId") Long userId, @PathVariable("id") Long id,
             @RequestBody Map<String, Object> body) {
         Map<String, Object> result = new LinkedHashMap<>();
+        Map<String, Object> generated = meetingService.generateMinutes(userId, id, optString(body, "notes"));
+        if (!Boolean.TRUE.equals(generated.get("success"))) {
+            return generated;
+        }
+        String minutesText = String.valueOf(generated.get("minutes"));
         Map<String, Object> meeting = meetingRow(id);
-        if (meeting == null) {
-            return fail(result, "会议不存在");
-        }
-        String notes = optString(body, "notes");
-        if (notes.isEmpty()) {
-            return fail(result, "请填写会议记录或讨论要点");
-        }
-        String roomName = "";
-        Long roomId = toLong(meeting.get("room_id"));
-        if (roomId != null) {
-            List<Map<String, Object>> rooms = jdbc.queryForList("SELECT name, location FROM ai_meeting_room WHERE id = ?", roomId);
-            if (!rooms.isEmpty()) {
-                roomName = String.valueOf(rooms.get(0).get("name")) + (rooms.get(0).get("location") == null ? "" : "（" + rooms.get(0).get("location") + "）");
-            }
-        }
-        User organizer = user(toLong(meeting.get("organizer_id")));
-        String context = "会议主题：" + meeting.get("title") + "；时间：" + fmt(meeting.get("start_time")) + " ~ " + fmt(meeting.get("end_time"))
-                + "；地点：" + (roomName.isEmpty() ? "未指定" : roomName)
-                + "；组织者：" + (organizer == null ? "" : organizer.getRealName())
-                + "；参会人：" + (meeting.get("attendees") == null ? "" : meeting.get("attendees"));
-        Map<String, Object> written = writingService.write("minutes", notes, "正式", context);
-        String minutesText = written.get("text") == null ? "" : String.valueOf(written.get("text"));
-        jdbc.update("UPDATE ai_meeting SET minutes = ? WHERE id = ?", minutesText, id);
+        User organizer = meeting == null ? null : user(toLong(meeting.get("organizer_id")));
 
         Map<String, Object> taskInfo = null;
         boolean createTasks = body != null && Boolean.TRUE.equals(body.get("createTasks"));
@@ -220,7 +203,7 @@ public class MeetingController {
         }
         result.put("success", true);
         result.put("minutes", minutesText);
-        result.put("generatedBy", written.get("generatedBy"));
+        result.put("generatedBy", generated.get("generatedBy"));
         result.put("task", taskInfo);
         result.put("message", "会议纪要已生成" + (taskInfo != null && Boolean.TRUE.equals(taskInfo.get("success")) ? "，并已创建待办任务" : ""));
         return result;

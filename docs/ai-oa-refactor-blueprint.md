@@ -600,6 +600,12 @@ src/main/resources/static/css/ai-assistant.css                        # 增强
 4. **提醒与 SSE 快照**：`ReminderService.collect` 在 `pendingAttendanceFixes.count > 0` 时新增提醒「待你审批的补卡」（level `warning`，描述「有 N 条补卡申请等待你处理，可在待办工作台直接通过或驳回」，路由 `/todo`）；`NotificationStreamService.snapshot` 读取 `pendingAttendanceFixes.count`，快照新增 `pendingAttendanceFixes` 字段并把 `pendingTodo` 调整为 `pendingTasks + pendingApprovals + pendingAttendanceFixes`，指纹同步纳入该计数，使顶栏角标与待办工作台一致。
 5. **测试与验证**：新增 `BriefingServiceTest`（2 个用例：管理员队列字段与 `LocalDateTime` 时间格式化、非管理员与空用户不返回且预览截断到 5 条）、`ReminderServiceTest`（2 个用例：有待审批补卡时生成提醒字段、无待审批补卡时不生成），`NotificationStreamServiceTest` 新增 1 个用例（快照 `pendingTodo` 计入待审批补卡），后端单测总数 227 → 232。真实环境验证：花红提交补卡后李明 `/ai/briefing` 返回 `pendingAttendanceFixes.count = 1`（含申请人花红、部门研发部、日期 2026-12-31、时间 09:12、类型上班、原因、提交时间 `2027-01-01 16:04`），`/api/workspace/reminders` 返回 `attendance_fix` 提醒「待你审批的补卡」；花红本人简报 `pendingAttendanceFixes.count = 0` 且无该提醒；邮件页打开邮件点击「转发」后写邮件弹窗主题为「转发：【AI 助理】待办提醒 · 2027-01-01」、收件人为空、正文引用原邮件头与正文；知识库新增文档弹窗导入 `差旅报销标准.md` 后标题自动为「差旅报销标准」、来源为「差旅报销标准.md」、正文为文件内容并提示已导入；验证后已清理补卡记录、7 条通知及关系、模型用量、登录记录与当日简报缓存，数据库回到基线。
 
+### 4.41 AI 助理会议纪要工具（本次追加）
+
+1. **`MeetingService` 扩展**：注入 `AiWritingService`，新增 `resolveMeeting(userId, meetingId, titleKeyword)`（按 ID 直接校验存在；按标题在本人组织或参加且未取消的会议中匹配，多个时列出候选标题与时间，无匹配提示「没有找到标题包含「…」的会议」）与 `generateMinutes(userId, meetingId, notes)`（校验会议存在与要点非空，拼装会议主题 / 时间 / 地点 / 组织者 / 参会人上下文，调用 `writingService.write("minutes", notes, "正式", context)`，将生成纪写入 `ai_meeting.minutes`，返回 `meetingId`、`title`、`minutes`、`generatedBy` 等）；`MeetingController.minutes` 改为调用同一 `generateMinutes` 后再处理「创建落实任务」，保证 AI 与会议页纪要生成逻辑一致。
+2. **`generate_meeting_minutes`（写工具，需确认）**：参数 `notes`（必填，会议记录或讨论要点）、`meeting_id`（可选）、`title`（可选关键词）；执行后返回摘要「已为会议「标题」生成会议纪要（N 字）」与完整纪要数据，纪要同时出现在会议详情与后续「一键创建落实任务」。
+3. **测试与验证**：`MeetingToolsTest` 新增 2 个用例（会议与要点校验：会议不存在 / 空要点 / ID 格式 / 标题无匹配 / 多匹配；纪要生成落库与摘要字数、`generatedBy` 透传），后端单测总数 232 → 234。真实环境验证：重启后 `/ai/tools` 返回 28 个工具并包含 `generate_meeting_minutes`；在 AI 助理页面以李明身份先预定「项目周会」，再输入「帮我给项目周会写会议纪要：确认了进度同步方案，小罗下周三前输出排期，李明跟进客户反馈」→ 确认卡片参数 `{"notes":"…","title":"项目周会"}` → 点击「确认执行」后卡片显示「已为会议「项目周会」生成会议纪要（354 字）」，助理输出包含会议主题 / 时间 / 地点 / 组织者 / 参会人 / 内容 / 总结 / 后续行动的结构化纪要，`ai_meeting.minutes` 落库 918 字节，`ai_tool_audit` 新增 `generate_meeting_minutes` 记录；验证后已清理会议、通知与关系、会话与消息、工具审计、模型用量与登录记录，数据库回到基线。
+
 ## 5. 后续路线图
 
 ### Phase 2：从「能查能办」到「懂业务」（建议 2–4 周）

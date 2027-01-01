@@ -3,6 +3,9 @@ package cn.gson.oasys.ai.tool;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import java.sql.Timestamp;
 import java.time.LocalDate;
@@ -20,6 +23,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 
 import com.alibaba.fastjson.JSONObject;
 
+import cn.gson.oasys.ai.service.AiWritingService;
 import cn.gson.oasys.ai.service.MeetingService;
 
 class MeetingToolsTest {
@@ -68,6 +72,29 @@ class MeetingToolsTest {
                 for (Map<String, Object> room : rooms) {
                     if (String.valueOf(room.get("name")).contains(kw)) {
                         out.add(room);
+                    }
+                }
+                return out;
+            }
+            if (sql.startsWith("SELECT name, location FROM ai_meeting_room WHERE id = ?")) {
+                List<Map<String, Object>> out = new ArrayList<>();
+                Map<String, Object> room = roomOf(toLong(args[0]));
+                if (room != null) {
+                    out.add(room);
+                }
+                return out;
+            }
+            if (sql.startsWith("SELECT m.id, m.title, m.start_time, m.organizer_id, m.attendees, m.status FROM ai_meeting m")) {
+                long userId = toLong(args[0]);
+                String nameLike = String.valueOf(args[1]).replace("%", "");
+                String kw = String.valueOf(args[2]).replace("%", "");
+                List<Map<String, Object>> out = new ArrayList<>();
+                for (Map<String, Object> meeting : meetings) {
+                    boolean mine = toLong(meeting.get("organizer_id")) == userId
+                            || String.valueOf(meeting.get("attendees")).contains(nameLike);
+                    if (mine && !"cancelled".equals(meeting.get("status"))
+                            && String.valueOf(meeting.get("title")).contains(kw)) {
+                        out.add(meeting);
                     }
                 }
                 return out;
@@ -213,6 +240,15 @@ class MeetingToolsTest {
                 lastInsertId = toLong(row.get("id"));
                 return 1;
             }
+            if (sql.startsWith("UPDATE ai_meeting SET minutes = ? WHERE id = ?")) {
+                for (Map<String, Object> meeting : meetings) {
+                    if (toLong(meeting.get("id")) == toLong(args[1])) {
+                        meeting.put("minutes", args[0]);
+                        return 1;
+                    }
+                }
+                return 0;
+            }
             if (sql.startsWith("UPDATE ai_meeting SET status = 'cancelled' WHERE id = ?")) {
                 for (Map<String, Object> meeting : meetings) {
                     if (toLong(meeting.get("id")) == toLong(args[0])) {
@@ -273,18 +309,26 @@ class MeetingToolsTest {
     private MeetingQueryTool queryTool;
     private BookMeetingTool bookTool;
     private CancelMeetingTool cancelTool;
+    private MeetingMinutesTool minutesTool;
+    private AiWritingService writingService;
 
     @BeforeEach
     void setUp() {
         jdbc = new FakeJdbc();
         service = new MeetingService();
+        writingService = mock(AiWritingService.class);
+        when(writingService.write(anyString(), anyString(), anyString(), anyString()))
+                .thenReturn(mapOf("text", "### 项目周会纪要\n- 确认进度同步方案\n- 小罗负责下周输出排期", "generatedBy", "ai"));
         ReflectionTestUtils.setField(service, "jdbc", jdbc);
+        ReflectionTestUtils.setField(service, "writingService", writingService);
         queryTool = new MeetingQueryTool();
         ReflectionTestUtils.setField(queryTool, "meetingService", service);
         bookTool = new BookMeetingTool();
         ReflectionTestUtils.setField(bookTool, "meetingService", service);
         cancelTool = new CancelMeetingTool();
         ReflectionTestUtils.setField(cancelTool, "meetingService", service);
+        minutesTool = new MeetingMinutesTool();
+        ReflectionTestUtils.setField(minutesTool, "meetingService", service);
 
         jdbc.rooms.add(room(1L, "1 号会议室", "3F", 1L));
         jdbc.rooms.add(room(3L, "3 号会议室", "5F", 1L));
@@ -330,6 +374,14 @@ class MeetingToolsTest {
 
     private ToolContext context() {
         return new ToolContext(4L, null, "李明");
+    }
+
+    private Map<String, Object> mapOf(Object... kv) {
+        Map<String, Object> map = new LinkedHashMap<>();
+        for (int i = 0; i + 1 < kv.length; i += 2) {
+            map.put(String.valueOf(kv[i]), kv[i + 1]);
+        }
+        return map;
     }
 
     private JSONObject args(Object... kv) {
@@ -469,6 +521,47 @@ class MeetingToolsTest {
         assertTrue(String.valueOf(jdbc.notices.get(0).get("content")).contains("李明 取消了原定于"));
         assertEquals(5L, ((Number) jdbc.relations.get(0).get("relatin_user_id")).longValue());
         assertEquals(10L, ((Number) jdbc.relations.get(1).get("relatin_user_id")).longValue());
+    }
+
+    @Test
+    void generateMinutesValidatesMeetingAndNotes() {
+        meeting(1L, "项目周会", 3L, 4L, tomorrowAt(10), tomorrowAt(11), "小罗", "scheduled");
+        meeting(2L, "周会复盘", 1L, 4L, tomorrowAt(14), tomorrowAt(15), "小罗", "scheduled");
+
+        ToolResult noMeeting = minutesTool.execute(context(), args("meeting_id", 999, "notes", "讨论了进度"));
+        assertFalse(noMeeting.isSuccess());
+        assertEquals("会议不存在", noMeeting.getError());
+
+        ToolResult noNotes = minutesTool.execute(context(), args("meeting_id", 1, "notes", "  "));
+        assertFalse(noNotes.isSuccess());
+        assertEquals("请填写会议记录或讨论要点", noNotes.getError());
+
+        ToolResult badId = minutesTool.execute(context(), args("meeting_id", "abc", "notes", "讨论了进度"));
+        assertFalse(badId.isSuccess());
+        assertEquals("会议 ID 格式不正确", badId.getError());
+
+        ToolResult missing = minutesTool.execute(context(), args("title", "年会", "notes", "讨论了进度"));
+        assertFalse(missing.isSuccess());
+        assertTrue(missing.getError().contains("没有找到标题包含「年会」的会议"));
+
+        ToolResult ambiguous = minutesTool.execute(context(), args("title", "周会", "notes", "讨论了进度"));
+        assertFalse(ambiguous.isSuccess());
+        assertTrue(ambiguous.getError().contains("找到多个匹配的会议"));
+        assertTrue(jdbc.meetings.stream().allMatch(m -> m.get("minutes") == null));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void generateMinutesSavesMinutesAndReturnsSummary() {
+        meeting(1L, "项目周会", 3L, 4L, tomorrowAt(10), tomorrowAt(11), "小罗", "scheduled");
+        ToolResult result = minutesTool.execute(context(), args("title", "项目周会", "notes", "确认进度同步方案，小罗下周输出排期"));
+        assertTrue(result.isSuccess());
+        assertEquals("已为会议「项目周会」生成会议纪要（34 字）", result.getSummary());
+        Map<String, Object> data = (Map<String, Object>) result.getData();
+        assertEquals(1L, data.get("meetingId"));
+        assertEquals("ai", data.get("generatedBy"));
+        assertTrue(String.valueOf(data.get("minutes")).contains("项目周会纪要"));
+        assertEquals("### 项目周会纪要\n- 确认进度同步方案\n- 小罗负责下周输出排期", jdbc.meetings.get(0).get("minutes"));
     }
 
     @Test
