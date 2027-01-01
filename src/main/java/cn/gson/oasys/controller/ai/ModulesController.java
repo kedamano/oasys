@@ -40,6 +40,7 @@ import org.springframework.web.bind.annotation.SessionAttribute;
 import org.springframework.web.multipart.MultipartFile;
 
 import cn.gson.oasys.ai.service.MailAssistantService;
+import cn.gson.oasys.ai.service.MailService;
 import cn.gson.oasys.ai.tool.OaToolSupport;
 
 /**
@@ -55,6 +56,9 @@ public class ModulesController {
 
     @Autowired
     private MailAssistantService mailAssistantService;
+
+    @Autowired
+    private MailService mailService;
 
     @Value("${app.file.root:./uploads}")
     private String fileRoot;
@@ -221,44 +225,7 @@ public class ModulesController {
 
     @PostMapping("/mail/send")
     public Map<String, Object> sendMail(@SessionAttribute("userId") Long userId, @RequestBody Map<String, Object> body) {
-        String title = str(body.get("title"));
-        String content = str(body.get("content"));
-        String receiver = str(body.get("receiver"));
-        boolean draft = Boolean.TRUE.equals(body.get("draft")) || "true".equals(String.valueOf(body.get("draft")));
-        Map<String, Object> result = new LinkedHashMap<>();
-        if (title.isEmpty()) {
-            result.put("success", false);
-            result.put("message", "请填写邮件主题");
-            return result;
-        }
-        if (!draft && receiver.isEmpty()) {
-            result.put("success", false);
-            result.put("message", "请填写收件人");
-            return result;
-        }
-        Long mailId = insert(
-                "INSERT INTO aoa_in_mail_list (mail_title, mail_content, mail_create_time, mail_in_push_user_id, "
-                        + "mail_push, mail_del, mail_star, in_receiver, mail_type, mail_status_id) VALUES (?, ?, NOW(), ?, ?, 0, 0, ?, 20, 20)",
-                title, content, userId, draft ? 0 : 1, receiver);
-        if (!draft && mailId != null) {
-            for (String name : receiver.split("[;；,，\\s]+")) {
-                String target = name.trim();
-                if (target.isEmpty()) {
-                    continue;
-                }
-                List<Map<String, Object>> users = jdbc.queryForList(
-                        "SELECT user_id FROM aoa_user WHERE user_name = ? OR real_name = ? LIMIT 1", target, target);
-                if (!users.isEmpty()) {
-                    Long reciverId = toLong(users.get(0).get("user_id"));
-                    jdbc.update("INSERT INTO aoa_mail_reciver (mail_id, mail_reciver_id, is_read, is_star, is_del) VALUES (?, ?, 0, 0, 0)",
-                            mailId, reciverId);
-                }
-            }
-        }
-        result.put("success", true);
-        result.put("id", mailId);
-        result.put("message", draft ? "已保存草稿" : "邮件已发送");
-        return result;
+        return mailService.send(userId, body);
     }
 
     @PostMapping("/mail/{id}/star")

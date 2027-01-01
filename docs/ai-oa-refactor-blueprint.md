@@ -606,6 +606,12 @@ src/main/resources/static/css/ai-assistant.css                        # 增强
 2. **`generate_meeting_minutes`（写工具，需确认）**：参数 `notes`（必填，会议记录或讨论要点）、`meeting_id`（可选）、`title`（可选关键词）；执行后返回摘要「已为会议「标题」生成会议纪要（N 字）」与完整纪要数据，纪要同时出现在会议详情与后续「一键创建落实任务」。
 3. **测试与验证**：`MeetingToolsTest` 新增 2 个用例（会议与要点校验：会议不存在 / 空要点 / ID 格式 / 标题无匹配 / 多匹配；纪要生成落库与摘要字数、`generatedBy` 透传），后端单测总数 232 → 234。真实环境验证：重启后 `/ai/tools` 返回 28 个工具并包含 `generate_meeting_minutes`；在 AI 助理页面以李明身份先预定「项目周会」，再输入「帮我给项目周会写会议纪要：确认了进度同步方案，小罗下周三前输出排期，李明跟进客户反馈」→ 确认卡片参数 `{"notes":"…","title":"项目周会"}` → 点击「确认执行」后卡片显示「已为会议「项目周会」生成会议纪要（354 字）」，助理输出包含会议主题 / 时间 / 地点 / 组织者 / 参会人 / 内容 / 总结 / 后续行动的结构化纪要，`ai_meeting.minutes` 落库 918 字节，`ai_tool_audit` 新增 `generate_meeting_minutes` 记录；验证后已清理会议、通知与关系、会话与消息、工具审计、模型用量与登录记录，数据库回到基线。
 
+### 4.42 AI 助理邮件发送工具（本次追加）
+
+1. **`MailService` 领域抽取**：将 `ModulesController.sendMail` 的发送逻辑抽为 `ai.service.MailService.send(userId, body)`——校验主题必填、非草稿时收件人必填；把收件人按分号 / 逗号 / 空白拆分去重后逐个按 `user_name` 或 `real_name` 精确匹配、失败再模糊匹配，未知收件人汇总返回「未找到收件人：X，请核对账号或姓名」且不落库；写入 `aoa_in_mail_list`（`mail_push = 1` 发送 / `0` 草稿，`in_receiver` 保留原始收件人文本），非草稿时按匹配到的用户逐一写入 `aoa_mail_reciver` 投递行（`is_read = 0`）；返回 `success`、`id`、`title`、`recipients`（匹配到的姓名列表）与 `message`（已保存草稿 / 邮件已发送）。`ModulesController.sendMail` 直接委托该实现，邮件页与 AI 助理行为一致。
+2. **`send_mail`（写工具，需确认）**：参数 `receiver`（必填，账号或姓名，多个用分号或逗号分隔）、`title`（必填）、`content`（必填）、`draft`（可选布尔，默认直接发送）；成功摘要为「已向 N 位收件人发送邮件「主题」：收件人1、收件人2」或「已保存邮件草稿「主题」」。
+3. **测试与验证**：新增 `MailToolsTest`（3 个用例：主题 / 收件人 / 未知收件人校验且不落库、按姓名与账号匹配并写入投递行与摘要、草稿跳过收件人校验与投递），后端单测总数 234 → 237。真实环境验证：重启后 `/ai/tools` 返回 29 个工具并包含 `send_mail`；在 AI 助理页面以李明身份输入「帮我给小罗发邮件，主题：项目周会安排，内容：明天下午 3 点在「三楼会议室」开项目周会，请准时参加」→ 确认卡片参数 `{"receiver":"小罗","title":"项目周会安排","content":"…"}` → 点击「确认执行」后卡片显示「已向 1 位收件人发送邮件「项目周会安排」：小罗」，`aoa_in_mail_list` 新增 `mail_id = 377`（`mail_push = 1`、`in_receiver = 小罗`），`aoa_mail_reciver` 新增小罗（用户 5）投递行，`ai_tool_audit` 新增 `send_mail` 记录；以小罗身份查询 `/api/workspace/mail?folder=inbox` 收件箱首条即「项目周会安排」；验证后已清理测试邮件与投递行、会话与消息、工具审计、模型用量与登录记录，数据库回到基线。
+
 ## 5. 后续路线图
 
 ### Phase 2：从「能查能办」到「懂业务」（建议 2–4 周）
