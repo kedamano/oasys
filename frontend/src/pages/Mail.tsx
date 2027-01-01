@@ -4,6 +4,7 @@ import {
   Check,
   Clock,
   FileText,
+  Forward,
   Inbox,
   Loader2,
   Mail as MailIcon,
@@ -498,6 +499,30 @@ export function Mail() {
                   }}
                 >
                   <Send size={14} /> 回复
+                </button>
+                <button
+                  className="btn"
+                  onClick={() => {
+                    setComposeTitle(('转发：' + detail.title).slice(0, 120));
+                    setComposeReceiver('');
+                    setComposeContent(
+                      '\n\n---------- 转发邮件 ----------\n发件人：' +
+                        detail.sender +
+                        '\n时间：' +
+                        detail.time +
+                        '\n收件人：' +
+                        detail.receiver +
+                        '\n主题：' +
+                        detail.title +
+                        '\n\n' +
+                        detail.content,
+                    );
+                    setComposeErrors({});
+                    setDetail(null);
+                    setComposeOpen(true);
+                  }}
+                >
+                  <Forward size={14} /> 转发
                 </button>
                 <button className="btn" onClick={() => setDetail(null)}>
                   <X size={14} /> 关闭

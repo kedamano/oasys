@@ -125,15 +125,18 @@ public class NotificationStreamService {
         int pendingTasks = 0;
         int overdueTasks = 0;
         int pendingApprovals = 0;
+        int pendingAttendanceFixes = 0;
         try {
             Map<String, Object> data = briefingService.collect(userId);
             Map<String, Object> tasks = asMap(data.get("tasks"));
             Map<String, Object> approvals = asMap(data.get("pendingApprovals"));
+            Map<String, Object> attendanceFixes = asMap(data.get("pendingAttendanceFixes"));
             Map<String, Object> notices = asMap(data.get("notices"));
             unread = toInt(notices.get("unread"));
             pendingTasks = toInt(tasks.get("openCount"));
             overdueTasks = toInt(tasks.get("overdueCount"));
             pendingApprovals = toInt(approvals.get("count"));
+            pendingAttendanceFixes = toInt(attendanceFixes.get("count"));
         } catch (Exception e) {
             logger.debug("SSE snapshot counters failed for user {}: {}", userId, e.getMessage());
         }
@@ -158,7 +161,8 @@ public class NotificationStreamService {
         snap.put("unread", unread);
         snap.put("pendingTasks", pendingTasks);
         snap.put("pendingApprovals", pendingApprovals);
-        snap.put("pendingTodo", pendingTasks + pendingApprovals);
+        snap.put("pendingAttendanceFixes", pendingAttendanceFixes);
+        snap.put("pendingTodo", pendingTasks + pendingApprovals + pendingAttendanceFixes);
         snap.put("overdueTasks", overdueTasks);
         snap.put("latestNoticeId", latestId);
         snap.put("latestNoticeTitle", latestTitle);
@@ -169,7 +173,8 @@ public class NotificationStreamService {
 
     static String fingerprint(Map<String, Object> snapshot) {
         return snapshot.get("unread") + "|" + snapshot.get("pendingTasks") + "|" + snapshot.get("pendingApprovals")
-                + "|" + snapshot.get("overdueTasks") + "|" + snapshot.get("latestNoticeId");
+                + "|" + snapshot.get("pendingAttendanceFixes") + "|" + snapshot.get("overdueTasks") + "|"
+                + snapshot.get("latestNoticeId");
     }
 
     private void send(SseEmitter emitter, SseEmitter.SseEventBuilder event) {

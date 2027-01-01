@@ -87,6 +87,13 @@ public class ReminderService {
             }
         }
 
+        Map<String, Object> attendanceFixes = castMap(data.get("pendingAttendanceFixes"));
+        int fixCount = toInt(attendanceFixes.get("count"));
+        if (fixCount > 0) {
+            reminders.add(reminder("attendance_fix", "warning", "待你审批的补卡",
+                    "有 " + fixCount + " 条补卡申请等待你处理，可在待办工作台直接通过或驳回", "/todo"));
+        }
+
         Map<String, Object> notices = castMap(data.get("notices"));
         int unread = toInt(notices.get("unread"));
         if (unread > 0) {

@@ -592,6 +592,14 @@ src/main/resources/static/css/ai-assistant.css                        # 增强
 4. **`cancel_meeting`（写，需确认）**：参数 `meeting_id` 或 `title`；按 ID 校验存在与组织者归属，按标题在本人组织的未取消会议中匹配唯一会议（无匹配/多个匹配分别提示，多个时列出候选与时间），成功后置为 `cancelled` 并通知参会人。
 5. **测试与验证**：新增 `MeetingToolsTest`（7 个用例：未来 7 天会议查询与摘要、日期范围校验与关键词过滤、预定参数校验（主题/时间/倒置/会议室不存在/停用/参会人不存在）、会议室冲突检测、预定成功落库与参会人通知、按标题取消并通知、取消的歧义/越权/不存在/ID 格式校验），后端单测总数 220 → 227。真实环境验证：重启后 `/ai/tools` 返回 27 个工具并包含三个新工具；在 AI 助理页面以李明身份输入「查一下我接下来的会议」调用 `get_my_meetings` 返回「所选时间范围内没有会议」；输入「帮我预定明天下午 3 点在「三楼会议室」开项目周会，参会人小罗，议题：进度同步」生成确认卡片（`start_time=2027-01-02 15:00`、`end_time=2027-01-02 16:00`、`room=三楼会议室`），点击「确认执行」后 `ai_meeting` 新增记录（会议室 1、参会人小罗、议题进度同步）、`aoa_notice_list` 生成「【会议邀请】项目周会」通知给参会人；输入「把刚才预定的项目周会取消」确认后会议状态变为 `cancelled` 并生成「【会议取消】项目周会」通知；验证后已清理会议、通知与关系、会话与消息、工具审计、模型用量与登录记录，数据库回到基线。
 
+### 4.40 邮件转发、知识库文件导入与简报/提醒补卡聚合（本次追加）
+
+1. **邮件转发**：邮件详情操作区在「回复」旁新增「转发」——主题生成「转发：<原主题>」（截断 120 字）、清空收件人、正文自动引用原邮件头与正文（发件人、时间、收件人、主题 + 分隔线与原文），关闭详情抽屉并打开写邮件弹窗，可补充说明后「发送」或「存草稿」；复用现有写邮件校验与发送接口，无需后端改动。
+2. **知识库文件导入**：新增 / 编辑知识文档弹窗在正文上方提供「从文件导入」按钮（隐藏 `<input type="file">`，`accept` 限定 `.txt/.md/.markdown/.csv`）；前端校验扩展名与 100KB 大小限制，使用 `FileReader.readAsText` 读取 UTF-8 文本、统一换行并去除首尾空白，空文件提示错误；导入成功后标题为空时自动填入去掉扩展名的文件名、来源为空时填入文件名、正文填入文件内容，并 toast「已导入「<文件名>」，确认内容后点击保存文档」，用户可继续编辑后保存。
+3. **每日简报聚合待审批补卡**：`BriefingService.collect` 新增 `pendingAttendanceFixes`——先校验当前用户是否管理员（`role_id <= 4`），非管理员返回 `{count: 0, items: []}`；管理员查询 `ai_attendance_fix` 中 `status = 'pending'` 且 `user_id <> 当前用户` 的申请（按提交时间升序，最多 20 条，预览前 5 条），字段含 `id`、申请人、部门、补卡日期（`yyyy-MM-dd`）、时间、类型、原因与提交时间（`yyyy-MM-dd HH:mm`，兼容 `LocalDateTime` / `Timestamp` / `java.sql.Date` 等驱动返回类型）。
+4. **提醒与 SSE 快照**：`ReminderService.collect` 在 `pendingAttendanceFixes.count > 0` 时新增提醒「待你审批的补卡」（level `warning`，描述「有 N 条补卡申请等待你处理，可在待办工作台直接通过或驳回」，路由 `/todo`）；`NotificationStreamService.snapshot` 读取 `pendingAttendanceFixes.count`，快照新增 `pendingAttendanceFixes` 字段并把 `pendingTodo` 调整为 `pendingTasks + pendingApprovals + pendingAttendanceFixes`，指纹同步纳入该计数，使顶栏角标与待办工作台一致。
+5. **测试与验证**：新增 `BriefingServiceTest`（2 个用例：管理员队列字段与 `LocalDateTime` 时间格式化、非管理员与空用户不返回且预览截断到 5 条）、`ReminderServiceTest`（2 个用例：有待审批补卡时生成提醒字段、无待审批补卡时不生成），`NotificationStreamServiceTest` 新增 1 个用例（快照 `pendingTodo` 计入待审批补卡），后端单测总数 227 → 232。真实环境验证：花红提交补卡后李明 `/ai/briefing` 返回 `pendingAttendanceFixes.count = 1`（含申请人花红、部门研发部、日期 2026-12-31、时间 09:12、类型上班、原因、提交时间 `2027-01-01 16:04`），`/api/workspace/reminders` 返回 `attendance_fix` 提醒「待你审批的补卡」；花红本人简报 `pendingAttendanceFixes.count = 0` 且无该提醒；邮件页打开邮件点击「转发」后写邮件弹窗主题为「转发：【AI 助理】待办提醒 · 2027-01-01」、收件人为空、正文引用原邮件头与正文；知识库新增文档弹窗导入 `差旅报销标准.md` 后标题自动为「差旅报销标准」、来源为「差旅报销标准.md」、正文为文件内容并提示已导入；验证后已清理补卡记录、7 条通知及关系、模型用量、登录记录与当日简报缓存，数据库回到基线。
+
 ## 5. 后续路线图
 
 ### Phase 2：从「能查能办」到「懂业务」（建议 2–4 周）

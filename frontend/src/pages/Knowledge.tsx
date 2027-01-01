@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
-import { BookOpen, Clock, Loader2, Pencil, Plus, Search, ShieldCheck, Trash2 } from 'lucide-react';
+import { useCallback, useEffect, useState, type ChangeEvent } from 'react';
+import { BookOpen, Clock, Loader2, Pencil, Plus, Search, ShieldCheck, Trash2, Upload } from 'lucide-react';
 import { api } from '../api';
 import { useToast } from '../components/Toast';
 import { Modal } from '../components/Modal';
@@ -49,6 +49,42 @@ export function Knowledge() {
     load('');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  const importFile = (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) {
+      return;
+    }
+    const lower = file.name.toLowerCase();
+    if (!/\.(txt|md|markdown|csv)$/.test(lower)) {
+      toast('仅支持导入 .txt / .md / .csv 文本文件', 'error');
+      return;
+    }
+    if (file.size > 100 * 1024) {
+      toast('文件过大，请导入不超过 100KB 的文本文件', 'error');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onerror = () => toast('读取文件失败', 'error');
+    reader.onload = () => {
+      const text = String(reader.result || '').replace(/\r\n/g, '\n').trim();
+      if (!text) {
+        toast('文件内容为空，无法导入', 'error');
+        return;
+      }
+      const baseName = file.name.replace(/\.[^.]+$/, '');
+      setForm((prev) => ({
+        ...prev,
+        title: prev.title.trim() ? prev.title : baseName.slice(0, 100),
+        source: prev.source.trim() ? prev.source : file.name.slice(0, 60),
+        content: text,
+      }));
+      setErrors((prev) => ({ ...prev, title: '', source: '', content: '' }));
+      toast(`已导入「${file.name}」，确认内容后点击保存文档`, 'success');
+    };
+    reader.readAsText(file, 'utf-8');
+  };
 
   const openCreate = () => {
     setEditingId(null);
@@ -350,6 +386,20 @@ export function Knowledge() {
                   ))}
                 </select>
               </div>
+            </div>
+            <div className="row" style={{ gap: 8, alignItems: 'center' }}>
+              <label className="btn btn-sm" style={{ cursor: 'pointer' }}>
+                <Upload size={13} /> 从文件导入
+                <input
+                  type="file"
+                  accept=".txt,.md,.markdown,.csv,text/plain,text/markdown,text/csv"
+                  style={{ display: 'none' }}
+                  onChange={importFile}
+                />
+              </label>
+              <span className="muted" style={{ fontSize: 12 }}>
+                支持 .txt / .md / .csv 文本文件（≤100KB），自动填充标题、来源与正文，可继续编辑后再保存
+              </span>
             </div>
             <Field label="内容" required error={errors.content}>
               <textarea

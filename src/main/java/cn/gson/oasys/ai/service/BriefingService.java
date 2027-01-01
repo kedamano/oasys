@@ -76,6 +76,7 @@ public class BriefingService {
         data.put("schedules", collectSchedules(user, todayStart, horizon));
         data.put("tasks", collectTasks(user, now));
         data.put("pendingApprovals", collectPendingApprovals(user));
+        data.put("pendingAttendanceFixes", collectPendingAttendanceFixes(user));
         data.put("notices", collectNotices(userId));
         data.put("attendance", collectAttendance(userId, todayStart, todayEnd));
         data.put("myPendingProcesses", collectMyPendingProcesses(userId));
@@ -172,6 +173,75 @@ public class BriefingService {
         }
         List<Map<String, Object>> top = rows.size() > 5 ? new ArrayList<>(rows.subList(0, 5)) : rows;
         return OaToolSupport.map("count", rows.size(), "items", top);
+    }
+
+    private Map<String, Object> collectPendingAttendanceFixes(User user) {
+        List<Map<String, Object>> items = new ArrayList<>();
+        if (user == null || user.getUserId() == null) {
+            return OaToolSupport.map("count", 0, "items", items);
+        }
+        Long userId = user.getUserId();
+        try {
+            Integer adminCount = jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM aoa_user WHERE user_id = ? AND role_id <= 4", Integer.class, userId);
+            if (adminCount == null || adminCount == 0) {
+                return OaToolSupport.map("count", 0, "items", items);
+            }
+            List<Map<String, Object>> rows = jdbcTemplate.queryForList(
+                    "SELECT f.id, f.fix_date, f.fix_time, f.fix_type, f.reason, f.created_at, "
+                            + "COALESCE(u.real_name, '') AS applicant, COALESCE(d.dept_name, '') AS dept "
+                            + "FROM ai_attendance_fix f LEFT JOIN aoa_user u ON u.user_id = f.user_id "
+                            + "LEFT JOIN aoa_dept d ON d.dept_id = u.dept_id "
+                            + "WHERE f.status = 'pending' AND f.user_id <> ? ORDER BY f.created_at ASC, f.id ASC LIMIT 20",
+                    userId);
+            for (Map<String, Object> row : rows) {
+                items.add(OaToolSupport.map(
+                        "id", row.get("id"),
+                        "applicant", row.get("applicant") == null ? "" : String.valueOf(row.get("applicant")),
+                        "dept", row.get("dept") == null ? "" : String.valueOf(row.get("dept")),
+                        "fixDate", dateText(row.get("fix_date")),
+                        "fixTime", row.get("fix_time") == null ? "" : String.valueOf(row.get("fix_time")),
+                        "fixType", row.get("fix_type") == null ? "" : String.valueOf(row.get("fix_type")),
+                        "reason", row.get("reason") == null ? "" : String.valueOf(row.get("reason")),
+                        "applyTime", dateTimeText(row.get("created_at"))));
+            }
+        } catch (Exception e) {
+            return OaToolSupport.map("count", 0, "items", items);
+        }
+        return OaToolSupport.map("count", items.size(), "items", items.size() > 5 ? items.subList(0, 5) : items);
+    }
+
+    private String dateText(Object value) {
+        if (value instanceof java.sql.Date) {
+            return ((java.sql.Date) value).toLocalDate().toString();
+        }
+        if (value instanceof java.time.LocalDateTime) {
+            return ((java.time.LocalDateTime) value).toLocalDate().toString();
+        }
+        if (value instanceof java.time.LocalDate) {
+            return value.toString();
+        }
+        if (value instanceof Timestamp) {
+            return OaToolSupport.formatDate(new Date(((Timestamp) value).getTime()));
+        }
+        if (value instanceof Date) {
+            return OaToolSupport.formatDate((Date) value);
+        }
+        return value == null ? "" : String.valueOf(value);
+    }
+
+    private String dateTimeText(Object value) {
+        if (value instanceof java.time.LocalDateTime) {
+            return OaToolSupport.formatDateTime(
+                    Date.from(((java.time.LocalDateTime) value).atZone(OaToolSupport.ZONE).toInstant()));
+        }
+        if (value instanceof Timestamp) {
+            return OaToolSupport.formatDateTime(new Date(((Timestamp) value).getTime()));
+        }
+        if (value instanceof Date) {
+            return OaToolSupport.formatDateTime((Date) value);
+        }
+        return value == null ? "" : String.valueOf(value);
     }
 
     private Map<String, Object> collectNotices(Long userId) {

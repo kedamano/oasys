@@ -173,6 +173,22 @@ class NotificationStreamServiceTest {
     }
 
     @Test
+    void snapshotIncludesPendingAttendanceFixesInPendingTodo() {
+        StubBriefingService withFixes = new StubBriefingService() {
+            @Override
+            public Map<String, Object> collect(Long userId) {
+                Map<String, Object> data = super.collect(userId);
+                data.put("pendingAttendanceFixes", OaToolSupport.map("count", 2));
+                return data;
+            }
+        };
+        ReflectionTestUtils.setField(service, "briefingService", withFixes);
+        Map<String, Object> snap = service.snapshot(5L);
+        assertEquals(2, snap.get("pendingAttendanceFixes"));
+        assertEquals(6, snap.get("pendingTodo"));
+    }
+
+    @Test
     void snapshotFallsBackWhenCountersFail() {
         StubBriefingService failing = new StubBriefingService() {
             @Override
