@@ -48,6 +48,8 @@ AI 助理连接任务、审批、日程、考勤、邮件、文件与知识库�
 | ![便签](docs/screenshots/notes-ai.png) | ![讨论](docs/screenshots/discuss-ai-summary.png) |
 | **AI 助理 · 搜索文件并读取内容** | **AI 助理 · 新建便签** |
 | ![AI 助理文件读取](docs/screenshots/assistant-file-tools.png) | ![AI 助理新建便签](docs/screenshots/assistant-note-tool.png) |
+| **登录 · 企业单点登录（OAuth2/OIDC）** | |
+| ![单点登录](docs/screenshots/login-sso.png) | |
 
 > 更多界面（审批流、会议、考勤、知识库、电子签章、费控、工作流高级能力等）见 [docs/screenshots/](docs/screenshots/)。
 
@@ -81,7 +83,7 @@ AI 助理连接任务、审批、日程、考勤、邮件、文件与知识库�
 - **多模型网关**：智谱 / DeepSeek / 通义千问 / 私有化路由、失败降级、RPM 限流、每日 Token 预算与成本核算。
 - **工具权限与审计**：角色 → 工具矩阵、AI 工具审计、操作审计日志、系统监控（JVM / 数据库 / SSE / AI 用量 / 定时任务 / 告警日志）。
 - **扩展模块**：知识库、公文拟稿（15 种国标公文）、合同审查、电子签章、费控中心（发票识别 / 费控规则 / 费用统计）、智能采集（RSS / Atom）。
-- **工程与安全**：PBKDF2 密码哈希与明文透明迁移、安全响应头与 CSP、统一异常与请求 ID、登录失败限流、Docker Compose、GitHub Actions CI、PWA。
+- **工程与安全**：PBKDF2 密码哈希与明文透明迁移、CSRF 双提交令牌、OAuth2/OIDC 单点登录与 LDAP 登录、Vault / 文件外部密钥与无重启轮换、安全响应头与 CSP、统一异常与请求 ID、登录失败限流、操作审计、Docker Compose、GitHub Actions CI、PWA。
 
 ### 💬 试着对 AI 助理说
 
@@ -241,7 +243,10 @@ docker compose up -d --build
 
 | 配置 / 环境变量 | 说明 |
 | --- | --- |
-| `ZHIPU_API_KEY` | 智谱 API Key（AI 助理、写作、审批预审等） |
+| `ZHIPU_API_KEY` | 智谱 API Key（AI 助理、写作、审批预审等），也支持 `file:/path` 或 `vault:<path>#<field>` |
+| `VAULT_ADDR` / `VAULT_TOKEN` | HashiCorp Vault 地址与令牌（外部密钥，支持 KV v1/v2） |
+| `SSO_ENABLED` / `SSO_CLIENT_ID` / `SSO_CLIENT_SECRET` / `SSO_AUTHORIZE_URI` / `SSO_TOKEN_URI` / `SSO_USERINFO_URI` / `SSO_REDIRECT_URI` | OAuth2/OIDC 单点登录（启用后登录页显示单点登录按钮） |
+| `LDAP_ENABLED` / `LDAP_URL` / `LDAP_USER_DN_PATTERN` | LDAP 登录（`{0}` 为用户名占位，例如 `uid={0},ou=users,dc=example,dc=com`） |
 | `SPRING_DATASOURCE_URL` / `USERNAME` / `PASSWORD` | 数据库连接（Docker 部署常用） |
 | `app.file.root` | 上传文件根目录，默认 `./uploads` |
 | `ai.llm.provider.*` | 多模型网关供应商、限流、Token 预算与成本（详见 `application.properties` 注释） |
@@ -271,7 +276,7 @@ oasys/
 
 ## ✅ 测试与质量
 
-- **247 个后端单元测试**：覆盖 Agent 循环、确认 / 取消、越权、知识检索、审批预审、数据洞察、智能填单、模型网关降级与用量、工具权限、工作流校验、消息中心、AI 写作、AI 助理工具（会议 / 邮件 / 任务 / 日程 / 文件 / 便签）等。
+- **269 个后端单元测试**：覆盖 Agent 循环、确认 / 取消、越权、知识检索、审批预审、数据洞察、智能填单、模型网关降级与用量、工具权限、工作流校验、消息中心、AI 写作、AI 助理工具（会议 / 邮件 / 任务 / 日程 / 文件 / 便签）、CSRF、外部密钥解析、SSO 与 LDAP 等。
 - **前端检查**：TypeScript 类型检查与 Vite 构建。
 - **CI**：`.github/workflows/ci.yml` 在 push / PR 时自动运行后端测试与前端构建。
 
@@ -290,13 +295,14 @@ npm run build
 - [OA 头部厂商产品调研与差距落地](docs/oa-vendor-research.md) — 泛微 e-cology 10 / 蓝凌 EKP V17 拆解与差距矩阵
 - [开放 API 文档](docs/open-api.md) — 个人访问令牌、权限范围、接口清单与示例
 - [信创适配方案](docs/xinchuang-adaptation.md) — 国产软硬件适配、离线部署与等保 2.0 对照
+- [多租户隔离评估](docs/multi-tenant-isolation-assessment.md) — 单租户现状、风险点、方案对比与 SaaS 化路线
 - [界面截图](docs/screenshots/) — 全模块界面预览
 
 ## 🗺️ 路线图
 
-**已落地**：AI Agent Core、AI 原生工作台、全模块迁移、33 个领域工具、确认与审计、多模型网关、知识库 RAG、审批 Copilot、数据洞察、智能填单、AI 写作、可视化工作流引擎、消息中心 / 待办 / 已办、开放 API 与操作审计、PWA。
+**已落地**：AI Agent Core、AI 原生工作台、全模块迁移、33 个领域工具、确认与审计、多模型网关、知识库 RAG、审批 Copilot、数据洞察、智能填单、AI 写作、可视化工作流引擎、消息中心 / 待办 / 已办、开放 API 与操作审计、CSRF 防护、OAuth2/OIDC 单点登录、LDAP 登录、Vault / 文件外部密钥与轮换、PWA。
 
-**下一步**：移动端小程序、WebSocket 双向通道、CSRF 令牌与 KMS / Vault 密钥管理、Prometheus 指标与链路追踪告警、更多 AI 场景与工具。
+**下一步**：多租户与组织隔离（评估见 [docs/multi-tenant-isolation-assessment.md](docs/multi-tenant-isolation-assessment.md)）、移动端小程序、WebSocket 双向通道、Prometheus 指标与链路追踪告警、更多 AI 场景与工具。
 
 ## 🤝 参与贡献
 

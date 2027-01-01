@@ -24,9 +24,34 @@
     });
   }
 
+  function getCookie(name) {
+    var prefix = name + '=';
+    var parts = document.cookie.split(';');
+    for (var i = 0; i < parts.length; i++) {
+      var trimmed = parts[i].trim();
+      if (trimmed.indexOf(prefix) === 0) {
+        return decodeURIComponent(trimmed.slice(prefix.length));
+      }
+    }
+    return '';
+  }
+
+  function ensureCsrfField(form) {
+    var input = form.querySelector('input[name="_csrf"]');
+    if (!input) {
+      input = document.createElement('input');
+      input.type = 'hidden';
+      input.name = '_csrf';
+      form.appendChild(input);
+    }
+    input.value = getCookie('XSRF-TOKEN') || '';
+  }
+
   var form = document.getElementById('login-form');
   if (form) {
+    ensureCsrfField(form);
     form.addEventListener('submit', function (event) {
+      ensureCsrfField(form);
       var userNameValue = document.getElementById('userName').value.trim();
       var passwordValue = document.getElementById('password').value.trim();
       var codeValue = document.getElementById('code').value.trim();
@@ -47,4 +72,23 @@
       return true;
     });
   }
+
+  fetch('/api/auth/sso-config', { credentials: 'same-origin' })
+    .then(function (response) {
+      return response.ok ? response.json() : null;
+    })
+    .then(function (data) {
+      if (!data || !data.enabled) {
+        return;
+      }
+      var box = document.getElementById('sso-box');
+      var button = document.getElementById('sso-btn');
+      if (button && data.providerName) {
+        button.textContent = '使用 ' + data.providerName + ' 登录';
+      }
+      if (box) {
+        box.hidden = false;
+      }
+    })
+    .catch(function () {});
 })();

@@ -109,13 +109,59 @@ import type {
   ToolResponse,
 } from './types';
 
-async function request<T>(url: string, options?: RequestInit): Promise<T> {
-  const response = await fetch(url, {
-    credentials: 'same-origin',
+function getCookie(name: string): string {
+  const prefix = `${name}=`;
+  for (const part of document.cookie.split(';')) {
+    const trimmed = part.trim();
+    if (trimmed.startsWith(prefix)) {
+      return decodeURIComponent(trimmed.slice(prefix.length));
+    }
+  }
+  return '';
+}
+
+async function csrfToken(): Promise<string> {
+  let token = getCookie('XSRF-TOKEN');
+  if (!token) {
+    try {
+      await fetch('/api/health', { credentials: 'same-origin' });
+    } catch {
+      // ignore, the request below will surface the CSRF error if needed
+    }
+    token = getCookie('XSRF-TOKEN');
+  }
+  return token;
+}
+
+async function csrfHeaders(): Promise<Record<string, string>> {
+  const token = await csrfToken();
+  return token ? { 'X-CSRF-Token': token } : {};
+}
+
+const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS', 'TRACE']);
+
+async function withCsrf(options?: RequestInit): Promise<RequestInit> {
+  const method = (options?.method || 'GET').toUpperCase();
+  if (SAFE_METHODS.has(method)) {
+    return options || {};
+  }
+  return {
     ...options,
     headers: {
-      'Content-Type': 'application/json',
       ...(options?.headers || {}),
+      ...(await csrfHeaders()),
+    },
+  };
+}
+
+async function request<T>(url: string, options?: RequestInit): Promise<T> {
+  const prepared = await withCsrf(options);
+  const response = await fetch(url, {
+    credentials: 'same-origin',
+    ...prepared,
+    headers: {
+      'Content-Type': 'application/json',
+      ...(prepared.headers || {}),
     },
   });
   if (response.status === 401) {
@@ -691,7 +737,12 @@ export const api = {
     const form = new FormData();
     form.append('file', file);
     form.append('pathId', String(pathId));
-    const response = await fetch('/api/workspace/files/upload', { method: 'POST', credentials: 'same-origin', body: form });
+    const response = await fetch('/api/workspace/files/upload', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { ...(await csrfHeaders()) },
+      body: form,
+    });
     if (response.status === 401) {
       window.location.href = '/logins';
       throw new Error('请先登录');
@@ -919,7 +970,7 @@ export async function streamChat(
   const response = await fetch('/ai/chat/stream', {
     method: 'POST',
     credentials: 'same-origin',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...(await csrfHeaders()) },
     body: JSON.stringify({ message, conversationId: conversationId ? String(conversationId) : null }),
     signal: handlers.signal,
   });

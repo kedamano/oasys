@@ -244,6 +244,46 @@
         opacity: 0.6;
         cursor: not-allowed;
       }
+      .sso-box {
+        margin-top: 14px;
+      }
+      .sso-box[hidden] {
+        display: none;
+      }
+      .sso-divider {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        color: var(--text-muted);
+        font-size: 12px;
+        margin-bottom: 12px;
+      }
+      .sso-divider::before,
+      .sso-divider::after {
+        content: '';
+        flex: 1;
+        height: 1px;
+        background: var(--border);
+      }
+      .sso-btn {
+        display: block;
+        height: 40px;
+        line-height: 40px;
+        text-align: center;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        background: var(--bg);
+        color: var(--text);
+        font-size: 14px;
+        font-weight: 600;
+        text-decoration: none;
+        transition: border-color 0.15s, background 0.15s;
+      }
+      .sso-btn:hover {
+        border-color: var(--accent);
+        background: var(--accent-subtle);
+        color: var(--accent-hover);
+      }
       .hint {
         margin-top: 18px;
         font-size: 12px;
@@ -311,6 +351,10 @@
             </div>
           </div>
           <button class="submit-btn" id="submit" type="submit">登 录</button>
+          <div class="sso-box" id="sso-box" hidden>
+            <div class="sso-divider"><span>或</span></div>
+            <a class="sso-btn" id="sso-btn" href="/oauth2/login">企业单点登录</a>
+          </div>
           <div class="hint">演示账号：soli / 123456<br />登录后进入 AI 原生工作台</div>
         </form>
       </section>

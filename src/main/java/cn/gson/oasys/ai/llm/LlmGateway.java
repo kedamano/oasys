@@ -27,6 +27,7 @@ import org.springframework.stereotype.Component;
 
 import cn.gson.oasys.ai.dao.AiLlmUsageRepository;
 import cn.gson.oasys.ai.entity.AiLlmUsage;
+import cn.gson.oasys.ai.security.SecretResolver;
 
 /**
  * Model gateway: routes calls across configured OpenAI-compatible providers in
@@ -46,6 +47,9 @@ public class LlmGateway implements LlmClient {
 
     @Autowired(required = false)
     private Environment environment;
+
+    @Autowired(required = false)
+    private SecretResolver secretResolver;
 
     @Value("${ai.llm.models:${zhipu.model:glm-4-flash}}")
     private String models;
@@ -279,8 +283,9 @@ public class LlmGateway implements LlmClient {
             provider.setName(environment.getProperty(prefix + "name", id));
             provider.setBaseUrl(environment.getProperty(prefix + "base-url",
                     zhipu ? environment.getProperty("zhipu.api.url", "https://open.bigmodel.cn/api/paas/v4/chat/completions") : ""));
-            provider.setApiKey(environment.getProperty(prefix + "api-key",
-                    zhipu ? environment.getProperty("zhipu.api.key", "") : ""));
+            String rawKey = environment.getProperty(prefix + "api-key",
+                    zhipu ? environment.getProperty("zhipu.api.key", "") : "");
+            provider.setApiKey(secretResolver == null ? rawKey : secretResolver.resolve(rawKey));
             String modelList = environment.getProperty(prefix + "models",
                     zhipu ? environment.getProperty("zhipu.model", "glm-4-flash") : "");
             List<String> parsedModels = new ArrayList<>();

@@ -19,6 +19,8 @@ public class Interceptorconfig implements WebMvcConfigurer{
                 .excludePathPatterns(
                     "/logins",
                     "/login/**",
+                    "/oauth2/**",
+                    "/api/auth/**",
                     "/captcha",
                     "/loginout",
                     "/static/**",

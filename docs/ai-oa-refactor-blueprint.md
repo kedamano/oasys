@@ -644,6 +644,15 @@ src/main/resources/static/css/ai-assistant.css                        # 增强
 4. **前端**：AI 助理欢迎页新增「查找文件」（帮我找一下名称包含「周会」的文件并读取内容）与「记个便签」（帮我记个便签：标题客户沟通要点，内容确认需求范围，下周三前提交方案）两个快捷提问，欢迎文案补充「查找文件、搜索便签与记录便签」。
 5. **测试与验证**：新增 `FileNoteToolsTest`（3 个用例：跨文件夹文件搜索与归属/已删过滤、文本读取与图片/不支持类型/越权/缺参提示、便签搜索与新建校验（空标题、超 100 字、分类不存在、默认状态、分类与重要标记解析）、工具确认属性），后端单测总数 244 → 247。真实环境验证：重启后 `/ai/tools` 返回 33 个工具并包含 `search_files`、`read_file`、`search_notes`、`create_note`（仅 `create_note` 需确认）；上传测试文件「项目周会纪要.md」（`file_id = 133`）并新建分类「工作」（`catalog_id = 36`）后，在 AI 助理点击「查找文件」→ 工具条显示「搜索文件 · 找到 1 个与「周会」相关的文件」「读取文件内容 · 已读取文件「项目周会纪要.md」（共 38 字）」并输出正文；输入记便签指令 → 确认卡片参数 `{"important":true,"catalog":"工作","title":"客户沟通要点","content":"确认需求范围，下周三前提交方案"}` → 点击「确认执行」后显示「已新建便签「客户沟通要点」（分类：工作）」，`aoa_note_list` 新增 `note_id = 211`（`catalog_id = 36`、`status_id = 9`、`createman_id = 4`）；再问「帮我找一下关于客户沟通的便签」→ 工具条显示「搜索便签 · 找到 1 条与「客户沟通」相关的便签」；验证后已删除测试文件记录与物理文件、测试便签、测试分类、会话与消息、工具审计、模型用量与登录记录，数据库回到基线（files 1 / max 130、notes 76 / max 209、catalogs 8 / max 34、usage 66 / max 215、audits 1 / max 6、convs 2 / max 8、msgs 8、logins 137）。
 
+### 4.47 身份与安全增强：CSRF / SSO / LDAP / 外部密钥 / 多租户评估（本次追加）
+
+1. **CSRF 防护**：新增 `CsrfFilter`（双提交 Cookie 模式）——安全方法自动下发 `XSRF-TOKEN` Cookie（48 位十六进制随机值、`Path=/`、`SameSite=Lax`、HTTPS 下加 `Secure`、非 `HttpOnly` 供前端读取）；非安全方法（POST/PUT/DELETE/PATCH）要求 `X-CSRF-Token`（或 `X-XSRF-TOKEN`）请求头或 `_csrf` 表单参数与 Cookie 一致，否则返回 403 JSON「CSRF 校验失败，请刷新页面后重试」；`/api/open/**` 使用 Bearer 令牌不依赖环境 Cookie，予以豁免。前端 `api.ts` 新增 `withCsrf` / `csrfHeaders`，`request`、文件上传与 `streamChat` 自动携带令牌（Cookie 缺失时先请求 `/api/health` 获取）；登录页 `login.js` 自动注入隐藏 `_csrf` 字段。
+2. **外部密钥与轮换**：新增 `SecretResolver`，密钥值支持明文、`env:NAME`、`file:/path/to/secret` 与 `vault:<path>#<field>`（HashiCorp Vault KV v1/v2，支持 `X-Vault-Token`、`X-Vault-Namespace`、超时与缓存：文件 5 秒、Vault 60 秒）；已接入 `LlmGateway.providerList` 与 `ZhipuLlmClient`，更新挂载密钥文件或 Vault 中的值后无需重启即可生效；配置项 `app.secrets.vault.*`（`VAULT_ADDR` / `VAULT_TOKEN` / `VAULT_NAMESPACE`）。
+3. **OAuth2 / OIDC 单点登录**：新增 `SsoService` 与 `SsoController`——`GET /api/auth/sso-config` 返回是否启用与提供方名称；`GET /oauth2/login` 生成随机 `state` 写入 Session 并重定向到授权端点；`GET /oauth2/callback` 校验 `state`、用授权码换取 `access_token`、拉取 `userinfo`，按邮箱（大小写不敏感）或用户名匹配本地 `aoa_user`，拒绝未匹配或冻结账号，成功后写入 Session `userId`、记录登录日志并跳转 `/workspace`；登录页通过 `sso-config` 动态显示「使用 <提供方> 登录」按钮；配置项 `app.sso.*`（`SSO_ENABLED` / `SSO_CLIENT_ID` / `SSO_CLIENT_SECRET` / `SSO_AUTHORIZE_URI` / `SSO_TOKEN_URI` / `SSO_USERINFO_URI` / `SSO_REDIRECT_URI` / 属性名映射）。
+4. **LDAP 登录**：新增 `LdapAuthService`（JNDI simple bind）——按 `app.ldap.user-dn-pattern`（`{0}` 占位用户名，按 RFC 4514 转义特殊字符）构造 DN，空密码直接拒绝，设置连接/读取超时，区分 `SUCCESS` / `INVALID_CREDENTIALS` / `UNAVAILABLE` / `DISABLED`；`LoginsController` 在本地密码校验失败时回退 LDAP，LDAP 认证成功仍需匹配本地账号（未匹配提示联系管理员），登录失败限流与本地登录一致。
+5. **多租户隔离评估**：新增 [多租户隔离评估](multi-tenant-isolation-assessment.md)，盘点现有数据模型与隔离手段、列出 7 类风险点、对比「单租户独立部署 / 共享库 `tenant_id` / Schema-per-tenant / 独立库」四种方案，给出 Phase 0–2 落地路线、工作量估算与结论（短期保持单租户独立部署，SaaS 化时再一次性引入 `tenant_id` + `TenantContext`）。
+6. **测试与验证**：新增 `CsrfFilterTest`（5）、`SecretResolverTest`（4）、`SsoServiceTest`（3）、`SsoControllerTest`（5）、`LdapAuthServiceTest`（5），后端单测总数 247 → 269。真实环境验证：CSRF 下 POST 便签无令牌返回 403、携带 `X-CSRF-Token` 返回 200 并成功创建/删除，浏览器便签页新建「CSRF 浏览器测试」保存成功（toast「便签已保存」），`/api/open/**` 未被 CSRF 拦截，登录脚本携带 `_csrf` 登录成功；以本地假 Vault（KV v2）注入 `vault:secret/data/oasys#zhipu.api.key` 后 `/api/health` `aiConfigured = true` 且 AI 写作调用成功；以本地假 OIDC IdP 验证 `/api/auth/sso-config` 返回启用、登录页显示「使用 测试企业SSO 登录」、点击后经 authorize → token → userinfo 登录为李明（`/api/workspace/me` id = 4，登录记录 261，截图 `docs/screenshots/login-sso.png`）；以本地假 LDAP 服务验证 `soli` + LDAP 密码回退登录成功（`bind dn=uid=soli,ou=users,dc=example,dc=com ok=True`，登录记录 262）。验证后已清理测试便签、模型用量、登录记录与临时密钥文件，数据库回到基线（notes 76 / max 209、usage 66 / max 215、prompt_usage 0、audits 1、convs 2、msgs 8、logins 137），服务以 SSO/LDAP/Vault 关闭状态正常重启。
+
 ## 5. 后续路线图
 
 ### Phase 2：从「能查能办」到「懂业务」（建议 2–4 周）
@@ -683,7 +692,7 @@ src/main/resources/static/css/ai-assistant.css                        # 增强
 1. **API-first** ✅ 已落地：开放 API（`/api/open/v1/**`）+ OpenAPI 3.0 文档 + 个人访问令牌（read/write/approve、有效期、吊销），与前端、Agent 共用同一套领域工具。
 2. **模块化拆分**：按领域拆分模块（身份、流程、任务、日程、通知、知识），为微服务化做准备。
 3. **前端现代化** ✅ 大部分落地：SPA（React + Vite）组件化、设计系统与双主题、实时通知（SSE 角标与通知推送）✅；WebSocket 双向通道与移动端小程序仍待做。
-4. **安全合规** ⏳ 大部分落地：密码哈希（PBKDF2）、安全响应头与 CSP、统一异常、操作审计日志 ✅、敏感字段脱敏 ✅；CSRF 令牌与密钥管理（KMS/Vault）仍待做。
+4. **安全合规** ✅ 大部分落地：密码哈希（PBKDF2）、安全响应头与 CSP、统一异常、操作审计日志 ✅、敏感字段脱敏 ✅、CSRF 令牌 ✅、OAuth2/OIDC 单点登录 ✅、LDAP 登录 ✅、外部密钥（Vault / 文件）与无重启轮换 ✅、多租户隔离评估 ✅；KMS 托管密钥、旧智谱 Key 轮换与等保测评仍待运维侧完成。
 5. **可观测性** ✅ 基础版已落地：管理后台系统监控（JVM / 数据库 / SSE / AI 用量 / 定时任务最近运行 / 告警日志缓冲）；Prometheus 指标导出、链路追踪与告警通知仍待做。
 6. **AI 评测体系**：工具调用准确率、任务完成率、幻觉率、用户满意度、成本/延迟基线。
 

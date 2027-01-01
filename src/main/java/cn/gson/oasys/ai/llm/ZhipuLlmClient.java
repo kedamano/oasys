@@ -16,12 +16,15 @@ import java.util.function.Consumer;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 import com.alibaba.fastjson.JSON;
 import com.alibaba.fastjson.JSONArray;
 import com.alibaba.fastjson.JSONObject;
+
+import cn.gson.oasys.ai.security.SecretResolver;
 
 /**
  * OpenAI-compatible streaming client for Zhipu GLM models.
@@ -33,6 +36,9 @@ public class ZhipuLlmClient implements LlmClient {
 
     @Value("${zhipu.api.key:}")
     private String apiKey;
+
+    @Autowired(required = false)
+    private SecretResolver secretResolver;
 
     @Value("${zhipu.api.url:https://open.bigmodel.cn/api/paas/v4/chat/completions}")
     private String apiUrl;
@@ -48,7 +54,8 @@ public class ZhipuLlmClient implements LlmClient {
 
     @Override
     public boolean isConfigured() {
-        return apiKey != null && !apiKey.trim().isEmpty();
+        String key = resolvedApiKey();
+        return key != null && !key.trim().isEmpty();
     }
 
     public String getDefaultModel() {
@@ -62,10 +69,18 @@ public class ZhipuLlmClient implements LlmClient {
 
     public LlmResponse chat(String modelName, List<Map<String, Object>> messages, List<Map<String, Object>> tools,
             Consumer<String> onDelta) {
-        if (!isConfigured()) {
+        String key = resolvedApiKey();
+        if (key == null || key.trim().isEmpty()) {
             throw new LlmException("AI 服务未配置，请设置环境变量 ZHIPU_API_KEY 后重启应用");
         }
-        return chat(apiUrl, apiKey, modelName, messages, tools, onDelta);
+        return chat(apiUrl, key, modelName, messages, tools, onDelta);
+    }
+
+    private String resolvedApiKey() {
+        if (secretResolver == null) {
+            return apiKey;
+        }
+        return secretResolver.resolve(apiKey);
     }
 
     public LlmResponse chat(String baseUrl, String key, String modelName, List<Map<String, Object>> messages,

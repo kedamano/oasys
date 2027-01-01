@@ -20,6 +20,7 @@ import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestMethod;
 
+import cn.gson.oasys.ai.security.LdapAuthService;
 import cn.gson.oasys.ai.security.PasswordHasher;
 import cn.gson.oasys.model.dao.user.UserDao;
 import cn.gson.oasys.model.entity.user.LoginRecord;
@@ -41,6 +42,9 @@ public class LoginsController {
 
     @Autowired
     private JdbcTemplate jdbc;
+
+    @Autowired(required = false)
+    private LdapAuthService ldapAuthService;
 
     public static final String CAPTCHA_KEY = "session_captcha";
 
@@ -89,7 +93,18 @@ public class LoginsController {
             return loginError("验证码输入错误，请重新输入", userName);
         }
         User user = findUserByAccount(userName);
-        if (Objects.isNull(user) || !PasswordHasher.matches(password, user.getPassword())) {
+        boolean localValid = user != null && PasswordHasher.matches(password, user.getPassword());
+        boolean ldapValid = false;
+        if (!localValid && ldapAuthService != null && ldapAuthService.isEnabled()) {
+            LdapAuthService.LdapAuthResult ldapResult = ldapAuthService.authenticate(userName, password);
+            if (ldapResult == LdapAuthService.LdapAuthResult.SUCCESS) {
+                if (user == null) {
+                    return loginError("LDAP 认证成功，但未找到对应的系统账号，请联系管理员", userName);
+                }
+                ldapValid = true;
+            }
+        }
+        if (!localValid && !ldapValid) {
             recordFailure(attemptKey);
             return loginError("账号或密码错误", userName);
         }
@@ -97,7 +112,7 @@ public class LoginsController {
         if (user.getIsLock() == 1) {
             return loginError("账号已被冻结，请联系管理员", userName);
         }
-        if (PasswordHasher.needsUpgrade(user.getPassword())) {
+        if (localValid && PasswordHasher.needsUpgrade(user.getPassword())) {
             jdbc.update("UPDATE aoa_user SET password = ? WHERE user_id = ?", PasswordHasher.hash(password), user.getUserId());
         }
         Object sessionId = session.getAttribute("userId");
