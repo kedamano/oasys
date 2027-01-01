@@ -584,6 +584,14 @@ src/main/resources/static/css/ai-assistant.css                        # 增强
 4. **前端**：待办工作台新增「待批补卡」统计卡与「补卡审批」筛选芯片，补卡待办项展示申请人、补卡日期时间类型、部门、原因与已等待小时，操作区提供「通过 / 驳回」按钮（确认后调用 `POST /api/workspace/attendance-fixes/{id}/approve` 并写入默认审批意见，成功后刷新待办与角标）；消息中心新增「补卡」类型筛选与分类图标。
 5. **测试与验证**：`MessageCenterServiceTest` 新增 3 个用例（管理员待办补卡字段与逾期判定、非管理员/无角色不聚合、`todo` 聚合后计数与 `actionable` 包含补卡），`AttendanceFixServiceTest` 新增 2 个用例（提交通知全部管理员且排除申请人、审批后通知申请人含审批人与意见），后端单测总数 215 → 220。真实环境验证：花红提交补卡后数据库生成 7 条「【补卡申请】」通知（推送给全部 `role_id <= 4` 管理员），李明登录后 `/api/workspace/message-center/summary` 的 `todo.attendance = 1`、`pendingTodo` 由 6 升至 7，`/workspace/todo` 页面显示「待批补卡 1」与「补卡审批」待办项，点击「通过」后申请变为 `approved`（审批人李明、意见「同意。」），待办回到 6 且花红收到「【补卡审批】补卡申请已通过」消息（分类「补卡」、路由 `/attendance`）；验证后已清理补卡记录、通知与关系、登录记录，数据库回到基线。
 
+### 4.39 AI 助理会议查询 / 预定 / 取消工具（本次追加）
+
+1. **`MeetingService` 领域抽取**：将原先散落在 `MeetingController` 的会议预定与取消逻辑抽为 `ai.service.MeetingService`，提供 `listMine(userId, startDate, endDate, keyword, limit)`、`book(userId, body)`、`cancel(userId, meetingId)` 与 `resolveOwnMeeting(userId, meetingId, titleKeyword)`；`MeetingController.createMeeting` 与 `cancel` 直接委托同一实现，会议页与 AI 助理共享会议室解析（名称 / ID / 模糊匹配）、停用拦截、时间冲突检测（同会议室 `scheduled` 且时间重叠时返回占用会议标题、组织者与时间段）、参会人姓名或用户名解析（精确 + 模糊，未知姓名汇总报错）、默认 1 小时时长、`【会议邀请】` / `【会议取消】` 站内通知（写入 `aoa_notice_list` + 关系表）。
+2. **`get_my_meetings`（只读）**：参数 `start_date`、`end_date`、`keyword`、`limit`；默认今天起 7 天，日期格式非法或结束早于开始返回明确错误；查询当前用户组织或参加的会议（`organizer_id = ? OR attendees LIKE ?`），按时间升序返回会议室、地点、组织者、参会人、议题、状态与是否有纪要，摘要格式「共 N 场会议：时间「主题」 @会议室」。
+3. **`book_meeting`（写，需确认）**：参数 `title`（必填）、`start_time`（必填，yyyy-MM-dd HH:mm）、`end_time`（可选，默认开始后 1 小时）、`room`（会议室名称或 ID）、`attendees`（逗号分隔姓名/用户名）、`agenda`；校验主题、时间格式与先后关系、会议室存在且启用、冲突、参会人存在；成功后返回 `meetingId` 与会议摘要，并向除组织者外的参会人推送会议邀请。
+4. **`cancel_meeting`（写，需确认）**：参数 `meeting_id` 或 `title`；按 ID 校验存在与组织者归属，按标题在本人组织的未取消会议中匹配唯一会议（无匹配/多个匹配分别提示，多个时列出候选与时间），成功后置为 `cancelled` 并通知参会人。
+5. **测试与验证**：新增 `MeetingToolsTest`（7 个用例：未来 7 天会议查询与摘要、日期范围校验与关键词过滤、预定参数校验（主题/时间/倒置/会议室不存在/停用/参会人不存在）、会议室冲突检测、预定成功落库与参会人通知、按标题取消并通知、取消的歧义/越权/不存在/ID 格式校验），后端单测总数 220 → 227。真实环境验证：重启后 `/ai/tools` 返回 27 个工具并包含三个新工具；在 AI 助理页面以李明身份输入「查一下我接下来的会议」调用 `get_my_meetings` 返回「所选时间范围内没有会议」；输入「帮我预定明天下午 3 点在「三楼会议室」开项目周会，参会人小罗，议题：进度同步」生成确认卡片（`start_time=2027-01-02 15:00`、`end_time=2027-01-02 16:00`、`room=三楼会议室`），点击「确认执行」后 `ai_meeting` 新增记录（会议室 1、参会人小罗、议题进度同步）、`aoa_notice_list` 生成「【会议邀请】项目周会」通知给参会人；输入「把刚才预定的项目周会取消」确认后会议状态变为 `cancelled` 并生成「【会议取消】项目周会」通知；验证后已清理会议、通知与关系、会话与消息、工具审计、模型用量与登录记录，数据库回到基线。
+
 ## 5. 后续路线图
 
 ### Phase 2：从「能查能办」到「懂业务」（建议 2–4 周）

@@ -24,6 +24,7 @@ import org.springframework.web.bind.annotation.SessionAttribute;
 import com.alibaba.fastjson.JSONObject;
 
 import cn.gson.oasys.ai.service.AiWritingService;
+import cn.gson.oasys.ai.service.MeetingService;
 import cn.gson.oasys.ai.tool.AiToolRegistry;
 import cn.gson.oasys.ai.tool.ToolContext;
 import cn.gson.oasys.ai.tool.ToolResult;
@@ -47,6 +48,9 @@ public class MeetingController {
 
     @Autowired
     private AiToolRegistry toolRegistry;
+
+    @Autowired
+    private MeetingService meetingService;
 
     @GetMapping("/meetings/rooms")
     public Map<String, Object> rooms() {
@@ -146,99 +150,12 @@ public class MeetingController {
 
     @PostMapping("/meetings")
     public Map<String, Object> createMeeting(@SessionAttribute("userId") Long userId, @RequestBody Map<String, Object> body) {
-        Map<String, Object> result = new LinkedHashMap<>();
-        String title = optString(body, "title");
-        if (title.isEmpty()) {
-            return fail(result, "请填写会议主题");
-        }
-        LocalDateTime start = parseDateTime(body == null ? null : body.get("startTime"), false);
-        LocalDateTime end = parseDateTime(body == null ? null : body.get("endTime"), false);
-        if (start == null || end == null) {
-            return fail(result, "请填写会议开始和结束时间");
-        }
-        if (!end.isAfter(start)) {
-            return fail(result, "结束时间必须晚于开始时间");
-        }
-        Long roomId = toLong(body.get("roomId"));
-        Map<String, Object> room = null;
-        if (roomId != null) {
-            List<Map<String, Object>> rooms = jdbc.queryForList(
-                    "SELECT id, name, location, enabled FROM ai_meeting_room WHERE id = ?", roomId);
-            if (rooms.isEmpty()) {
-                return fail(result, "会议室不存在");
-            }
-            room = rooms.get(0);
-            if (num(room.get("enabled")) != 1L) {
-                return fail(result, "会议室已停用");
-            }
-            List<Map<String, Object>> conflicts = jdbc.queryForList(
-                    "SELECT m.id, m.title, m.start_time, m.end_time, u.real_name AS organizer_name FROM ai_meeting m "
-                            + "LEFT JOIN aoa_user u ON u.user_id = m.organizer_id "
-                            + "WHERE m.room_id = ? AND m.status = 'scheduled' AND m.start_time < ? AND m.end_time > ? "
-                            + "ORDER BY m.start_time ASC LIMIT 1",
-                    roomId, Timestamp.valueOf(end), Timestamp.valueOf(start));
-            if (!conflicts.isEmpty()) {
-                Map<String, Object> conflict = conflicts.get(0);
-                return fail(result, "该时间段会议室已被占用：「" + conflict.get("title") + "」（"
-                        + (conflict.get("organizer_name") == null ? "" : conflict.get("organizer_name")) + "，"
-                        + fmt(conflict.get("start_time")) + " ~ " + fmt(conflict.get("end_time")) + "）");
-            }
-        }
-        List<User> attendees = resolveAttendees(body == null ? null : body.get("attendees"));
-        StringBuilder attendeeNames = new StringBuilder();
-        for (User attendee : attendees) {
-            if (attendeeNames.length() > 0) {
-                attendeeNames.append(";");
-            }
-            attendeeNames.append(attendee.getRealName());
-        }
-        jdbc.update("INSERT INTO ai_meeting (title, room_id, organizer_id, start_time, end_time, attendees, agenda, status, created_at) "
-                + "VALUES (?, ?, ?, ?, ?, ?, ?, 'scheduled', NOW())",
-                title, roomId, userId, Timestamp.valueOf(start), Timestamp.valueOf(end),
-                attendeeNames.toString(), optString(body, "agenda"));
-        Long meetingId = jdbc.queryForObject("SELECT LAST_INSERT_ID()", Long.class);
-        User me = user(userId);
-        String organizerName = me == null ? "组织者" : me.getRealName();
-        String roomText = room == null ? "未指定会议室" : room.get("name") + (room.get("location") == null ? "" : "（" + room.get("location") + "）");
-        String noticeTitle = "【会议邀请】" + title;
-        String noticeContent = "时间：" + start.format(DT) + " ~ " + end.format(DT) + "；地点：" + roomText
-                + "；组织者：" + organizerName + (optString(body, "agenda").isEmpty() ? "" : "；议题：" + optString(body, "agenda"));
-        for (User attendee : attendees) {
-            if (!attendee.getUserId().equals(userId)) {
-                notify(userId, attendee.getUserId(), noticeTitle, noticeContent);
-            }
-        }
-        result.put("success", true);
-        result.put("meetingId", meetingId);
-        result.put("message", "已预定会议「" + title + "」，并通知 " + attendees.size() + " 位参会人");
-        return result;
+        return meetingService.book(userId, body);
     }
 
     @PostMapping("/meetings/{id}/cancel")
     public Map<String, Object> cancel(@SessionAttribute("userId") Long userId, @PathVariable("id") Long id) {
-        Map<String, Object> result = new LinkedHashMap<>();
-        Map<String, Object> meeting = meetingRow(id);
-        if (meeting == null) {
-            return fail(result, "会议不存在");
-        }
-        if (!userId.equals(toLong(meeting.get("organizer_id")))) {
-            return fail(result, "只有会议组织者可以取消会议");
-        }
-        if ("cancelled".equals(String.valueOf(meeting.get("status")))) {
-            return fail(result, "会议已取消");
-        }
-        jdbc.update("UPDATE ai_meeting SET status = 'cancelled' WHERE id = ?", id);
-        User me = user(userId);
-        String organizerName = me == null ? "组织者" : me.getRealName();
-        for (User attendee : resolveAttendees(meeting.get("attendees"))) {
-            if (!attendee.getUserId().equals(userId)) {
-                notify(userId, attendee.getUserId(), "【会议取消】" + meeting.get("title"),
-                        organizerName + " 取消了原定于 " + fmt(meeting.get("start_time")) + " 的会议「" + meeting.get("title") + "」。");
-            }
-        }
-        result.put("success", true);
-        result.put("message", "已取消会议「" + meeting.get("title") + "」");
-        return result;
+        return meetingService.cancel(userId, id);
     }
 
     @PostMapping("/meetings/{id}/minutes")
