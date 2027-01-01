@@ -1695,3 +1695,28 @@ export interface CommentResponse {
   message?: string;
   comments?: TaskComment[];
 }
+
+export interface ScheduleMonthItem {
+  id: number;
+  title: string;
+  startTime: string;
+  endTime: string;
+  description: string;
+  priority: string;
+  owner: string;
+  ownerId: number;
+  shared: boolean;
+  editable: boolean;
+  remind: boolean;
+}
+
+export interface ScheduleMonthResponse {
+  success: boolean;
+  message?: string;
+  month: string;
+  monthLabel: string;
+  firstDay: string;
+  lastDay: string;
+  today: string;
+  schedules: ScheduleMonthItem[];
+}

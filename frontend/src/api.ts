@@ -38,6 +38,7 @@ import type {
   MemoryListResponse,
   OperationLogResponse,
   SystemStatus,
+  ScheduleMonthResponse,
   CommentResponse,
   SubtaskResponse,
   TaskDetail,
@@ -547,6 +548,18 @@ export const api = {
     ),
   createSchedule: (body: any) =>
     request<ToolResponse>('/api/workspace/schedule', { method: 'POST', body: JSON.stringify(body) }),
+  scheduleMonth: (month?: string) =>
+    request<ScheduleMonthResponse>(`/api/workspace/schedules/month${month ? `?month=${encodeURIComponent(month)}` : ''}`),
+  updateSchedule: (
+    id: number,
+    body: { title: string; startTime: string; endTime: string; description: string; priority: string; remind: boolean },
+  ) =>
+    request<{ success: boolean; message?: string }>(`/api/workspace/schedules/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(body),
+    }),
+  deleteSchedule: (id: number) =>
+    request<{ success: boolean; message?: string }>(`/api/workspace/schedules/${id}`, { method: 'DELETE' }),
   attendance: (start?: string, end?: string) =>
     request<ToolResponse<AttendanceData>>(
       `/api/workspace/attendance${start ? `?start_date=${encodeURIComponent(start)}&end_date=${encodeURIComponent(end || start)}` : ''}`,

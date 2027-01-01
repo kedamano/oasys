@@ -1,25 +1,119 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { CalendarDays, Clock, Download, Plus, Sparkles } from 'lucide-react';
+import {
+  CalendarDays,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+  Download,
+  List,
+  Pencil,
+  Plus,
+  Sparkles,
+  Trash2,
+} from 'lucide-react';
 import { api } from '../api';
 import { useToast } from '../components/Toast';
 import { Modal } from '../components/Modal';
 import { Field } from '../components/Field';
 import { addHours, hasErrors, isAfter, type FieldErrors } from '../utils/validate';
-import type { Schedule as ScheduleItem } from '../types';
+import type { Schedule as ScheduleItem, ScheduleMonthItem, ScheduleMonthResponse } from '../types';
 
-function defaultStart() {
-  const date = new Date();
-  date.setHours(date.getHours() + 1, 0, 0, 0);
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+const WEEKDAYS = ['一', '二', '三', '四', '五', '六', '日'];
+
+const PRIORITY_BADGE: Record<string, string> = {
+  一般: 'badge-blue',
+  重要: 'badge-yellow',
+  紧急: 'badge-red',
+};
+
+const PRIORITY_CLASS: Record<string, string> = {
+  一般: 'normal',
+  重要: 'important',
+  紧急: 'urgent',
+};
+
+function pad(n: number) {
+  return String(n).padStart(2, '0');
 }
 
-function defaultEnd() {
+function toDateStr(date: Date) {
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+function currentMonth() {
   const date = new Date();
-  date.setHours(date.getHours() + 2, 0, 0, 0);
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}`;
+}
+
+function defaultStart(dateStr?: string) {
+  const date = dateStr ? new Date(`${dateStr}T09:00:00`) : new Date();
+  if (dateStr) {
+    date.setHours(9, 0, 0, 0);
+  } else {
+    date.setHours(date.getHours() + 1, 0, 0, 0);
+  }
+  return `${toDateStr(date)}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+function defaultEnd(dateStr?: string) {
+  const date = dateStr ? new Date(`${dateStr}T10:00:00`) : new Date();
+  if (dateStr) {
+    date.setHours(10, 0, 0, 0);
+  } else {
+    date.setHours(date.getHours() + 2, 0, 0, 0);
+  }
+  return `${toDateStr(date)}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+function shiftMonth(month: string, delta: number) {
+  const [year, mon] = month.split('-').map((value) => Number(value));
+  const date = new Date(year, mon - 1 + delta, 1);
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}`;
+}
+
+function weekdayLabel(dateStr: string) {
+  const date = new Date(`${dateStr}T00:00:00`);
+  if (Number.isNaN(date.getTime())) {
+    return '';
+  }
+  return `周${WEEKDAYS[(date.getDay() + 6) % 7]}`;
+}
+
+interface DayCell {
+  date: string;
+  inMonth: boolean;
+  isToday: boolean;
+}
+
+function buildMonthCells(monthData: ScheduleMonthResponse | null): DayCell[] {
+  if (!monthData || !monthData.firstDay || !monthData.lastDay) {
+    return [];
+  }
+  const first = new Date(`${monthData.firstDay}T00:00:00`);
+  const last = new Date(`${monthData.lastDay}T00:00:00`);
+  const offset = (first.getDay() + 6) % 7;
+  const cursor = new Date(first);
+  cursor.setDate(first.getDate() - offset);
+  const cells: DayCell[] = [];
+  for (let i = 0; i < 42; i++) {
+    const day = new Date(cursor);
+    day.setDate(cursor.getDate() + i);
+    const date = toDateStr(day);
+    cells.push({ date, inMonth: day >= first && day <= last, isToday: date === monthData.today });
+  }
+  while (cells.length > 35 && cells.slice(35).every((cell) => !cell.inMonth)) {
+    cells.length = 35;
+  }
+  return cells;
+}
+
+function eventsOnDate(schedules: ScheduleMonthItem[], date: string) {
+  return schedules.filter((item) => {
+    const start = (item.startTime || '').slice(0, 10);
+    const end = (item.endTime || '').slice(0, 10) || start;
+    return !!start && date >= start && date <= end;
+  });
 }
 
 export function Schedule() {
@@ -28,6 +122,14 @@ export function Schedule() {
   const [schedules, setSchedules] = useState<ScheduleItem[]>([]);
   const [range, setRange] = useState('');
   const [loading, setLoading] = useState(true);
+  const [view, setView] = useState<'calendar' | 'list'>(() =>
+    localStorage.getItem('oasys_schedule_view') === 'list' ? 'list' : 'calendar',
+  );
+  const [month, setMonth] = useState(currentMonth);
+  const [monthData, setMonthData] = useState<ScheduleMonthResponse | null>(null);
+  const [monthLoading, setMonthLoading] = useState(true);
+  const [selectedDate, setSelectedDate] = useState(() => toDateStr(new Date()));
+  const [editingId, setEditingId] = useState<number | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [form, setForm] = useState({
@@ -79,8 +181,33 @@ export function Schedule() {
     }
   };
 
-  const openModal = () => {
-    setForm({ title: '', start_time: defaultStart(), end_time: defaultEnd(), description: '', priority: '一般', remind: false });
+  const openModal = (dateStr?: string) => {
+    setEditingId(null);
+    setForm({
+      title: '',
+      start_time: defaultStart(dateStr),
+      end_time: defaultEnd(dateStr),
+      description: '',
+      priority: '一般',
+      remind: false,
+    });
+    setErrors({});
+    setModalOpen(true);
+  };
+
+  const openEdit = (item: ScheduleMonthItem) => {
+    if (!item.editable) {
+      return;
+    }
+    setEditingId(item.id);
+    setForm({
+      title: item.title || '',
+      start_time: item.startTime ? item.startTime.replace(' ', 'T').slice(0, 16) : defaultStart(),
+      end_time: item.endTime ? item.endTime.replace(' ', 'T').slice(0, 16) : defaultEnd(),
+      description: item.description || '',
+      priority: item.priority || '一般',
+      remind: !!item.remind,
+    });
     setErrors({});
     setModalOpen(true);
   };
@@ -116,9 +243,46 @@ export function Schedule() {
     }
   }, [toast]);
 
+  const loadMonth = useCallback(
+    async (targetMonth: string, silent = false) => {
+      if (!silent) {
+        setMonthLoading(true);
+      }
+      try {
+        const response = await api.scheduleMonth(targetMonth);
+        if (!response.success) {
+          toast(response.message || '加载月历失败', 'error');
+          return;
+        }
+        setMonthData(response);
+        setMonth(response.month);
+        setSelectedDate((prev) =>
+          prev >= response.firstDay && prev <= response.lastDay
+            ? prev
+            : response.today >= response.firstDay && response.today <= response.lastDay
+              ? response.today
+              : response.firstDay,
+        );
+      } catch (error: any) {
+        toast(error?.message || '加载月历失败', 'error');
+      } finally {
+        if (!silent) {
+          setMonthLoading(false);
+        }
+      }
+    },
+    [toast],
+  );
+
   useEffect(() => {
     load();
-  }, [load]);
+    loadMonth(month);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    localStorage.setItem('oasys_schedule_view', view);
+  }, [view]);
 
   useEffect(() => {
     if (searchParams.get('new') === '1') {
@@ -126,6 +290,49 @@ export function Schedule() {
       setSearchParams({}, { replace: true });
     }
   }, [searchParams, setSearchParams]);
+
+  const refresh = async () => {
+    await Promise.all([load(), loadMonth(month, true)]);
+  };
+
+  const changeMonth = (delta: number) => {
+    const next = shiftMonth(month, delta);
+    setMonth(next);
+    loadMonth(next);
+  };
+
+  const goToday = () => {
+    const todayMonth = currentMonth();
+    setMonth(todayMonth);
+    setSelectedDate(toDateStr(new Date()));
+    loadMonth(todayMonth);
+  };
+
+  const selectCell = (cell: DayCell) => {
+    setSelectedDate(cell.date);
+    if (!cell.inMonth) {
+      const nextMonth = cell.date.slice(0, 7);
+      setMonth(nextMonth);
+      loadMonth(nextMonth, true);
+    }
+  };
+
+  const removeSchedule = async (item: ScheduleMonthItem) => {
+    if (!window.confirm(`确定删除日程「${item.title}」吗？删除后共享成员也将不再看到该日程。`)) {
+      return;
+    }
+    try {
+      const response = await api.deleteSchedule(item.id);
+      if (!response.success) {
+        toast(response.message || '删除日程失败', 'error');
+        return;
+      }
+      toast(response.message || '日程已删除', 'success');
+      await refresh();
+    } catch (error: any) {
+      toast(error?.message || '删除日程失败', 'error');
+    }
+  };
 
   const grouped = useMemo(() => {
     const map = new Map<string, ScheduleItem[]>();
@@ -138,6 +345,12 @@ export function Schedule() {
     }
     return Array.from(map.entries());
   }, [schedules]);
+
+  const cells = useMemo(() => buildMonthCells(monthData), [monthData]);
+  const dayEvents = useMemo(
+    () => eventsOnDate(monthData?.schedules || [], selectedDate),
+    [monthData, selectedDate],
+  );
 
   const submit = async () => {
     if (submitting) return;
@@ -161,6 +374,32 @@ export function Schedule() {
     }
     setSubmitting(true);
     try {
+      if (editingId) {
+        const response = await api.updateSchedule(editingId, {
+          title: form.title.trim(),
+          startTime: form.start_time.replace('T', ' '),
+          endTime: form.end_time.replace('T', ' '),
+          description: form.description.trim(),
+          priority: form.priority,
+          remind: form.remind,
+        });
+        if (!response.success) {
+          toast(response.message || '保存失败', 'error');
+          return;
+        }
+        toast(response.message || '日程已更新', 'success');
+        setModalOpen(false);
+        setEditingId(null);
+        setSelectedDate(form.start_time.slice(0, 10));
+        const targetMonth = form.start_time.slice(0, 7);
+        if (targetMonth !== month) {
+          setMonth(targetMonth);
+          await Promise.all([load(), loadMonth(targetMonth, true)]);
+        } else {
+          await refresh();
+        }
+        return;
+      }
       const response = await api.createSchedule({
         title: form.title.trim(),
         start_time: form.start_time.replace('T', ' '),
@@ -176,12 +415,24 @@ export function Schedule() {
       toast(response.summary || '日程已创建', 'success');
       setModalOpen(false);
       setForm({ title: '', start_time: defaultStart(), end_time: defaultEnd(), description: '', priority: '一般', remind: false });
-      await load();
+      const targetMonth = form.start_time.slice(0, 7);
+      setSelectedDate(form.start_time.slice(0, 10));
+      if (targetMonth !== month) {
+        setMonth(targetMonth);
+        await Promise.all([load(), loadMonth(targetMonth, true)]);
+      } else {
+        await refresh();
+      }
     } catch (error: any) {
-      toast(error?.message || '创建失败', 'error');
+      toast(error?.message || '保存失败', 'error');
     } finally {
       setSubmitting(false);
     }
+  };
+
+  const closeModal = () => {
+    setModalOpen(false);
+    setEditingId(null);
   };
 
   return (
@@ -189,19 +440,182 @@ export function Schedule() {
       <div className="page-header">
         <div>
           <h1 className="page-title">日程</h1>
-          <div className="page-desc">{range ? `当前范围：${range}` : '未来 7 天的日程安排'}</div>
+          <div className="page-desc">
+            {view === 'calendar'
+              ? `月历：${monthData?.monthLabel || '...'}，共 ${monthData?.schedules.length ?? 0} 项日程（含共享日程）`
+              : range
+                ? `当前范围：${range}`
+                : '未来 7 天的日程安排'}
+          </div>
         </div>
         <div className="row">
           <button className="btn" onClick={openIcs}>
             <CalendarDays size={14} /> 订阅日历
           </button>
-          <button className="btn btn-primary" onClick={openModal}>
+          <button className="btn btn-primary" onClick={() => openModal()}>
             <Plus size={14} /> 新建日程
           </button>
         </div>
       </div>
 
-      {loading ? (
+      <div className="toolbar">
+        <div className="row" style={{ flex: 1 }}>
+          <span className="muted">
+            {view === 'calendar' ? '点击日期查看当日日程，点击铅笔图标可编辑或删除日程' : '列表视图展示未来 7 天日程，切换到日历视图可编辑或删除'}
+          </span>
+        </div>
+        <div className="row" style={{ gap: 4 }}>
+          <button className={`btn btn-sm${view === 'list' ? ' btn-primary' : ''}`} onClick={() => setView('list')}>
+            <List size={14} /> 列表
+          </button>
+          <button className={`btn btn-sm${view === 'calendar' ? ' btn-primary' : ''}`} onClick={() => setView('calendar')}>
+            <CalendarDays size={14} /> 日历
+          </button>
+        </div>
+      </div>
+
+      {view === 'calendar' ? (
+        monthLoading && !monthData ? (
+          <div className="card">
+            <div className="card-body stack">
+              <div className="skeleton" style={{ height: 32 }} />
+              <div className="skeleton" style={{ height: 360 }} />
+            </div>
+          </div>
+        ) : (
+          <>
+            <div className="card">
+              <div className="card-body">
+                <div className="calendar-toolbar">
+                  <div className="calendar-nav">
+                    <button className="icon-btn" onClick={() => changeMonth(-1)} aria-label="上个月">
+                      <ChevronLeft size={16} />
+                    </button>
+                    <div className="calendar-title">{monthData?.monthLabel || month}</div>
+                    <button className="icon-btn" onClick={() => changeMonth(1)} aria-label="下个月">
+                      <ChevronRight size={16} />
+                    </button>
+                    <button className="btn btn-sm" onClick={goToday}>
+                      今天
+                    </button>
+                  </div>
+                  <div className="row" style={{ gap: 10 }}>
+                    <span className="calendar-legend">
+                      <span className="calendar-dot normal" /> 一般
+                    </span>
+                    <span className="calendar-legend">
+                      <span className="calendar-dot important" /> 重要
+                    </span>
+                    <span className="calendar-legend">
+                      <span className="calendar-dot urgent" /> 紧急
+                    </span>
+                  </div>
+                </div>
+
+                <div className="calendar-grid">
+                  {WEEKDAYS.map((day) => (
+                    <div key={day} className="calendar-weekday">
+                      周{day}
+                    </div>
+                  ))}
+                  {cells.map((cell) => {
+                    const events = eventsOnDate(monthData?.schedules || [], cell.date);
+                    const visible = events.slice(0, 3);
+                    return (
+                      <div
+                        key={cell.date}
+                        className={`calendar-cell${cell.inMonth ? '' : ' other'}${cell.date === selectedDate ? ' selected' : ''}`}
+                        onClick={() => selectCell(cell)}
+                      >
+                        <div className="calendar-cell-head">
+                          <span className={`calendar-day${cell.isToday ? ' today' : ''}`}>
+                            {Number(cell.date.slice(8, 10))}
+                          </span>
+                          {events.length > 0 && <span className="calendar-more">{events.length}</span>}
+                        </div>
+                        <div className="calendar-events">
+                          {visible.map((item) => (
+                            <div
+                              key={item.id}
+                              className={`calendar-chip priority-${PRIORITY_CLASS[item.priority] || 'normal'}${item.shared ? ' shared' : ''}`}
+                              title={`${item.startTime} ~ ${item.endTime} ${item.title}`}
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                setSelectedDate(cell.date);
+                              }}
+                            >
+                              {item.title}
+                            </div>
+                          ))}
+                          {events.length > visible.length && (
+                            <div className="calendar-more">+{events.length - visible.length} 更多</div>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+
+            <div className="card mt-16">
+              <div className="card-header">
+                <div className="card-title">
+                  <CalendarDays size={15} /> {selectedDate} {weekdayLabel(selectedDate)} · {dayEvents.length} 项日程
+                </div>
+                <button className="btn btn-sm btn-primary" onClick={() => openModal(selectedDate)}>
+                  <Plus size={13} /> 在此日新建
+                </button>
+              </div>
+              <div className="card-body stack">
+                {dayEvents.length === 0 ? (
+                  <div className="muted">这一天还没有日程安排，点击「在此日新建」添加</div>
+                ) : (
+                  dayEvents.map((item) => (
+                    <div className="schedule-day-item" key={item.id}>
+                      <div className="schedule-day-time">
+                        {item.startTime?.slice(11, 16) || '全天'}
+                        {item.endTime && item.endTime.slice(0, 10) === item.startTime.slice(0, 10)
+                          ? ` - ${item.endTime.slice(11, 16)}`
+                          : ' 起'}
+                      </div>
+                      <div className="schedule-day-main">
+                        <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+                          <span className="report-item-title">{item.title}</span>
+                          <span className={`badge ${PRIORITY_BADGE[item.priority] || 'badge-gray'}`}>
+                            {item.priority || '一般'}
+                          </span>
+                          {item.shared && <span className="badge badge-purple">共享 · {item.owner}</span>}
+                          {item.remind && <span className="badge badge-yellow">提醒</span>}
+                        </div>
+                        <div className="muted" style={{ fontSize: 12, marginTop: 2 }}>
+                          {item.startTime} ~ {item.endTime || '未设置'}
+                          {item.description ? ` · ${item.description}` : ''}
+                        </div>
+                      </div>
+                      {item.editable && (
+                        <div className="row" style={{ gap: 4 }}>
+                          <button className="icon-btn" title="编辑日程" aria-label="编辑日程" onClick={() => openEdit(item)}>
+                            <Pencil size={13} />
+                          </button>
+                          <button
+                            className="icon-btn"
+                            title="删除日程"
+                            aria-label="删除日程"
+                            onClick={() => removeSchedule(item)}
+                          >
+                            <Trash2 size={13} />
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          </>
+        )
+      ) : loading ? (
         <div className="card">
           <div className="card-body stack">
             <div className="skeleton" style={{ height: 56 }} />
@@ -275,15 +689,15 @@ export function Schedule() {
 
       {modalOpen && (
         <Modal
-          title="新建日程"
-          onClose={() => setModalOpen(false)}
+          title={editingId ? '编辑日程' : '新建日程'}
+          onClose={closeModal}
           footer={
             <>
-              <button className="btn" onClick={() => setModalOpen(false)} disabled={submitting}>
+              <button className="btn" onClick={closeModal} disabled={submitting}>
                 取消
               </button>
               <button className="btn btn-primary" onClick={submit} disabled={submitting}>
-                {submitting ? '创建中...' : '创建日程'}
+                {submitting ? '保存中...' : editingId ? '保存修改' : '创建日程'}
               </button>
             </>
           }
