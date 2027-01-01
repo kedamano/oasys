@@ -461,6 +461,15 @@ Button（primary/secondary/ghost/danger/success/sm/lg）、Card、Badge（blue/g
 - **侧边栏与滚动条**：对话历史标题增加会话数量徽标，搜索框改为内嵌圆角搜索框，列表项增加选中左侧强调条与过渡；对话区与侧边栏滚动条改为细滚动条并适配暗色主题，去除暗色模式下的白色滚动条轨道。
 - **验证**：前端 `npm run typecheck` 与 `npm run build` 通过；真实环境在暗色主题下验证对话视图、欢迎页、待确认 / 已确认便签卡片与文件读取工具条，并更新截图 `assistant.png`、`assistant-welcome.png`、`assistant-confirm.png`、`assistant-note-tool.png`、`assistant-file-tools.png`。
 
+### 5.47 管理后台 · 可观测性与告警（本次追加）
+
+- **面板结构**：系统监控页在运行时概览与定时任务之间新增「可观测性与告警」边框面板；标题右侧展示状态徽标（存在活跃告警时为红色「N 项活跃告警」，否则为绿色「运行正常」）。
+- **操作区**：标题行右侧集中放置「复制指标地址」「复制 Prometheus 配置」「查看指标」「立即检查」「发送测试告警」五个紧凑按钮；复制 Prometheus 配置会生成包含 `metrics_path: /api/metrics/prometheus`、Bearer `METRICS_TOKEN` 与当前主机地址的 `scrape_configs` 片段，复制成功/失败以 toast 反馈；操作期间按钮禁用并显示加载图标，完成后自动刷新监控数据。
+- **状态与规则说明**：以徽标胶囊展示告警检查开关、Webhook 是否配置（含脱敏地址）、堆内存阈值、冷却分钟数、累计通知条数与 Prometheus 抓取地址；下方一行说明四类告警规则与外部抓取鉴权方式（`Authorization: Bearer <METRICS_TOKEN>` 或管理员登录态）。
+- **活跃告警**：按条展示级别徽标（严重红 / 警告黄 / 提示蓝）、标题与详情，便于管理员一眼定位异常。
+- **通知历史**：表格展示最近 10 条告警通知（时间 / 级别 / 标题 / 内容 / 投递状态），投递状态区分「已投递」（绿色）、「投递失败」（红色，悬停显示错误）与「仅站内」（灰色，未配置 Webhook）；超过 10 条时提示总条数。
+- **验证**：前端 `npm run typecheck` 与 `npm run build` 通过；真实环境验证活跃告警、测试告警与投递历史展示，并新增截图 `docs/screenshots/admin-observability.png`。
+
 ## 6. AI 交互模式
 
 1. **自然语言 + 结构化结果**：模型负责理解与总结，数据来自工具，不编造。

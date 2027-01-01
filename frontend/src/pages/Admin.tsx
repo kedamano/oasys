@@ -2,10 +2,13 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
+  Bell,
   Building2,
   Clock,
+  Copy,
   Cpu,
   Database,
+  Download,
   History,
   ListTree,
   Loader2,
@@ -14,6 +17,7 @@ import {
   Plus,
   RefreshCw,
   Search,
+  Send,
   ShieldCheck,
   Server,
   SlidersHorizontal,
@@ -77,6 +81,7 @@ export function Admin() {
   const [toolPerms, setToolPerms] = useState<ToolPermissionData | null>(null);
   const [opLogs, setOpLogs] = useState<OperationLogResponse | null>(null);
   const [sysStatus, setSysStatus] = useState<SystemStatus | null>(null);
+  const [alertBusy, setAlertBusy] = useState<'test' | 'check' | null>(null);
   const [opModule, setOpModule] = useState('');
   const [opKeyword, setOpKeyword] = useState('');
   const [opPage, setOpPage] = useState(1);
@@ -816,7 +821,13 @@ export function Admin() {
         if (!sysStatus) {
           return null;
         }
-        const { app, db, realtime, ai, jobs, logs } = sysStatus;
+        const { app, db, realtime, ai, jobs, logs, alerts } = sysStatus;
+        const metricsPath = '/api/metrics/prometheus';
+        const scrapeUrl = `${window.location.origin}${metricsPath}`;
+        const prometheusConfig = `scrape_configs:\n  - job_name: oasys\n    metrics_path: ${metricsPath}\n    scrape_interval: 30s\n    authorization:\n      type: Bearer\n      credentials: \${METRICS_TOKEN}\n    static_configs:\n      - targets: ['${window.location.host}']`;
+        const alertLevelLabel = (level: string) => (level === 'critical' ? '严重' : level === 'warning' ? '警告' : '提示');
+        const alertLevelBadge = (level: string) =>
+          level === 'critical' ? 'badge-red' : level === 'warning' ? 'badge-yellow' : 'badge-blue';
         const countEntries: { key: string; label: string }[] = [
           { key: 'users', label: '用户' },
           { key: 'processes', label: '流程' },
@@ -903,6 +914,156 @@ export function Admin() {
                 </span>
               ))}
               {ai.lastCallAt && <span className="badge badge-blue">最近 AI 调用 {ai.lastCallAt}</span>}
+            </div>
+
+            <div style={{ border: '1px solid var(--border)', borderRadius: 10, padding: 14 }}>
+              <div
+                className="row"
+                style={{ justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', marginBottom: 10 }}
+              >
+                <div className="card-title" style={{ marginBottom: 0 }}>
+                  <Bell size={15} /> 可观测性与告警
+                  {alerts.active.length > 0 ? (
+                    <span className="badge badge-red" style={{ marginLeft: 8 }}>
+                      {alerts.active.length} 项活跃告警
+                    </span>
+                  ) : (
+                    <span className="badge badge-green" style={{ marginLeft: 8 }}>
+                      运行正常
+                    </span>
+                  )}
+                </div>
+                <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+                  <button className="btn btn-sm" onClick={() => copyText(scrapeUrl, '已复制指标地址')}>
+                    <Copy size={13} /> 复制指标地址
+                  </button>
+                  <button
+                    className="btn btn-sm"
+                    onClick={() => copyText(prometheusConfig, '已复制 Prometheus 配置')}
+                  >
+                    <Copy size={13} /> 复制 Prometheus 配置
+                  </button>
+                  <a
+                    className="btn btn-sm"
+                    href="/api/workspace/admin/metrics/prometheus"
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    <Download size={13} /> 查看指标
+                  </a>
+                  <button
+                    className="btn btn-sm"
+                    onClick={() => runAlertAction('check')}
+                    disabled={alertBusy !== null}
+                  >
+                    {alertBusy === 'check' ? <Loader2 size={13} className="spin" /> : <RefreshCw size={13} />}{' '}
+                    立即检查
+                  </button>
+                  <button
+                    className="btn btn-sm"
+                    onClick={() => runAlertAction('test')}
+                    disabled={alertBusy !== null}
+                  >
+                    {alertBusy === 'test' ? <Loader2 size={13} className="spin" /> : <Send size={13} />} 发送测试告警
+                  </button>
+                </div>
+              </div>
+
+              <div className="row" style={{ gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
+                <span className={`badge ${alerts.enabled ? 'badge-blue' : 'badge-gray'}`}>
+                  告警检查 {alerts.enabled ? '已启用' : '已停用'}
+                </span>
+                <span className={`badge ${alerts.webhookConfigured ? 'badge-green' : 'badge-gray'}`}>
+                  {alerts.webhookConfigured
+                    ? `Webhook 已配置${alerts.webhookUrl ? ` · ${alerts.webhookUrl}` : ''}`
+                    : 'Webhook 未配置（仅站内记录）'}
+                </span>
+                <span className="badge badge-gray">堆内存阈值 {alerts.heapThreshold}%</span>
+                <span className="badge badge-gray">冷却 {alerts.cooldownMinutes} 分钟</span>
+                <span className="badge badge-gray">累计通知 {alerts.totalAlerts} 条</span>
+                <span className="muted" style={{ fontSize: 12 }}>
+                  Prometheus 抓取地址 <code>{scrapeUrl}</code>
+                </span>
+              </div>
+
+              {alerts.active.length > 0 && (
+                <div className="stack" style={{ gap: 6, marginBottom: 12 }}>
+                  {alerts.active.map((item) => (
+                    <div key={item.key} className="row" style={{ gap: 8, alignItems: 'flex-start' }}>
+                      <span className={`badge ${alertLevelBadge(item.level)}`}>{alertLevelLabel(item.level)}</span>
+                      <div>
+                        <div style={{ fontWeight: 600 }}>{item.title}</div>
+                        <div className="muted" style={{ fontSize: 12 }}>
+                          {item.message}
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <div className="muted" style={{ fontSize: 12, marginBottom: 8 }}>
+                告警规则：堆内存使用率 ≥ {alerts.heapThreshold}%、数据库不可用、定时任务执行失败、今日 AI 调用 ≥ 5 次且成功率 &lt; 80%；同一告警 {alerts.cooldownMinutes} 分钟内不重复推送。
+                外部抓取使用 <code>Authorization: Bearer &lt;METRICS_TOKEN&gt;</code> 或管理员登录态。
+              </div>
+
+              {alerts.recent.length === 0 ? (
+                <div className="muted" style={{ fontSize: 12 }}>
+                  暂无告警通知记录
+                </div>
+              ) : (
+                <>
+                  <div className="profile-login-table-wrap">
+                    <table className="profile-login-table">
+                      <thead>
+                        <tr>
+                          <th>时间</th>
+                          <th>级别</th>
+                          <th>标题</th>
+                          <th>内容</th>
+                          <th>投递</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {alerts.recent.slice(0, 10).map((item, index) => (
+                          <tr key={`${item.time}-${item.key}-${index}`}>
+                            <td className="muted" style={{ whiteSpace: 'nowrap' }}>
+                              {item.time}
+                            </td>
+                            <td>
+                              <span className={`badge ${alertLevelBadge(item.level)}`}>
+                                {alertLevelLabel(item.level)}
+                              </span>
+                            </td>
+                            <td>{item.title}</td>
+                            <td className="muted" style={{ maxWidth: 320 }}>
+                              {item.message}
+                            </td>
+                            <td>
+                              {item.webhookConfigured ? (
+                                item.delivered ? (
+                                  <span className="badge badge-green">已投递</span>
+                                ) : (
+                                  <span className="badge badge-red" title={item.error}>
+                                    投递失败
+                                  </span>
+                                )
+                              ) : (
+                                <span className="badge badge-gray">仅站内</span>
+                              )}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  {alerts.recent.length > 10 && (
+                    <div className="muted" style={{ fontSize: 12, marginTop: 6 }}>
+                      仅显示最近 10 条，共 {alerts.recent.length} 条记录
+                    </div>
+                  )}
+                </>
+              )}
             </div>
 
             <div>
@@ -1051,6 +1212,38 @@ export function Admin() {
       toast(error?.message || '操作失败', 'error');
     } finally {
       setSavingPerm(false);
+    }
+  };
+
+  const copyText = async (text: string, label: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast(label, 'success');
+    } catch {
+      toast('复制失败，请手动复制', 'error');
+    }
+  };
+
+  const runAlertAction = async (action: 'test' | 'check') => {
+    if (alertBusy) {
+      return;
+    }
+    setAlertBusy(action);
+    try {
+      const response = action === 'test' ? await api.testMonitorAlert() : await api.checkMonitorAlerts();
+      if (!response.success) {
+        toast(response.message || '操作失败', 'error');
+        return;
+      }
+      toast(response.message || (action === 'test' ? '测试告警已发送' : '检查完成'), 'success');
+      const status = await api.systemStatus();
+      if (status.success) {
+        setSysStatus(status);
+      }
+    } catch (error: any) {
+      toast(error?.message || '操作失败', 'error');
+    } finally {
+      setAlertBusy(null);
     }
   };
 

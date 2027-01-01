@@ -230,6 +230,16 @@ export const api = {
   clearMemories: () =>
     request<{ success: boolean; message: string; removed?: number }>('/api/workspace/memories', { method: 'DELETE' }),
   systemStatus: () => request<SystemStatus>('/api/workspace/admin/system-status'),
+  testMonitorAlert: () =>
+    request<{ success: boolean; delivered?: boolean; webhookConfigured?: boolean; message?: string }>(
+      '/api/workspace/admin/monitor/test-alert',
+      { method: 'POST', body: JSON.stringify({}) },
+    ),
+  checkMonitorAlerts: () =>
+    request<{ success: boolean; activeCount?: number; dispatched?: number; message?: string }>(
+      '/api/workspace/admin/monitor/check-alerts',
+      { method: 'POST', body: JSON.stringify({}) },
+    ),
   overview: () => request<{ success: boolean; data: any; reminders: Reminder[] }>('/api/workspace/overview'),
   reminders: () => request<{ success: boolean; count: number; reminders: Reminder[] }>('/api/workspace/reminders'),
   tasks: (status?: string, limit?: number) => {

@@ -202,6 +202,44 @@ class SystemMonitorServiceTest {
     }
 
     @Test
+    void prometheusExposesRuntimeMetrics() {
+        JobRuns.mark("智能采集", true, "抓取 3 条", 120);
+        JobRuns.mark("工作流超时扫描", false, "timeout", 80);
+        String metrics = service.prometheus();
+        assertTrue(metrics.contains("# TYPE oasys_up gauge\noasys_up 1\n"));
+        assertTrue(metrics.contains("oasys_info{version=\"1.0.0\",java_version="));
+        assertTrue(metrics.contains("oasys_uptime_seconds "));
+        assertTrue(metrics.contains("oasys_heap_used_percent "));
+        assertTrue(metrics.contains("oasys_db_up 1\n"));
+        assertTrue(metrics.contains("oasys_db_latency_ms "));
+        assertTrue(metrics.contains("oasys_table_rows{table=\"users\"} 12\n"));
+        assertTrue(metrics.contains("oasys_table_rows{table=\"toolAudits\"} 120\n"));
+        assertTrue(metrics.contains("oasys_sse_users 2\n"));
+        assertTrue(metrics.contains("oasys_sse_connections 3\n"));
+        assertTrue(metrics.contains("oasys_ai_calls_total 40\n"));
+        assertTrue(metrics.contains("oasys_ai_calls_today 8\n"));
+        assertTrue(metrics.contains("oasys_ai_tokens_today 12345\n"));
+        assertTrue(metrics.contains("oasys_ai_success_rate_percent 75\n"));
+        assertTrue(metrics.contains("oasys_ai_cost_today 0.25\n"));
+        assertTrue(metrics.contains("oasys_job_ran{job=\"智能采集\"} 1\n"));
+        assertTrue(metrics.contains("oasys_job_last_run_success{job=\"智能采集\"} 1\n"));
+        assertTrue(metrics.contains("oasys_job_last_run_duration_ms{job=\"智能采集\"} 120\n"));
+        assertTrue(metrics.contains("oasys_job_last_run_success{job=\"工作流超时扫描\"} 0\n"));
+        assertTrue(metrics.contains("oasys_job_last_run_timestamp_seconds{job=\"智能采集\"} "));
+        assertTrue(metrics.contains("oasys_job_ran{job=\"每日简报推送\"} 0\n"));
+        assertFalse(metrics.contains("oasys_job_last_run_timestamp_seconds{job=\"每日简报推送\"}"));
+    }
+
+    @Test
+    void prometheusReportsDatabaseDown() {
+        jdbc.fail = true;
+        String metrics = service.prometheus();
+        assertTrue(metrics.contains("oasys_db_up 0\n"));
+        assertTrue(metrics.contains("oasys_ai_calls_today 0\n"));
+        assertTrue(metrics.contains("oasys_ai_success_rate_percent 0\n"));
+    }
+
+    @Test
     void uptimeTextFormatsDaysHoursMinutes() {
         assertEquals("1 分钟", SystemMonitorService.uptimeText(10_000));
         assertEquals("5 分钟", SystemMonitorService.uptimeText(300_000));

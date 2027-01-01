@@ -48,8 +48,8 @@ AI 助理连接任务、审批、日程、考勤、邮件、文件与知识库�
 | ![便签](docs/screenshots/notes-ai.png) | ![讨论](docs/screenshots/discuss-ai-summary.png) |
 | **AI 助理 · 搜索文件并读取内容** | **AI 助理 · 新建便签** |
 | ![AI 助理文件读取](docs/screenshots/assistant-file-tools.png) | ![AI 助理新建便签](docs/screenshots/assistant-note-tool.png) |
-| **登录 · 企业单点登录（OAuth2/OIDC）** | |
-| ![单点登录](docs/screenshots/login-sso.png) | |
+| **登录 · 企业单点登录（OAuth2/OIDC）** | **系统管理 · 可观测性与告警** |
+| ![单点登录](docs/screenshots/login-sso.png) | ![可观测性与告警](docs/screenshots/admin-observability.png) |
 
 > 更多界面（审批流、会议、考勤、知识库、电子签章、费控、工作流高级能力等）见 [docs/screenshots/](docs/screenshots/)。
 
@@ -81,9 +81,9 @@ AI 助理连接任务、审批、日程、考勤、邮件、文件与知识库�
 
 - **开放 API**：`/api/open/v1/**` + OpenAPI 3.0 文档 + 个人访问令牌（read / write / approve、有效期、SHA-256 存储、吊销即时生效）。
 - **多模型网关**：智谱 / DeepSeek / 通义千问 / 私有化路由、失败降级、RPM 限流、每日 Token 预算与成本核算。
-- **工具权限与审计**：角色 → 工具矩阵、AI 工具审计、操作审计日志、系统监控（JVM / 数据库 / SSE / AI 用量 / 定时任务 / 告警日志）。
+- **工具权限与审计**：角色 → 工具矩阵、AI 工具审计、操作审计日志、系统监控（JVM / 数据库 / SSE / AI 用量 / 定时任务 / 告警日志）、Prometheus 指标导出（`/api/metrics/prometheus`）、监控告警 Webhook（堆内存 / 数据库 / 定时任务 / AI 成功率，冷却去重，支持钉钉 / 企业微信 / 飞书 / 通用 JSON）。
 - **扩展模块**：知识库、公文拟稿（15 种国标公文）、合同审查、电子签章、费控中心（发票识别 / 费控规则 / 费用统计）、智能采集（RSS / Atom）。
-- **工程与安全**：PBKDF2 密码哈希与明文透明迁移、CSRF 双提交令牌、OAuth2/OIDC 单点登录与 LDAP 登录、Vault / 文件外部密钥与无重启轮换、安全响应头与 CSP、统一异常与请求 ID、登录失败限流、操作审计、Docker Compose、GitHub Actions CI、PWA。
+- **工程与安全**：PBKDF2 密码哈希与明文透明迁移、CSRF 双提交令牌、OAuth2/OIDC 单点登录与 LDAP 登录、Vault / 文件外部密钥与无重启轮换、Prometheus 指标导出与监控告警、安全响应头与 CSP、统一异常与请求 ID、登录失败限流、操作审计、Docker Compose、GitHub Actions CI、PWA。
 
 ### 💬 试着对 AI 助理说
 
@@ -276,7 +276,7 @@ oasys/
 
 ## ✅ 测试与质量
 
-- **269 个后端单元测试**：覆盖 Agent 循环、确认 / 取消、越权、知识检索、审批预审、数据洞察、智能填单、模型网关降级与用量、工具权限、工作流校验、消息中心、AI 写作、AI 助理工具（会议 / 邮件 / 任务 / 日程 / 文件 / 便签）、CSRF、外部密钥解析、SSO 与 LDAP 等。
+- **286 个后端单元测试**：覆盖 Agent 循环、确认 / 取消、越权、知识检索、审批预审、数据洞察、智能填单、模型网关降级与用量、工具权限、工作流校验、消息中心、AI 写作、AI 助理工具（会议 / 邮件 / 任务 / 日程 / 文件 / 便签）、CSRF、外部密钥解析、SSO 与 LDAP、Prometheus 指标与监控告警等。
 - **前端检查**：TypeScript 类型检查与 Vite 构建。
 - **CI**：`.github/workflows/ci.yml` 在 push / PR 时自动运行后端测试与前端构建。
 
@@ -300,9 +300,9 @@ npm run build
 
 ## 🗺️ 路线图
 
-**已落地**：AI Agent Core、AI 原生工作台、全模块迁移、33 个领域工具、确认与审计、多模型网关、知识库 RAG、审批 Copilot、数据洞察、智能填单、AI 写作、可视化工作流引擎、消息中心 / 待办 / 已办、开放 API 与操作审计、CSRF 防护、OAuth2/OIDC 单点登录、LDAP 登录、Vault / 文件外部密钥与轮换、PWA。
+**已落地**：AI Agent Core、AI 原生工作台、全模块迁移、33 个领域工具、确认与审计、多模型网关、知识库 RAG、审批 Copilot、数据洞察、智能填单、AI 写作、可视化工作流引擎、消息中心 / 待办 / 已办、开放 API 与操作审计、CSRF 防护、OAuth2/OIDC 单点登录、LDAP 登录、Vault / 文件外部密钥与轮换、Prometheus 指标导出、监控告警 Webhook、PWA。
 
-**下一步**：多租户与组织隔离（评估见 [docs/multi-tenant-isolation-assessment.md](docs/multi-tenant-isolation-assessment.md)）、移动端小程序、WebSocket 双向通道、Prometheus 指标与链路追踪告警、更多 AI 场景与工具。
+**下一步**：多租户与组织隔离（评估见 [docs/multi-tenant-isolation-assessment.md](docs/multi-tenant-isolation-assessment.md)）、移动端小程序、WebSocket 双向通道、链路追踪（OpenTelemetry）与更多告警渠道、更多 AI 场景与工具。
 
 ## 🤝 参与贡献
 

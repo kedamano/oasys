@@ -1331,6 +1331,35 @@ export interface SystemLogEntry {
   message: string;
 }
 
+export interface SystemAlertItem {
+  key: string;
+  level: string;
+  title: string;
+  message: string;
+}
+
+export interface SystemAlertEvent {
+  time: string;
+  key: string;
+  level: string;
+  title: string;
+  message: string;
+  webhookConfigured: boolean;
+  delivered: boolean;
+  error: string;
+}
+
+export interface SystemAlertSummary {
+  enabled: boolean;
+  webhookConfigured: boolean;
+  webhookUrl: string;
+  heapThreshold: number;
+  cooldownMinutes: number;
+  totalAlerts: number;
+  active: SystemAlertItem[];
+  recent: SystemAlertEvent[];
+}
+
 export interface SystemStatus {
   success: boolean;
   message?: string;
@@ -1369,6 +1398,7 @@ export interface SystemStatus {
   };
   jobs: SystemJob[];
   logs: SystemLogEntry[];
+  alerts: SystemAlertSummary;
 }
 
 export interface OperationLogResponse {
