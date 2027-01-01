@@ -636,6 +636,14 @@ src/main/resources/static/css/ai-assistant.css                        # 增强
 3. **前端讨论 AI 总结**：讨论详情抽屉正文卡片与回复卡片之间新增「AI 讨论总结」卡片，按钮「总结讨论 / 重新总结」拼接讨论标题、正文与全部回复调用 AI 写作 `summary` 场景，提炼核心观点、已达成结论与待办事项；展示结果或错误提示，打开其他讨论时重置状态。
 4. **测试与验证**：新增 `AiWritingServiceTest`（2 个用例：`note` 场景规则降级输出要点列表且行数为 4、空输入返回「请补充具体内容」），后端单测总数 242 → 244。真实环境验证：以李明身份调用 `POST /api/workspace/ai/write`（`scene: note`）返回 `sceneLabel = 便签整理` 与要点列表「今日待办：\n1. 联系客户确认需求\n2. 准备周会材料」；浏览器便签页新建便签点击「AI 整理要点」展示「AI 整理结果」卡片与替换 / 追加 / 忽略操作；讨论页打开「范德萨」点击「总结讨论」生成含核心观点、结论、待办与联系方式的总结卡片；验证后已删除本轮新增 `ai_llm_usage`（id > 215）与登录记录（record_id > 137），数据库回到基线（usage 66 / max 215、prompt_usage 0、discussions 23、notes 76、logins 137）。
 
+### 4.46 AI 助理文件与便签工具（本次追加）
+
+1. **`WorkspaceNoteService` 抽取便签新建**：`create(userId, body)` 校验标题非空且 ≤100 字，按名称（`catalog`）或 ID（`catalogId`）解析当前用户便签分类（不存在返回「便签分类不存在…」），未指定分类则归入未分类，`statusId` 默认 8（一般），写入 `aoa_note_list` 并返回 `id`、`title`、`catalogId`、`catalogName`、`statusId`；`POST /api/workspace/notes` 改为委托该服务，便签页与 AI 助理共用同一实现。
+2. **只读工具**：`search_files`（`keyword` 必填、`limit` 默认 8 最大 20，复用 `FileService.search` 跨文件夹搜索当前用户未删除文件，返回文件 ID、名称、所在文件夹、大小、类型与上传时间）；`read_file`（`file_id` 必填，复用 `FileService.preview`：文本类返回 `content` 与 `truncated`，摘要「已读取文件「名称」（共 N 字）」；图片只返回文件信息与大小、不下发 data URL；其他类型返回「暂不支持读取内容，请下载查看」；越权与丢失文件给出明确错误）；`search_notes`（`keyword` 可选、`limit` 默认 8 最大 20，按标题或正文匹配当前用户便签，返回 ID、标题、摘要（前 100 字）、分类、重要程度与创建时间）。
+3. **写工具**：`create_note`（`title` 必填、`content`、`catalog`、`important`；`requiresConfirmation = true`；调用 `WorkspaceNoteService.create`，摘要「已新建便签「标题」（分类：…）」）。工具总数 29 → 33（17 只读 + 16 写），工具权限矩阵自动纳入。
+4. **前端**：AI 助理欢迎页新增「查找文件」（帮我找一下名称包含「周会」的文件并读取内容）与「记个便签」（帮我记个便签：标题客户沟通要点，内容确认需求范围，下周三前提交方案）两个快捷提问，欢迎文案补充「查找文件、搜索便签与记录便签」。
+5. **测试与验证**：新增 `FileNoteToolsTest`（3 个用例：跨文件夹文件搜索与归属/已删过滤、文本读取与图片/不支持类型/越权/缺参提示、便签搜索与新建校验（空标题、超 100 字、分类不存在、默认状态、分类与重要标记解析）、工具确认属性），后端单测总数 244 → 247。真实环境验证：重启后 `/ai/tools` 返回 33 个工具并包含 `search_files`、`read_file`、`search_notes`、`create_note`（仅 `create_note` 需确认）；上传测试文件「项目周会纪要.md」（`file_id = 133`）并新建分类「工作」（`catalog_id = 36`）后，在 AI 助理点击「查找文件」→ 工具条显示「搜索文件 · 找到 1 个与「周会」相关的文件」「读取文件内容 · 已读取文件「项目周会纪要.md」（共 38 字）」并输出正文；输入记便签指令 → 确认卡片参数 `{"important":true,"catalog":"工作","title":"客户沟通要点","content":"确认需求范围，下周三前提交方案"}` → 点击「确认执行」后显示「已新建便签「客户沟通要点」（分类：工作）」，`aoa_note_list` 新增 `note_id = 211`（`catalog_id = 36`、`status_id = 9`、`createman_id = 4`）；再问「帮我找一下关于客户沟通的便签」→ 工具条显示「搜索便签 · 找到 1 条与「客户沟通」相关的便签」；验证后已删除测试文件记录与物理文件、测试便签、测试分类、会话与消息、工具审计、模型用量与登录记录，数据库回到基线（files 1 / max 130、notes 76 / max 209、catalogs 8 / max 34、usage 66 / max 215、audits 1 / max 6、convs 2 / max 8、msgs 8、logins 137）。
+
 ## 5. 后续路线图
 
 ### Phase 2：从「能查能办」到「懂业务」（建议 2–4 周）

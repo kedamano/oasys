@@ -71,6 +71,8 @@ const PROMPTS = [
   { label: '发起请假', text: '帮我请明天上午的假，事由是个人事务' },
   { label: '本月考勤', text: '查一下我本月的考勤情况' },
   { label: '制度问答', text: '报销超过 5000 元需要谁审批？' },
+  { label: '查找文件', text: '帮我找一下名称包含「周会」的文件并读取内容' },
+  { label: '记个便签', text: '帮我记个便签：标题客户沟通要点，内容确认需求范围，下周三前提交方案' },
 ];
 
 let idCounter = 0;
@@ -556,7 +558,7 @@ export function Assistant() {
                 <Sparkles size={22} />
               </div>
               <h2>你好，我是 OASYS AI 办公助理</h2>
-              <p>我可以直接读取你的任务、日程、考勤、审批和通知，也能帮你发起请假、报销、任务和日程。写操作会先请你确认。</p>
+              <p>我可以直接读取你的任务、日程、考勤、审批和通知，也能帮你发起请假、报销、任务和日程，还能查找文件、搜索便签与记录便签。写操作会先请你确认。</p>
               <div className="prompt-grid">
                 {PROMPTS.map((prompt) => (
                   <button key={prompt.label} className="prompt-btn" onClick={() => send(prompt.text)}>

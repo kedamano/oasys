@@ -42,6 +42,7 @@ import org.springframework.web.multipart.MultipartFile;
 import cn.gson.oasys.ai.service.FileService;
 import cn.gson.oasys.ai.service.MailAssistantService;
 import cn.gson.oasys.ai.service.MailService;
+import cn.gson.oasys.ai.service.WorkspaceNoteService;
 import cn.gson.oasys.ai.tool.OaToolSupport;
 
 /**
@@ -63,6 +64,9 @@ public class ModulesController {
 
     @Autowired
     private FileService fileService;
+
+    @Autowired
+    private WorkspaceNoteService noteService;
 
     @Value("${app.file.root:./uploads}")
     private String fileRoot;
@@ -533,23 +537,7 @@ public class ModulesController {
 
     @PostMapping("/notes")
     public Map<String, Object> createNote(@SessionAttribute("userId") Long userId, @RequestBody Map<String, Object> body) {
-        String title = str(body.get("title"));
-        String content = str(body.get("content"));
-        Long catalogId = toLong(body.get("catalogId"));
-        Long statusId = toLong(body.get("statusId"));
-        Map<String, Object> result = new LinkedHashMap<>();
-        if (title.isEmpty()) {
-            result.put("success", false);
-            result.put("message", "请填写便签标题");
-            return result;
-        }
-        Long id = insert(
-                "INSERT INTO aoa_note_list (title, content, create_time, status_id, catalog_id, createman_id, is_collected) "
-                        + "VALUES (?, ?, NOW(), ?, ?, ?, 0)",
-                title, content, statusId == null ? 8L : statusId, catalogId, userId);
-        result.put("success", true);
-        result.put("id", id);
-        return result;
+        return noteService.create(userId, body);
     }
 
     @PutMapping("/notes/{id}")
