@@ -34,9 +34,14 @@ public class AiWritingService {
         if (llmClient.isConfigured()) {
             try {
                 List<Map<String, Object>> messages = new ArrayList<>();
-                String defaultPrompt = "official".equals(normalized)
-                        ? "你是 OASYS 的公文写作助手。请按中国党政机关公文格式规范起草公文，包含标题、主送机关、正文、落款（发文单位与日期）；语言庄重规范、结构清晰；不要输出 markdown 代码块或解释；语气：{tone}。"
-                        : "你是 OASYS 的办公写作助手。请根据用户提供的信息起草一份{label}。要求：语言简洁专业、结构清晰、可直接使用；不要输出 markdown 代码块或解释；语气：{tone}。";
+                String defaultPrompt;
+                if ("official".equals(normalized)) {
+                    defaultPrompt = "你是 OASYS 的公文写作助手。请按中国党政机关公文格式规范起草公文，包含标题、主送机关、正文、落款（发文单位与日期）；语言庄重规范、结构清晰；不要输出 markdown 代码块或解释；语气：{tone}。";
+                } else if ("note".equals(normalized)) {
+                    defaultPrompt = "你是 OASYS 的便签整理助手。请把用户的便签内容整理成条理清晰、重点突出的要点清单（保留原有事实，不编造信息），可直接保存为便签；不要输出 markdown 代码块或解释；语气：{tone}。";
+                } else {
+                    defaultPrompt = "你是 OASYS 的办公写作助手。请根据用户提供的信息起草一份{label}。要求：语言简洁专业、结构清晰、可直接使用；不要输出 markdown 代码块或解释；语气：{tone}。";
+                }
                 promptChoice = promptService == null ? null : promptService.choose("writing", defaultPrompt);
                 String systemPrompt = (promptChoice == null ? defaultPrompt : promptChoice.getContent())
                         .replace("{label}", label).replace("{tone}", toneText);
@@ -93,6 +98,8 @@ public class AiWritingService {
                 return "发言稿";
             case "official":
                 return "公文";
+            case "note":
+                return "便签整理";
             default:
                 return "通知公告";
         }
@@ -116,6 +123,16 @@ public class AiWritingService {
                 return "各位领导、各位同事：\n\n" + body + "\n\n谢谢大家！";
             case "official":
                 return "关于" + body + "的通知\n\n各部门、各位同事：\n\n" + body + "\n\n特此通知。\n\n（发文单位）\n（日期）";
+            case "note": {
+                StringBuilder sb = new StringBuilder("便签要点\n");
+                for (String line : body.split("\\r?\\n")) {
+                    String trimmed = line.trim();
+                    if (!trimmed.isEmpty()) {
+                        sb.append("\n- ").append(trimmed);
+                    }
+                }
+                return sb.toString();
+            }
             default:
                 return "各位同事：\n\n" + body + "\n\n特此通知。";
         }

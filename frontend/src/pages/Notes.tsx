@@ -8,6 +8,7 @@ import {
   Plus,
   RefreshCw,
   Search,
+  Sparkles,
   StickyNote,
   Trash2,
 } from 'lucide-react';
@@ -35,6 +36,9 @@ export function Notes() {
   const [errors, setErrors] = useState<FieldErrors>({});
   const [catalogOpen, setCatalogOpen] = useState(false);
   const [catalogName, setCatalogName] = useState('');
+  const [aiBusy, setAiBusy] = useState(false);
+  const [aiResult, setAiResult] = useState('');
+  const [aiError, setAiError] = useState('');
 
   const load = useCallback(
     async (nextCatalogId = catalogId, q = query) => {
@@ -63,7 +67,32 @@ export function Notes() {
     setNoteCatalogId(catalogId || '');
     setStatusId(8);
     setErrors({});
+    setAiResult('');
+    setAiError('');
     setEditorOpen(true);
+  };
+
+  const runAiOrganize = async () => {
+    if (!content.trim() || aiBusy) return;
+    setAiBusy(true);
+    setAiError('');
+    try {
+      const response = await api.aiWrite({
+        scene: 'note',
+        prompt: content.trim(),
+        tone: '简洁',
+        context: title.trim() ? `便签标题：${title.trim()}` : undefined,
+      });
+      if (!response.success || !response.text) {
+        setAiError(response.message || 'AI 整理失败');
+        return;
+      }
+      setAiResult(response.text.trim());
+    } catch (error: any) {
+      setAiError(error?.message || 'AI 整理失败');
+    } finally {
+      setAiBusy(false);
+    }
   };
 
   const openEdit = async (note: NoteItem) => {
@@ -79,6 +108,8 @@ export function Notes() {
       setNoteCatalogId(response.note.catalogId || '');
       setStatusId(response.note.statusId || 8);
       setErrors({});
+      setAiResult('');
+      setAiError('');
       setEditorOpen(true);
     } catch (error: any) {
       toast(error?.message || '加载便签失败', 'error');
@@ -303,8 +334,52 @@ export function Notes() {
               </div>
             </div>
             <div className="field">
-              <label className="field-label">内容</label>
+              <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
+                <label className="field-label">内容</label>
+                <button className="btn btn-sm" onClick={runAiOrganize} disabled={!content.trim() || aiBusy}>
+                  {aiBusy ? <Loader2 size={13} className="spin" /> : <Sparkles size={13} />}
+                  {aiBusy ? '整理中...' : 'AI 整理要点'}
+                </button>
+              </div>
               <textarea className="textarea" rows={10} value={content} onChange={(event) => setContent(event.target.value)} />
+              {aiError && <div className="field-error">{aiError}</div>}
+              {aiResult && (
+                <div className="card" style={{ background: 'var(--bg-subtle, #f6f8fa)' }}>
+                  <div className="card-header">
+                    <div className="card-title">
+                      <Sparkles size={14} /> AI 整理结果
+                    </div>
+                    <div className="row" style={{ gap: 6 }}>
+                      <button
+                        className="btn btn-sm"
+                        onClick={() => {
+                          setContent(aiResult);
+                          setAiResult('');
+                          toast('已替换为 AI 整理内容', 'success');
+                        }}
+                      >
+                        替换正文
+                      </button>
+                      <button
+                        className="btn btn-sm"
+                        onClick={() => {
+                          setContent((prev) => (prev.trim() ? `${prev.trimEnd()}\n\n${aiResult}` : aiResult));
+                          setAiResult('');
+                          toast('已追加到正文末尾', 'success');
+                        }}
+                      >
+                        追加到末尾
+                      </button>
+                      <button className="btn btn-sm btn-ghost" onClick={() => setAiResult('')}>
+                        忽略
+                      </button>
+                    </div>
+                  </div>
+                  <div className="card-body" style={{ whiteSpace: 'pre-wrap', lineHeight: 1.7 }}>
+                    {aiResult}
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         </Modal>

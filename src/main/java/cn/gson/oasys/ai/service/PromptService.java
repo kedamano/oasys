@@ -29,7 +29,7 @@ public class PromptService {
         KEY_LABELS.put("agent", "AI 助理系统提示词");
         KEY_DESCRIPTIONS.put("agent", "AI 办公助理的工具调用规则与回答规范");
         KEY_LABELS.put("writing", "AI 写作");
-        KEY_DESCRIPTIONS.put("writing", "审批意见、邮件、通知、总结、纪要、发言稿、公文拟稿；支持 {label} 与 {tone} 占位符");
+        KEY_DESCRIPTIONS.put("writing", "审批意见、邮件、通知、总结、纪要、发言稿、便签整理、公文拟稿；支持 {label} 与 {tone} 占位符");
         KEY_LABELS.put("contract", "合同审查");
         KEY_DESCRIPTIONS.put("contract", "合同要素抽取与风险审查，要求输出 JSON");
         KEY_LABELS.put("copilot", "审批 Copilot");

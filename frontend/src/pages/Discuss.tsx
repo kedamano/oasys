@@ -9,6 +9,7 @@ import {
   RefreshCw,
   Search,
   Send,
+  Sparkles,
   Trash2,
 } from 'lucide-react';
 import { api } from '../api';
@@ -33,6 +34,9 @@ export function Discuss() {
   const [replyText, setReplyText] = useState('');
   const [replying, setReplying] = useState(false);
   const [errors, setErrors] = useState<FieldErrors>({});
+  const [summarizing, setSummarizing] = useState(false);
+  const [summary, setSummary] = useState('');
+  const [summaryError, setSummaryError] = useState('');
 
   const load = useCallback(
     async (q = query) => {
@@ -53,10 +57,38 @@ export function Discuss() {
     load();
   }, [load]);
 
+  const runSummary = async () => {
+    if (!detail || summarizing) return;
+    setSummarizing(true);
+    setSummaryError('');
+    try {
+      const replyTexts = replies.map((reply, index) => `${index + 1}. ${reply.author || '成员'}：${reply.content}`).join('\n');
+      const response = await api.aiWrite({
+        scene: 'summary',
+        prompt:
+          `讨论标题：${detail.title}\n正文：${detail.content || '（无正文）'}` +
+          (replyTexts ? `\n回复：\n${replyTexts}` : '\n暂无回复'),
+        tone: '简洁',
+        context: '请提炼讨论的核心观点、已达成的结论与待办事项，便于快速回顾。',
+      });
+      if (!response.success || !response.text) {
+        setSummaryError(response.message || 'AI 总结失败');
+        return;
+      }
+      setSummary(response.text.trim());
+    } catch (error: any) {
+      setSummaryError(error?.message || 'AI 总结失败');
+    } finally {
+      setSummarizing(false);
+    }
+  };
+
   const openDetail = async (discussion: Discussion) => {
     setDetailLoading(true);
     setDetail(null);
     setReplies([]);
+    setSummary('');
+    setSummaryError('');
     try {
       const response = await api.discussDetail(discussion.id);
       if (response.success && response.discussion) {
@@ -258,6 +290,26 @@ export function Discuss() {
                     <span>浏览 {detail.visits}</span>
                   </div>
                   <div style={{ whiteSpace: 'pre-wrap', lineHeight: 1.7, marginTop: 12 }}>{detail.content || '（无正文）'}</div>
+                </div>
+              </div>
+              <div className="card">
+                <div className="card-header">
+                  <div className="card-title">
+                    <Sparkles size={15} /> AI 讨论总结
+                  </div>
+                  <button className="btn btn-sm btn-primary" onClick={runSummary} disabled={summarizing}>
+                    {summarizing ? <Loader2 size={13} className="spin" /> : <Sparkles size={13} />}
+                    {summarizing ? '总结中...' : summary ? '重新总结' : '总结讨论'}
+                  </button>
+                </div>
+                <div className="card-body stack">
+                  {summaryError && <div className="field-error">{summaryError}</div>}
+                  {!summary && !summaryError && (
+                    <div className="muted" style={{ fontSize: 12 }}>
+                      一键提炼讨论正文与回复中的核心观点、结论与待办事项
+                    </div>
+                  )}
+                  {summary && <div style={{ whiteSpace: 'pre-wrap', lineHeight: 1.7 }}>{summary}</div>}
                 </div>
               </div>
               <div className="card">
