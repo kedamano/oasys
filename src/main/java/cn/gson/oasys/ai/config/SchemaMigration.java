@@ -41,6 +41,7 @@ public class SchemaMigration {
         createAnnouncementTable();
         createWeeklyReportTable();
         createTaskCollabTables();
+        createAttendanceFixTable();
         widenNoticeContent();
         ensureIndexes();
     }
@@ -228,6 +229,30 @@ public class SchemaMigration {
                     + ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
         } catch (Exception e) {
             logger.warn("Schema migration failed to create task collaboration tables: {}", e.getMessage());
+        }
+    }
+
+    private void createAttendanceFixTable() {
+        try {
+            jdbc.execute("CREATE TABLE IF NOT EXISTS ai_attendance_fix ("
+                    + "id BIGINT NOT NULL AUTO_INCREMENT, "
+                    + "user_id BIGINT NOT NULL, "
+                    + "fix_date DATE NOT NULL, "
+                    + "fix_time VARCHAR(5) NOT NULL, "
+                    + "fix_type VARCHAR(10) NOT NULL DEFAULT '上班', "
+                    + "reason VARCHAR(500) NOT NULL, "
+                    + "status VARCHAR(20) NOT NULL DEFAULT 'pending', "
+                    + "approver_id BIGINT DEFAULT NULL, "
+                    + "approver_name VARCHAR(60) DEFAULT NULL, "
+                    + "approve_comment VARCHAR(255) DEFAULT NULL, "
+                    + "approved_at DATETIME DEFAULT NULL, "
+                    + "created_at DATETIME NOT NULL, "
+                    + "PRIMARY KEY (id), "
+                    + "KEY idx_ai_attendance_fix_user (user_id, fix_date), "
+                    + "KEY idx_ai_attendance_fix_status (status)"
+                    + ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+        } catch (Exception e) {
+            logger.warn("Schema migration failed to create ai_attendance_fix: {}", e.getMessage());
         }
     }
 

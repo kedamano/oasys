@@ -1720,3 +1720,31 @@ export interface ScheduleMonthResponse {
   today: string;
   schedules: ScheduleMonthItem[];
 }
+
+export interface AttendanceFixItem {
+  id: number;
+  userId: number;
+  applicant: string;
+  dept: string;
+  fixDate: string;
+  fixTime: string;
+  fixType: string;
+  reason: string;
+  status: string;
+  statusLabel: string;
+  approverName: string;
+  approveComment: string;
+  approvedAt: string;
+  createdAt: string;
+}
+
+export interface AttendanceFixResponse {
+  success: boolean;
+  message?: string;
+  items?: AttendanceFixItem[];
+  pendingCount?: number;
+  canApprove?: boolean;
+  pendingApprovals?: AttendanceFixItem[];
+  processedApprovals?: AttendanceFixItem[];
+  item?: AttendanceFixItem;
+}
