@@ -205,6 +205,73 @@ public class ScheduleService {
         return OaToolSupport.map("success", true, "message", "日程已删除");
     }
 
+    /**
+     * Resolves one of the user's own schedules by id or by title keyword, used
+     * by assistant tools that reschedule or cancel a schedule.
+     */
+    public Map<String, Object> resolveOwnSchedule(Long userId, Long scheduleId, String titleKeyword) {
+        if (scheduleId != null) {
+            Map<String, Object> row = loadSchedule(scheduleId);
+            if (row == null) {
+                return error("日程不存在");
+            }
+            Long ownerId = toLong(row.get("user_id"));
+            if (ownerId == null || !ownerId.equals(userId)) {
+                return error("只能操作自己的日程");
+            }
+            return scheduleSummary(row);
+        }
+        String keyword = titleKeyword == null ? "" : titleKeyword.trim();
+        if (keyword.isEmpty()) {
+            return error("请提供日程 ID 或日程标题");
+        }
+        List<Map<String, Object>> matches = new ArrayList<>();
+        try {
+            List<Map<String, Object>> rows = jdbc.queryForList(
+                    "SELECT rc_id, title, start_time, end_time, filedescribe, status_id, user_id, is_remind "
+                            + "FROM aoa_schedule_list WHERE user_id = ? AND title LIKE ? ORDER BY start_time DESC LIMIT 5",
+                    userId, "%" + keyword + "%");
+            for (Map<String, Object> row : rows) {
+                Long ownerId = toLong(row.get("user_id"));
+                if (ownerId != null && ownerId.equals(userId)) {
+                    matches.add(row);
+                }
+            }
+        } catch (Exception e) {
+            logger.warn("Failed to resolve schedule by title: {}", e.getMessage());
+            return error("查询日程失败");
+        }
+        if (matches.isEmpty()) {
+            return error("没有找到匹配的日程，请提供日程标题或 ID");
+        }
+        if (matches.size() > 1) {
+            StringBuilder titles = new StringBuilder();
+            for (Map<String, Object> match : matches) {
+                if (titles.length() > 0) {
+                    titles.append("、");
+                }
+                titles.append("「").append(str(match.get("title"))).append("」");
+            }
+            return error("找到多个匹配的日程，请提供更精确的标题或日程 ID：" + titles);
+        }
+        return scheduleSummary(matches.get(0));
+    }
+
+    private Map<String, Object> scheduleSummary(Map<String, Object> row) {
+        Long statusId = toLong(row.get("status_id"));
+        String priority = PRIORITY_LABELS.getOrDefault(statusId, "一般");
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("success", true);
+        result.put("id", toLong(row.get("rc_id")));
+        result.put("title", str(row.get("title")));
+        result.put("startTime", fmtDateTime(row.get("start_time")));
+        result.put("endTime", fmtDateTime(row.get("end_time")));
+        result.put("description", str(row.get("filedescribe")));
+        result.put("priority", priority);
+        result.put("remind", toBool(row.get("is_remind")));
+        return result;
+    }
+
     // ---------- helpers ----------
 
     private Map<String, Object> loadSchedule(Long id) {

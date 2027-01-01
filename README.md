@@ -136,12 +136,14 @@ OASYS 是一个面向 AI 时代的开源 OA 办公自动化系统。它不只是
 | ![考勤补卡](docs/screenshots/attendance-fix.png) | |
 | **审批讨论 · 流程进度下的讨论区与站内通知** | |
 | ![审批讨论](docs/screenshots/approval-discussion.png) | |
+| **AI 助理 · 一句话更新任务状态（确认卡片 + 工具结果）** | |
+| ![AI 助理任务操作](docs/screenshots/assistant-task-tool.png) | |
 
 ## ✨ 功能特性
 
 ### 🤖 AI Agent Core
 
-- **21 个领域工具**：13 个只读工具 + 8 个写工具（写操作需确认），覆盖个人档案、任务、日程、考勤与补卡、流程、待审批、通讯录、通知、简报、知识库、数据洞察、长期记忆与工作周报。
+- **24 个领域工具**：13 个只读工具 + 11 个写工具（写操作需确认），覆盖个人档案、任务查询与状态流转、日程查询 / 创建 / 改期 / 取消、考勤与补卡、流程、待审批、通讯录、通知、简报、知识库、数据洞察、长期记忆与工作周报。
 - **Agent 运行时**：规划循环 + 工具调用 + SSE 流式回复 + 工具时间线 + 写操作确认卡片（提议 → 确认 → 执行 → 回填）。
 - **AI 个人长期记忆**：`ai_user_memory` 表（每人最多 50 条、单条 200 字、自动去重、字段截断），个人中心「AI 记忆」卡片可手动添加/删除/清空；对话中说「记住…」时模型调用 `save_memory` 工具，经用户确认后写入；每次对话把最近 10 条记忆（≤1000 字）注入系统提示词，让助理记住审批关注点、回复风格等个人偏好。
 - **制度知识库 RAG-lite**：`ai_knowledge_doc` 表 + 6 篇制度种子数据，支持关键词/二元组检索与来源引用。
@@ -169,6 +171,7 @@ OASYS 是一个面向 AI 时代的开源 OA 办公自动化系统。它不只是
 - **实时通知推送（SSE）**：登录后 `EventSource` 连接 `/api/workspace/events`，服务端每 5 秒比较快照（未读通知、待办任务、待审批、逾期任务、最新通知），变化即推送并刷新角标，新通知弹出「新通知：标题」toast；空闲 25 秒心跳保活，铃铛绿色圆点标识实时连接状态。
 - **CSV 导出与日历订阅**：任务 / 待我审批 / 我发起的 / 已办支持一键导出 CSV（RFC 4180 转义、公式注入中和、UTF-8 BOM + CRLF，Excel/WPS 直接打开）；日程页「订阅日历」可下载 `.ics` 或生成只读令牌订阅地址 `/api/calendar/feed.ics?token=...`，同步个人日程、共享日程与会议到 Outlook / Apple 日历 / Google 日历，重新生成即吊销旧地址。
 - **任务看板**：任务页右上角切换「列表 / 看板」（偏好存 localStorage），看板按 新任务 / 已接收 / 进行中 / 已提交 / 已完成 五列展示并显示列计数，拖动卡片即调用 `POST /api/workspace/tasks/{id}/status` 流转状态（乐观更新、失败回滚并 toast 提示），已完成任务锁定不可拖出，已取消任务单独成列；状态流转写入 `aoa_task_logger`，完成时通知发布人。
+- **AI 助理任务与日程操作**：新增写工具 `update_task_status`（按任务 ID 或标题关键词匹配唯一任务并流转状态，复用任务状态接口的权限 / 已完成校验与日志）、`reschedule_schedule`（按 ID 或标题定位本人日程，改期时未传结束时间自动保持原时长，可改描述与优先级）、`cancel_schedule`（取消本人日程并清理共享）；均需在确认卡片点击「确认执行」，结果写回对话并记录 AI 审计。
 - **审批讨论**：流程进度抽屉新增「讨论」区，申请人、审批人、工作流处理人与管理员可在审批单下留言（≤500 字）；新评论自动生成站内通知「【审批讨论】<流程名>」推送给其他参与人（申请人 + 所有审批人，评论者本人除外），进入消息中心与顶栏角标；本人或管理员可删除评论；接口 `GET/POST /api/workspace/processes/{id}/comments`、`DELETE .../{commentId}`。
 - **考勤补卡**：考勤页新增「补卡申请」弹窗（补卡日期限最近 30 天且不晚于今天、补卡时间 HH:mm、类型上班/下班、原因 ≤500 字，同一日期同一类型仅允许一条待审批或已通过申请）；「我的补卡申请」卡片展示日期时间、类型、状态徽标（待审批/已通过/已驳回）、原因、审批人与意见，待审批可撤回；管理员（`role_id <= 4`）额外看到「待我审批的补卡」队列（申请人、部门、原因、提交时间，通过/驳回带审批意见弹窗，不能审批自己的申请）与「最近已处理」列表；AI 助理可通过 `request_attendance_fix` 工具（需确认）提交补卡。
 - **日程月历**：日程页「日历 / 列表」双视图（偏好存 localStorage，默认月历），月历按周一开头展示当月及相邻月份日期，今天高亮，每格最多显示 3 条日程色条（一般蓝 / 重要黄 / 紧急红，共享日程虚线边框）与「+N 更多」；顶部「上个月 / 下个月 / 今天」导航与优先级图例；点击日期在当日面板查看该日全部日程（时间段、优先级、共享来源、提醒标记、描述），可编辑（标题、起止时间、描述、优先级、提醒）或删除自己的日程，并支持「在此日新建」；后端提供 `GET /api/workspace/schedules/month`、`PUT /api/workspace/schedules/{id}`、`DELETE /api/workspace/schedules/{id}`，仅本人可修改删除，删除同步清理共享关系。
@@ -240,7 +243,7 @@ OASYS 是一个面向 AI 时代的开源 OA 办公自动化系统。它不只是
 
 ## 🧠 AI 能力
 
-### 工具清单（21 个）
+### 工具清单（24 个）
 
 | 只读工具 | 写工具（需确认） |
 | --- | --- |
@@ -249,6 +252,9 @@ OASYS 是一个面向 AI 时代的开源 OA 办公自动化系统。它不只是
 | `get_my_schedule` 我的日程 | `create_task` 创建任务 |
 | `get_my_attendance` 我的考勤 | `create_schedule` 创建日程 |
 | | `request_attendance_fix` 提交补卡申请 |
+| | `update_task_status` 更新任务状态 |
+| | `reschedule_schedule` 调整日程时间 |
+| | `cancel_schedule` 取消日程 |
 | `get_my_processes` 我的申请 | `approve_process` 审批流程 |
 | `get_pending_approvals` 待我审批 | `create_approval_rule` 创建自动审批规则 |
 | `search_contacts` 通讯录 | |
@@ -272,6 +278,9 @@ OASYS 是一个面向 AI 时代的开源 OA 办公自动化系统。它不只是
 - 「生成今日工作简报」
 - 「生成本周工作周报」
 - 「帮我补昨天的上班卡，忘记打卡了」
+- 「把任务「整理年度预算」标记为进行中」
+- 「把明天的项目周会改到下午 3 点」
+- 「取消明天下午的日程」
 
 涉及写操作时，在确认卡片上点击「确认执行」或「取消」。
 
@@ -644,11 +653,11 @@ oasys/
 
 ## ✅ 测试
 
-后端 208 个单元测试覆盖 Agent 循环、确认/取消、越权、知识检索、审批预审、数据洞察、智能填单、模型网关降级与用量、角色工具权限、费控校验、敏感脱敏、审批规则、消息中心（消息分类/文件夹/批量操作/待办聚合/已办查询/任务接收完成/任务看板状态流转与已完成锁定）、密码哈希与明文透明迁移、安全响应头与缓存策略、AI 流程生成（规则解析/阈值与区间分支/依次审批与抄送/LLM 草稿校验修复与降级）、AI 邮件助手（摘要/待办与截止日期提取/回复草稿/LLM 降级）、开放 API 令牌（创建/权限归一化/认证/吊销/过期/冻结账号/列表状态）与操作审计（记录/截断/容错/筛选分页），可视化工作流校验（含条件表达式求值、信号节点与多级 SLA 校验、流程变更影响分析、依次审批/自动审批/等待延迟节点规范化与模拟），CSV 导出（转义/公式中和/BOM/分页聚合）与 ICS 订阅（时区换算/折行/转义）、SSE 快照与增量推送、AI 长期记忆（校验/去重/上限/归属/提示词注入）、系统监控（状态聚合/数据库故障降级/定时任务记录/告警日志缓冲）与通知公告（权限校验/全员与部门与指定成员推送/重要程度与置顶/已读统计与明细/删除）、AI 周报（周数据聚合与逾期识别/规则模板降级/AI 撰写与提示词记录/非法日期校验/空周处理/历史归属与删除）、任务协作（详情权限校验/子任务增删改与上限/AI 拆解 JSON 与规则降级/评论发布与删除归属）、日程月历（月视图聚合与共享标记/默认月份与非法格式/编辑权限与字段校验/删除权限与共享清理/空月处理）、考勤补卡（字段与日期校验/重复申请拦截/管理员审批与本人回避/撤回归属/列表与审批队列）与审批讨论（访问权限校验/评论校验与参与人通知/越权拦截/评论列表与管理员标记/删除归属）：
+后端 215 个单元测试覆盖 Agent 循环、确认/取消、越权、知识检索、审批预审、数据洞察、智能填单、模型网关降级与用量、角色工具权限、费控校验、敏感脱敏、审批规则、消息中心（消息分类/文件夹/批量操作/待办聚合/已办查询/任务接收完成/任务看板状态流转与已完成锁定）、密码哈希与明文透明迁移、安全响应头与缓存策略、AI 流程生成（规则解析/阈值与区间分支/依次审批与抄送/LLM 草稿校验修复与降级）、AI 邮件助手（摘要/待办与截止日期提取/回复草稿/LLM 降级）、开放 API 令牌（创建/权限归一化/认证/吊销/过期/冻结账号/列表状态）与操作审计（记录/截断/容错/筛选分页），可视化工作流校验（含条件表达式求值、信号节点与多级 SLA 校验、流程变更影响分析、依次审批/自动审批/等待延迟节点规范化与模拟），CSV 导出（转义/公式中和/BOM/分页聚合）与 ICS 订阅（时区换算/折行/转义）、SSE 快照与增量推送、AI 长期记忆（校验/去重/上限/归属/提示词注入）、系统监控（状态聚合/数据库故障降级/定时任务记录/告警日志缓冲）与通知公告（权限校验/全员与部门与指定成员推送/重要程度与置顶/已读统计与明细/删除）、AI 周报（周数据聚合与逾期识别/规则模板降级/AI 撰写与提示词记录/非法日期校验/空周处理/历史归属与删除）、任务协作（详情权限校验/子任务增删改与上限/AI 拆解 JSON 与规则降级/评论发布与删除归属）、日程月历（月视图聚合与共享标记/默认月份与非法格式/编辑权限与字段校验/删除权限与共享清理/空月处理）、考勤补卡（字段与日期校验/重复申请拦截/管理员审批与本人回避/撤回归属/列表与审批队列）、审批讨论（访问权限校验/评论校验与参与人通知/越权拦截/评论列表与管理员标记/删除归属）与 AI 助理任务/日程操作工具（任务状态按 ID 与标题匹配、歧义与非法状态校验、服务端错误透传、日程改期保持原时长、时间与优先级校验、按标题改期与取消）：
 
 ```bash
 mvn -DskipTests=false \
-  -Dtest=AiToolRegistryTest,OaToolSupportTest,AiAgentServiceTest,KnowledgeServiceTest,ApprovalCopilotServiceTest,SmartFormServiceTest,InsightsServiceTest,LlmGatewayTest,ToolPermissionTest,ExpenseControlServiceTest,SensitiveMaskerTest,ApprovalRuleServiceTest,WorkflowServiceTest,MessageCenterServiceTest,PasswordHasherTest,SecurityHeadersFilterTest,WorkflowGenerationServiceTest,MailAssistantServiceTest,ApiTokenServiceTest,OperationLogServiceTest,ExportServiceTest,NotificationStreamServiceTest,MemoryServiceTest,SystemMonitorServiceTest,LogBufferTest,JobRunsTest,AnnouncementServiceTest,WeeklyReportServiceTest,TaskCollabServiceTest,ScheduleServiceTest,AttendanceFixServiceTest,ProcessCommentServiceTest \
+  -Dtest=AiToolRegistryTest,OaToolSupportTest,AiAgentServiceTest,KnowledgeServiceTest,ApprovalCopilotServiceTest,SmartFormServiceTest,InsightsServiceTest,LlmGatewayTest,ToolPermissionTest,ExpenseControlServiceTest,SensitiveMaskerTest,ApprovalRuleServiceTest,WorkflowServiceTest,MessageCenterServiceTest,PasswordHasherTest,SecurityHeadersFilterTest,WorkflowGenerationServiceTest,MailAssistantServiceTest,ApiTokenServiceTest,OperationLogServiceTest,ExportServiceTest,NotificationStreamServiceTest,MemoryServiceTest,SystemMonitorServiceTest,LogBufferTest,JobRunsTest,AnnouncementServiceTest,WeeklyReportServiceTest,TaskCollabServiceTest,ScheduleServiceTest,AttendanceFixServiceTest,ProcessCommentServiceTest,AssistantActionToolsTest \
   test
 ```
 
@@ -667,7 +676,7 @@ npm run build
 - [OA 头部厂商产品调研与差距落地](docs/oa-vendor-research.md) — 泛微 e-cology 10 / 蓝凌 EKP V17 产品拆解、真实痛点、差距矩阵与落地清单
 - [开放 API 文档](docs/open-api.md) — 个人访问令牌、权限范围、接口清单、响应格式与 curl 示例
 - [信创适配方案](docs/xinchuang-adaptation.md) — 国产 OS/JDK/数据库/中间件/浏览器适配清单、离线部署、等保 2.0 对照与生态合作对接点
-- [界面截图](docs/screenshots/) — 工作台、AI 助理、审批、审批讨论、流程效率分析、审批委托、数据洞察、智能填单、消息中心、待办、已办、通知公告、任务看板、任务详情、AI 周报、日程月历、考勤补卡、AI 记忆、系统监控、邮件、文件、系统管理、登录页
+- [界面截图](docs/screenshots/) — 工作台、AI 助理、AI 助理任务操作、审批、审批讨论、流程效率分析、审批委托、数据洞察、智能填单、消息中心、待办、已办、通知公告、任务看板、任务详情、AI 周报、日程月历、考勤补卡、AI 记忆、系统监控、邮件、文件、系统管理、登录页
 
 ## 🗺️ 路线图
 
@@ -696,6 +705,7 @@ npm run build
 - [x] **日程月历与日程维护**：日历 / 列表双视图（周一开头月网格、优先级配色、共享日程标记、今天高亮、当日面板与「在此日新建」）、编辑与删除自己的日程（`GET /api/workspace/schedules/month`、`PUT/DELETE /api/workspace/schedules/{id}`），删除同步清理共享关系
 - [x] **考勤补卡申请与审批**：`ai_attendance_fix` 表 + `AttendanceFixService`（提交校验、最近 30 天限制、同日期同类型重复拦截、本人撤回）、管理员审批队列与通过/驳回（本人回避）、考勤页「补卡申请 / 我的补卡申请 / 待我审批的补卡 / 最近已处理」、AI 助理工具 `request_attendance_fix`
 - [x] **审批讨论**：`ai_process_comment` 表 + `ProcessCommentService`（申请人/审批人/工作流处理人/管理员可见可评论、评论 ≤500 字、新评论向其他参与人推送站内通知「【审批讨论】流程名」、本人或管理员可删除）、流程进度抽屉「讨论」区（`GET/POST /api/workspace/processes/{id}/comments`、`DELETE .../{commentId}`）
+- [x] **AI 助理任务与日程操作工具**：`update_task_status`（按任务 ID 或标题匹配唯一任务并流转状态，复用任务状态接口校验与日志）、`reschedule_schedule`（按 ID 或标题定位本人日程，改期未传结束时间保持原时长，可改描述与优先级）、`cancel_schedule`（取消本人日程并清理共享），均需确认卡片确认，工具总数 21 → 24
 - [x] **消息中心 / 待办 / 已办**：对标金蝶云星空信息中心与用友 BPM 消息中心，统一消息中心（收件箱/星标/归档/废件箱、分类筛选、批量操作、详情抽屉）、待办工作台（审批/任务/日程/会议聚合、逾期优先、批量批准/驳回、任务接收/完成）、已办查询（我审批的/我发起的/已完成任务、状态与日期筛选）、顶栏消息/提醒双 Tab 弹层与深链直达
 - [x] **生产级加固**：PBKDF2 密码哈希与明文透明迁移、安全响应头与 CSP、统一 API 异常与请求 ID、会话 Cookie 加固与优雅停机、15 个复合索引、滚动日志、健康检查增强、前端错误边界、Docker 健康检查
 - [x] **AI 工作流与邮件助手**：一句话生成审批流草稿（LLM 结构化生成 + 校验修复 + 规则降级，自动填充表单字段、审批人与条件分支并可在设计器继续调整）、AI 邮件助手（摘要、待办提取与截止日期识别、回复草稿、待办一键建任务）、全局搜索扩展（知识库 / 会议 / 日程 / 流程模板）
