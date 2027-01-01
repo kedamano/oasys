@@ -14,10 +14,12 @@ import {
   GitBranch,
   History,
   Loader2,
+  MessageSquare,
   Send,
   ShieldCheck,
   Sparkles,
   Square,
+  Trash2,
   Undo2,
   User,
   UserCog,
@@ -44,7 +46,7 @@ import type {
   WorkflowFormData,
   WorkflowInstanceDetail,
   WorkflowReplayResult,
-} from '../types';
+  ProcessComment,} from '../types';
 
 const STATUS_BADGE: Record<string, string> = {
   未处理: 'badge-yellow',
@@ -63,7 +65,7 @@ const RISK_BADGE: Record<string, string> = {
 };
 
 export function Approvals() {
-  const { refreshMe } = useWorkspace();
+  const { me, refreshMe } = useWorkspace();
   const { toast } = useToast();
   const [searchParams, setSearchParams] = useSearchParams();
   const focusHandledRef = useRef<string | null>(null);
@@ -104,6 +106,11 @@ export function Approvals() {
   const [formSaving, setFormSaving] = useState(false);
   const [replayData, setReplayData] = useState<WorkflowReplayResult | null>(null);
   const [replayLoading, setReplayLoading] = useState(false);
+  const [comments, setComments] = useState<ProcessComment[]>([]);
+  const [commentCanManage, setCommentCanManage] = useState(false);
+  const [commentText, setCommentText] = useState('');
+  const [commentPosting, setCommentPosting] = useState(false);
+  const [commentBusyId, setCommentBusyId] = useState<number | null>(null);
   const [signalName, setSignalName] = useState('');
   const [signalSending, setSignalSending] = useState(false);
   const [flowReviews, setFlowReviews] = useState<ReviewItem[]>([]);
@@ -414,6 +421,50 @@ export function Approvals() {
     }
   };
 
+  const postProcessComment = async () => {
+    if (!flowDetail || commentPosting) return;
+    const content = commentText.trim();
+    if (!content) {
+      toast('请填写评论内容', 'error');
+      return;
+    }
+    setCommentPosting(true);
+    try {
+      const response = await api.addProcessComment(flowDetail.id, content);
+      if (!response.success) {
+        toast(response.message || '发布评论失败', 'error');
+        return;
+      }
+      setComments(response.comments || []);
+      setCommentCanManage(!!response.canManage);
+      setCommentText('');
+      toast(response.message || '评论已发布', 'success');
+    } catch (error: any) {
+      toast(error?.message || '发布评论失败', 'error');
+    } finally {
+      setCommentPosting(false);
+    }
+  };
+
+  const removeProcessComment = async (entry: ProcessComment) => {
+    if (!flowDetail || commentBusyId) return;
+    if (!window.confirm('确定删除这条评论吗？')) return;
+    setCommentBusyId(entry.id);
+    try {
+      const response = await api.deleteProcessComment(flowDetail.id, entry.id);
+      if (!response.success) {
+        toast(response.message || '删除评论失败', 'error');
+        return;
+      }
+      setComments(response.comments || []);
+      toast(response.message || '评论已删除', 'success');
+    } catch (error: any) {
+      toast(error?.message || '删除评论失败', 'error');
+    } finally {
+      setCommentBusyId(null);
+    }
+  };
+
   const openFlow = async (approval: Approval) => {
     setFlowOpen(true);
     setFlowLoading(true);
@@ -424,6 +475,18 @@ export function Approvals() {
     setFormValues({});
     setFlowFormErrors({});
     setReplayData(null);
+    setComments([]);
+    setCommentCanManage(false);
+    setCommentText('');
+    api
+      .processComments(approval.processId)
+      .then((res) => {
+        if (res.success) {
+          setComments(res.comments || []);
+          setCommentCanManage(!!res.canManage);
+        }
+      })
+      .catch(() => undefined);
     try {
       const response = await api.flowDetail(approval.processId);
       if (response.success && response.flow) {
@@ -1581,6 +1644,61 @@ export function Approvals() {
                 </div>
                 <div className="card-body">
                   <FlowTimeline flow={flowDetail} reviews={flowReviews} />
+                </div>
+              </div>
+              <div className="card">
+                <div className="card-header">
+                  <div className="card-title">
+                    <MessageSquare size={15} /> 讨论
+                  </div>
+                  <span className="badge badge-gray">{comments.length} 条</span>
+                </div>
+                <div className="card-body stack">
+                  <div className="row" style={{ alignItems: 'flex-start' }}>
+                    <textarea
+                      className="textarea"
+                      style={{ flex: 1 }}
+                      rows={2}
+                      placeholder="补充说明、询问进度或提醒审批人..."
+                      value={commentText}
+                      maxLength={500}
+                      onChange={(event) => setCommentText(event.target.value)}
+                    />
+                    <button className="btn btn-primary btn-sm" onClick={postProcessComment} disabled={commentPosting}>
+                      {commentPosting ? <Loader2 size={13} className="spin" /> : <Send size={13} />} 发布
+                    </button>
+                  </div>
+                  <div className="stack" style={{ gap: 8 }}>
+                    {comments.length === 0 ? (
+                      <div className="muted" style={{ fontSize: 13 }}>
+                        还没有讨论，发布第一条说明或问题吧，其他参与人会收到站内通知
+                      </div>
+                    ) : (
+                      comments.map((entry) => (
+                        <div key={entry.id} className="task-comment">
+                          <div className="task-avatar">{(entry.author || '?').slice(0, 1)}</div>
+                          <div className="task-comment-main">
+                            <div className="row-between">
+                              <span className="task-comment-author">
+                                {entry.author || '成员'} <span className="muted">{entry.createdAt}</span>
+                              </span>
+                              {(entry.userId === me?.user?.id || commentCanManage) && (
+                                <button
+                                  className="icon-btn"
+                                  onClick={() => removeProcessComment(entry)}
+                                  aria-label="删除评论"
+                                  disabled={commentBusyId === entry.id}
+                                >
+                                  <Trash2 size={12} />
+                                </button>
+                              )}
+                            </div>
+                            <div className="task-comment-content">{entry.content}</div>
+                          </div>
+                        </div>
+                      ))
+                    )}
+                  </div>
                 </div>
               </div>
               {workflowDetail?.success && !!workflowDetail.nodes?.length && (

@@ -39,6 +39,7 @@ import type {
   OperationLogResponse,
   SystemStatus,
   AttendanceFixResponse,
+  ProcessCommentResponse,
   ScheduleMonthResponse,
   CommentResponse,
   SubtaskResponse,
@@ -340,6 +341,15 @@ export const api = {
       body: JSON.stringify(body),
     }),
   processWorkflow: (processId: number) => request<WorkflowInstanceDetail>(`/api/workspace/processes/${processId}/workflow`),
+  processComments: (processId: number) =>
+    request<ProcessCommentResponse>(`/api/workspace/processes/${processId}/comments`),
+  addProcessComment: (processId: number, content: string) =>
+    request<ProcessCommentResponse>(`/api/workspace/processes/${processId}/comments`, {
+      method: 'POST',
+      body: JSON.stringify({ content }),
+    }),
+  deleteProcessComment: (processId: number, commentId: number) =>
+    request<ProcessCommentResponse>(`/api/workspace/processes/${processId}/comments/${commentId}`, { method: 'DELETE' }),
   processForm: (processId: number) => request<WorkflowFormData>(`/api/workspace/processes/${processId}/form`),
   saveProcessForm: (processId: number, values: Record<string, any>) =>
     request<{ success: boolean; message?: string; values?: Record<string, any> }>(`/api/workspace/processes/${processId}/form`, {

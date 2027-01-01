@@ -1748,3 +1748,20 @@ export interface AttendanceFixResponse {
   processedApprovals?: AttendanceFixItem[];
   item?: AttendanceFixItem;
 }
+
+
+export interface ProcessComment {
+  id: number;
+  userId: number;
+  author: string;
+  content: string;
+  createdAt: string;
+}
+
+export interface ProcessCommentResponse {
+  success: boolean;
+  message?: string;
+  comments?: ProcessComment[];
+  total?: number;
+  canManage?: boolean;
+}

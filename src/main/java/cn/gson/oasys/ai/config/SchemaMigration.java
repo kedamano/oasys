@@ -42,6 +42,7 @@ public class SchemaMigration {
         createWeeklyReportTable();
         createTaskCollabTables();
         createAttendanceFixTable();
+        createProcessCommentTable();
         widenNoticeContent();
         ensureIndexes();
     }
@@ -253,6 +254,22 @@ public class SchemaMigration {
                     + ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
         } catch (Exception e) {
             logger.warn("Schema migration failed to create ai_attendance_fix: {}", e.getMessage());
+        }
+    }
+
+    private void createProcessCommentTable() {
+        try {
+            jdbc.execute("CREATE TABLE IF NOT EXISTS ai_process_comment ("
+                    + "id BIGINT NOT NULL AUTO_INCREMENT, "
+                    + "process_id BIGINT NOT NULL, "
+                    + "user_id BIGINT NOT NULL, "
+                    + "content VARCHAR(1000) NOT NULL, "
+                    + "created_at DATETIME NOT NULL, "
+                    + "PRIMARY KEY (id), "
+                    + "KEY idx_ai_process_comment_process (process_id)"
+                    + ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+        } catch (Exception e) {
+            logger.warn("Schema migration failed to create ai_process_comment: {}", e.getMessage());
         }
     }
 
