@@ -169,6 +169,7 @@ export interface MessageCenterCounts {
   cc: number;
   task: number;
   meeting: number;
+  attendance: number;
   notice: number;
   system: number;
   starred: number;
@@ -215,6 +216,11 @@ export interface TodoItem {
   endTime?: string;
   room?: string;
   organizer?: string;
+  fixId?: number;
+  fixDate?: string;
+  fixTime?: string;
+  fixType?: string;
+  dept?: string;
 }
 
 export interface TodoCounts {
@@ -223,6 +229,7 @@ export interface TodoCounts {
   task: number;
   schedule: number;
   meeting: number;
+  attendance: number;
   overdue: number;
   urgent: number;
   actionable: number;

@@ -4,11 +4,17 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import java.sql.Timestamp;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -19,6 +25,9 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import cn.gson.oasys.ai.tool.OaToolSupport;
+import cn.gson.oasys.ai.tool.PendingApprovalTool;
+import cn.gson.oasys.ai.tool.TaskQueryTool;
+import cn.gson.oasys.ai.tool.ToolResult;
 
 class MessageCenterServiceTest {
 
@@ -29,6 +38,7 @@ class MessageCenterServiceTest {
         int updateResult = 1;
         int updateCalls = 0;
         List<Map<String, Object>> listResult = new ArrayList<>();
+        Map<String, List<Map<String, Object>>> sqlResults = new LinkedHashMap<>();
         Object objectResult = null;
 
         @Override
@@ -39,7 +49,17 @@ class MessageCenterServiceTest {
 
         @Override
         public List<Map<String, Object>> queryForList(String sql, Object... args) {
+            for (Map.Entry<String, List<Map<String, Object>>> entry : sqlResults.entrySet()) {
+                if (sql.contains(entry.getKey())) {
+                    return entry.getValue();
+                }
+            }
             return listResult;
+        }
+
+        @Override
+        public List<Map<String, Object>> queryForList(String sql) {
+            return queryForList(sql, new Object[0]);
         }
 
         @Override
@@ -61,6 +81,8 @@ class MessageCenterServiceTest {
         assertEquals("meeting", MessageCenterService.classifyNotice(15L, "【会议邀请】周会", "时间：明天"));
         assertEquals("meeting", MessageCenterService.classifyNotice(15L, "【会议取消】周会", "组织者取消了会议"));
         assertEquals("cc", MessageCenterService.classifyNotice(15L, "【抄送】采购申请", "抄送：申请人"));
+        assertEquals("attendance", MessageCenterService.classifyNotice(15L, "【补卡申请】无双 提交了补卡申请", "补卡日期：2026-12-30 09:00"));
+        assertEquals("attendance", MessageCenterService.classifyNotice(15L, "【补卡审批】补卡申请已通过", "审批人：李明"));
         assertEquals("approval", MessageCenterService.classifyNotice(15L, "【待审批】小罗 提交了「请假申请」", "当前节点：部门审批"));
         assertEquals("approval", MessageCenterService.classifyNotice(15L, "【审批驳回】采购申请", "请补充材料"));
         assertEquals("approval", MessageCenterService.classifyNotice(15L, "【流程消息】采购申请", "金额 8000"));
@@ -80,6 +102,7 @@ class MessageCenterServiceTest {
         assertEquals("抄送", MessageCenterService.categoryLabel("cc"));
         assertEquals("任务", MessageCenterService.categoryLabel("task"));
         assertEquals("会议", MessageCenterService.categoryLabel("meeting"));
+        assertEquals("补卡", MessageCenterService.categoryLabel("attendance"));
         assertEquals("公告", MessageCenterService.categoryLabel("notice"));
         assertEquals("系统", MessageCenterService.categoryLabel("system"));
         assertEquals("消息", MessageCenterService.categoryLabel("unknown"));
@@ -87,6 +110,7 @@ class MessageCenterServiceTest {
         assertEquals("/approvals", MessageCenterService.routeForCategory("cc"));
         assertEquals("/tasks", MessageCenterService.routeForCategory("task"));
         assertEquals("/meetings", MessageCenterService.routeForCategory("meeting"));
+        assertEquals("/attendance", MessageCenterService.routeForCategory("attendance"));
         assertEquals("/messages", MessageCenterService.routeForCategory("notice"));
     }
 
@@ -121,12 +145,14 @@ class MessageCenterServiceTest {
         assertEquals("trash", MessageCenterService.normalizeFolder("trash"));
         assertEquals("all", MessageCenterService.normalizeType(""));
         assertEquals("approval", MessageCenterService.normalizeType("Approval"));
+        assertEquals("attendance", MessageCenterService.normalizeType("attendance"));
         assertEquals("all", MessageCenterService.normalizeType("bogus"));
         assertEquals("all", MessageCenterService.normalizeRead(null));
         assertEquals("unread", MessageCenterService.normalizeRead("unread"));
         assertEquals("read", MessageCenterService.normalizeRead("READ"));
         assertEquals("all", MessageCenterService.normalizeTodoType("workflow"));
         assertEquals("meeting", MessageCenterService.normalizeTodoType("meeting"));
+        assertEquals("attendance", MessageCenterService.normalizeTodoType("Attendance"));
         assertEquals("all", MessageCenterService.normalizeDoneType("workflow"));
         assertEquals("approved", MessageCenterService.normalizeDoneType("approved"));
         assertEquals("task", MessageCenterService.normalizeDoneType("task"));
@@ -321,6 +347,69 @@ class MessageCenterServiceTest {
         Map<String, Object> result = service.changeTaskStatus(5L, 4L, "进行中");
         assertFalse(Boolean.TRUE.equals(result.get("success")));
         assertEquals("无权操作该任务", result.get("message"));
+    }
+
+    @Test
+    void todoAttendanceFixesListsPendingForAdmin() {
+        Timestamp recent = Timestamp.from(Instant.now().minus(2, ChronoUnit.HOURS));
+        Timestamp stale = Timestamp.from(Instant.now().minus(30, ChronoUnit.HOURS));
+        java.sql.Date fixDate = java.sql.Date.valueOf(LocalDate.now(OaToolSupport.ZONE).minusDays(1));
+        jdbc.sqlResults.put("SELECT role_id FROM aoa_user", Arrays.asList(item("role_id", 1L)));
+        jdbc.sqlResults.put("FROM ai_attendance_fix", Arrays.asList(
+                item("id", 9L, "fix_date", fixDate, "fix_time", "09:05", "fix_type", "上班", "reason", "忘记打卡",
+                        "created_at", recent, "applicant", "李明", "dept", "研发部"),
+                item("id", 10L, "fix_date", fixDate, "fix_time", "18:30", "fix_type", "下班", "reason", "外出拜访",
+                        "created_at", stale, "applicant", "小罗", "dept", "财务部")));
+        List<Map<String, Object>> items = service.todoAttendanceFixes(1L);
+        assertEquals(2, items.size());
+        Map<String, Object> first = items.get(0);
+        assertEquals("attendance:9", first.get("id"));
+        assertEquals("attendance", first.get("category"));
+        assertEquals("补卡审批", first.get("categoryLabel"));
+        assertEquals("补卡申请 · 李明", first.get("title"));
+        assertEquals("09:05 上班 · 研发部", String.valueOf(first.get("subtitle")).substring(11));
+        assertEquals(9L, first.get("fixId"));
+        assertEquals("忘记打卡", first.get("reason"));
+        assertEquals("/attendance", first.get("route"));
+        assertEquals(Boolean.FALSE, first.get("overdue"));
+        assertEquals(Boolean.TRUE, items.get(1).get("overdue"));
+    }
+
+    @Test
+    void todoAttendanceFixesSkipsNonAdmin() {
+        jdbc.sqlResults.put("SELECT role_id FROM aoa_user", Arrays.asList(item("role_id", 5L)));
+        assertTrue(service.todoAttendanceFixes(10L).isEmpty());
+        assertTrue(service.todoAttendanceFixes(null).isEmpty());
+        jdbc.sqlResults.put("SELECT role_id FROM aoa_user", new ArrayList<>());
+        assertTrue(service.todoAttendanceFixes(99L).isEmpty());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void todoAggregatesAttendanceFixesAndCountsThemAsActionable() {
+        java.sql.Date fixDate = java.sql.Date.valueOf(LocalDate.now(OaToolSupport.ZONE));
+        jdbc.sqlResults.put("SELECT role_id FROM aoa_user", Arrays.asList(item("role_id", 1L)));
+        jdbc.sqlResults.put("FROM ai_attendance_fix", Arrays.asList(
+                item("id", 12L, "fix_date", fixDate, "fix_time", "18:30", "fix_type", "下班", "reason", "外出拜访",
+                        "created_at", Timestamp.from(Instant.now()), "applicant", "李明", "dept", "研发部")));
+        PendingApprovalTool pending = mock(PendingApprovalTool.class);
+        when(pending.execute(any(), any())).thenReturn(ToolResult.success("ok", new ArrayList<>()));
+        TaskQueryTool taskQuery = mock(TaskQueryTool.class);
+        when(taskQuery.execute(any(), any())).thenReturn(ToolResult.success("ok", new HashMap<>()));
+        ReflectionTestUtils.setField(service, "pendingApprovalTool", pending);
+        ReflectionTestUtils.setField(service, "taskQueryTool", taskQuery);
+        OaToolSupport support = mock(OaToolSupport.class);
+        when(support.userName(1L)).thenReturn("小明");
+        ReflectionTestUtils.setField(service, "support", support);
+
+        Map<String, Object> result = service.todo(1L, "attendance", "", false, "due", 1, 20);
+        assertEquals(1, result.get("total"));
+        Map<String, Object> counts = (Map<String, Object>) result.get("counts");
+        assertEquals(1, counts.get("attendance"));
+        assertEquals(1, counts.get("actionable"));
+        List<Map<String, Object>> items = (List<Map<String, Object>>) result.get("items");
+        assertEquals("补卡审批", items.get(0).get("categoryLabel"));
+        assertEquals(12L, items.get(0).get("fixId"));
     }
 
     private Map<String, Object> item(Object... kv) {

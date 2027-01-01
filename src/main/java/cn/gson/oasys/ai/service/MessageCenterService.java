@@ -54,6 +54,9 @@ public class MessageCenterService {
         if (t.startsWith("【会议") || text.contains("会议邀请") || text.contains("会议取消")) {
             return "meeting";
         }
+        if (t.startsWith("【补卡")) {
+            return "attendance";
+        }
         if (t.startsWith("【抄送】")) {
             return "cc";
         }
@@ -90,6 +93,8 @@ public class MessageCenterService {
                 return "任务";
             case "meeting":
                 return "会议";
+            case "attendance":
+                return "补卡";
             case "notice":
                 return "公告";
             case "system":
@@ -108,6 +113,8 @@ public class MessageCenterService {
                 return "/tasks";
             case "meeting":
                 return "/meetings";
+            case "attendance":
+                return "/attendance";
             default:
                 return "/messages";
         }
@@ -179,7 +186,7 @@ public class MessageCenterService {
     public static String normalizeType(String type) {
         String value = type == null ? "" : type.trim().toLowerCase();
         if ("approval".equals(value) || "cc".equals(value) || "task".equals(value) || "meeting".equals(value)
-                || "notice".equals(value) || "system".equals(value)) {
+                || "notice".equals(value) || "system".equals(value) || "attendance".equals(value)) {
             return value;
         }
         return "all";
@@ -195,7 +202,8 @@ public class MessageCenterService {
 
     public static String normalizeTodoType(String type) {
         String value = type == null ? "" : type.trim().toLowerCase();
-        if ("approval".equals(value) || "task".equals(value) || "schedule".equals(value) || "meeting".equals(value)) {
+        if ("approval".equals(value) || "task".equals(value) || "schedule".equals(value) || "meeting".equals(value)
+                || "attendance".equals(value)) {
             return value;
         }
         return "all";
@@ -323,6 +331,7 @@ public class MessageCenterService {
         counts.put("cc", 0);
         counts.put("task", 0);
         counts.put("meeting", 0);
+        counts.put("attendance", 0);
         counts.put("notice", 0);
         counts.put("system", 0);
         counts.put("starred", 0);
@@ -592,6 +601,7 @@ public class MessageCenterService {
         all.addAll(todoTasks(userId));
         all.addAll(todoSchedules(userId));
         all.addAll(todoMeetings(userId));
+        all.addAll(todoAttendanceFixes(userId));
 
         Map<String, Integer> counts = new LinkedHashMap<>();
         counts.put("all", all.size());
@@ -599,6 +609,7 @@ public class MessageCenterService {
         counts.put("task", 0);
         counts.put("schedule", 0);
         counts.put("meeting", 0);
+        counts.put("attendance", 0);
         counts.put("overdue", 0);
         counts.put("urgent", 0);
         for (Map<String, Object> item : all) {
@@ -610,7 +621,7 @@ public class MessageCenterService {
                 counts.merge("urgent", 1, Integer::sum);
             }
         }
-        counts.put("actionable", counts.get("approval") + counts.get("task"));
+        counts.put("actionable", counts.get("approval") + counts.get("task") + counts.get("attendance"));
 
         String q = keyword == null ? "" : keyword.trim().toLowerCase();
         List<Map<String, Object>> filtered = new ArrayList<>();
@@ -845,6 +856,80 @@ public class MessageCenterService {
             logger.warn("Failed to load upcoming meetings: {}", e.getMessage());
         }
         return items;
+    }
+
+    List<Map<String, Object>> todoAttendanceFixes(Long userId) {
+        List<Map<String, Object>> items = new ArrayList<>();
+        if (!isAdmin(userId)) {
+            return items;
+        }
+        Date now = new Date();
+        try {
+            List<Map<String, Object>> rows = jdbc.queryForList(
+                    "SELECT f.id, f.fix_date, f.fix_time, f.fix_type, f.reason, f.created_at, "
+                            + "COALESCE(u.real_name, '') AS applicant, COALESCE(d.dept_name, '') AS dept "
+                            + "FROM ai_attendance_fix f LEFT JOIN aoa_user u ON u.user_id = f.user_id "
+                            + "LEFT JOIN aoa_dept d ON d.dept_id = u.dept_id "
+                            + "WHERE f.status = 'pending' AND f.user_id <> ? ORDER BY f.created_at ASC, f.id ASC LIMIT 100",
+                    userId);
+            for (Map<String, Object> row : rows) {
+                Long fixId = toLong(row.get("id"));
+                if (fixId == null) {
+                    continue;
+                }
+                String applicant = str(row.get("applicant"));
+                String dept = str(row.get("dept"));
+                String dateText = fmt(row.get("fix_date"));
+                if (dateText.length() > 10) {
+                    dateText = dateText.substring(0, 10);
+                }
+                String fixTime = str(row.get("fix_time"));
+                String fixType = str(row.get("fix_type"));
+                String reason = str(row.get("reason"));
+                String applyTime = fmt(row.get("created_at"));
+                long waited = waitedHours(applyTime, now);
+                items.add(OaToolSupport.map(
+                        "id", "attendance:" + fixId,
+                        "category", "attendance",
+                        "categoryLabel", "补卡审批",
+                        "title", "补卡申请 · " + (applicant.isEmpty() ? "员工" : applicant),
+                        "subtitle", dateText + " " + fixTime + " " + fixType + (dept.isEmpty() ? "" : " · " + dept),
+                        "applicant", applicant,
+                        "dept", dept,
+                        "fixId", fixId,
+                        "fixDate", dateText,
+                        "fixTime", fixTime,
+                        "fixType", fixType,
+                        "reason", reason,
+                        "urgent", false,
+                        "applyTime", applyTime,
+                        "waitedHours", waited,
+                        "overdue", waited > 24,
+                        "dueTime", "",
+                        "time", applyTime,
+                        "route", "/attendance"));
+            }
+        } catch (Exception e) {
+            logger.warn("Failed to load pending attendance fixes: {}", e.getMessage());
+        }
+        return items;
+    }
+
+    private boolean isAdmin(Long userId) {
+        if (userId == null) {
+            return false;
+        }
+        try {
+            List<Map<String, Object>> rows = jdbc.queryForList("SELECT role_id FROM aoa_user WHERE user_id = ?", userId);
+            if (rows.isEmpty()) {
+                return false;
+            }
+            Long roleId = toLong(rows.get(0).get("role_id"));
+            return roleId != null && roleId <= 4L;
+        } catch (Exception e) {
+            logger.warn("Failed to resolve user role: {}", e.getMessage());
+            return false;
+        }
     }
 
     // ---------- done ----------

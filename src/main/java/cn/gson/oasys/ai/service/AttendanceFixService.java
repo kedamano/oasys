@@ -95,10 +95,15 @@ public class AttendanceFixService {
             logger.warn("Failed to submit attendance fix: {}", e.getMessage());
             return error("提交补卡申请失败");
         }
+        Map<String, Object> item = latestOf(userId, fixDate, fixType);
+        String applicant = item == null ? userName(userId) : str(item.get("applicant"));
+        notifyAdmins(userId, "【补卡申请】" + (applicant.isEmpty() ? "员工" : applicant) + " 提交了补卡申请",
+                "补卡日期：" + fixDate + " " + fixTime + "（" + fixType + "）；原因：" + reason
+                        + "。可在待办工作台或考勤页审批。");
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("success", true);
         result.put("message", "补卡申请已提交");
-        result.put("item", latestOf(userId, fixDate, fixType));
+        result.put("item", item);
         return result;
     }
 
@@ -177,10 +182,18 @@ public class AttendanceFixService {
             logger.warn("Failed to approve attendance fix {}: {}", id, e.getMessage());
             return error("审批补卡申请失败");
         }
+        Map<String, Object> item = toItem(loadById(id));
+        if (ownerId != null && item != null) {
+            String approver = userName(adminId);
+            notifyUser(adminId, ownerId, pass ? "【补卡审批】补卡申请已通过" : "【补卡审批】补卡申请被驳回",
+                    "补卡日期：" + str(item.get("fixDate")) + " " + str(item.get("fixTime")) + "（" + str(item.get("fixType"))
+                            + "）；审批人：" + (approver.isEmpty() ? "管理员" : approver)
+                            + (opinion.isEmpty() ? "" : "；意见：" + opinion));
+        }
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("success", true);
         result.put("message", pass ? "已通过补卡申请" : "已驳回补卡申请");
-        result.put("item", toItem(loadById(id)));
+        result.put("item", item);
         return result;
     }
 
@@ -292,6 +305,45 @@ public class AttendanceFixService {
             logger.warn("Failed to resolve user name: {}", e.getMessage());
         }
         return "";
+    }
+
+    private void notifyAdmins(Long fromUserId, String title, String content) {
+        try {
+            List<Map<String, Object>> admins = jdbc.queryForList(
+                    "SELECT user_id FROM aoa_user WHERE role_id <= 4 AND user_id <> ?", fromUserId);
+            for (Map<String, Object> admin : admins) {
+                Long adminId = toLong(admin.get("user_id"));
+                if (adminId != null && !adminId.equals(fromUserId)) {
+                    insertNotice(fromUserId, adminId, title, content);
+                }
+            }
+        } catch (Exception e) {
+            logger.warn("Failed to notify attendance fix admins: {}", e.getMessage());
+        }
+    }
+
+    private void notifyUser(Long fromUserId, Long toUserId, String title, String content) {
+        if (toUserId == null || toUserId.equals(fromUserId)) {
+            return;
+        }
+        insertNotice(fromUserId, toUserId, title, content);
+    }
+
+    private void insertNotice(Long fromUserId, Long toUserId, String title, String content) {
+        try {
+            jdbc.update(
+                    "INSERT INTO aoa_notice_list (title, content, notice_time, modify_time, user_id, status_id, type_id, is_top) "
+                            + "VALUES (?, ?, NOW(), NOW(), ?, 1, 15, 0)",
+                    title, content, fromUserId);
+            Long noticeId = jdbc.queryForObject("SELECT LAST_INSERT_ID()", Long.class);
+            if (noticeId == null) {
+                return;
+            }
+            jdbc.update("INSERT INTO aoa_notice_user_relation (relatin_notice_id, relatin_user_id, is_read) VALUES (?, ?, 0)",
+                    noticeId, toUserId);
+        } catch (Exception e) {
+            logger.warn("Failed to create attendance fix notice: {}", e.getMessage());
+        }
     }
 
     private int safeCount(String sql, Object... args) {

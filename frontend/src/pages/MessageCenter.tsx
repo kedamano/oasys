@@ -32,6 +32,7 @@ import {
   StarOff,
   Trash2,
   User,
+  UserCheck,
   X,
 } from 'lucide-react';
 import { api } from '../api';
@@ -56,6 +57,7 @@ const CATEGORY_META: Record<string, { label: string; color: string; bg: string; 
   notice: { label: '公告', color: '#9a6700', bg: 'rgba(154, 103, 0, 0.12)', icon: <Megaphone size={16} /> },
   system: { label: '系统', color: '#59636e', bg: 'rgba(89, 99, 110, 0.12)', icon: <Bell size={16} /> },
   schedule: { label: '日程', color: '#0d9488', bg: 'rgba(13, 148, 136, 0.12)', icon: <CalendarDays size={16} /> },
+  attendance: { label: '补卡审批', color: '#bf3989', bg: 'rgba(191, 57, 137, 0.12)', icon: <UserCheck size={16} /> },
   approved: { label: '我审批的', color: '#1a7f37', bg: 'rgba(26, 127, 55, 0.12)', icon: <CheckCircle2 size={16} /> },
   mine: { label: '我发起的', color: '#0969da', bg: 'rgba(9, 105, 218, 0.12)', icon: <FileText size={16} /> },
 };
@@ -360,6 +362,7 @@ function MessagesTab({ onChanged, refreshKey }: { onChanged: () => void; refresh
     { key: 'cc', label: '抄送', count: counts?.cc ?? 0 },
     { key: 'task', label: '任务', count: counts?.task ?? 0 },
     { key: 'meeting', label: '会议', count: counts?.meeting ?? 0 },
+    { key: 'attendance', label: '补卡', count: counts?.attendance ?? 0 },
     { key: 'notice', label: '公告', count: counts?.notice ?? 0 },
     { key: 'system', label: '系统', count: counts?.system ?? 0 },
   ];
@@ -743,6 +746,7 @@ function TodoTab({ onChanged, refreshKey }: { onChanged: () => void; refreshKey:
   const [advice, setAdvice] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [busyTask, setBusyTask] = useState<number | null>(null);
+  const [busyFix, setBusyFix] = useState<number | null>(null);
 
   const load = useCallback(
     async (nextPage = 1, append = false) => {
@@ -849,6 +853,30 @@ function TodoTab({ onChanged, refreshKey }: { onChanged: () => void; refreshKey:
     }
   };
 
+  const decideFix = async (item: TodoItem, pass: boolean) => {
+    if (!item.fixId || busyFix) {
+      return;
+    }
+    const label = pass ? '通过' : '驳回';
+    if (!window.confirm(`确定${label}「${item.applicant || '员工'}」的补卡申请吗？`)) {
+      return;
+    }
+    setBusyFix(item.fixId);
+    try {
+      const response = await api.approveAttendanceFix(item.fixId, pass, pass ? '同意。' : '请补充说明后重新提交。');
+      if (!response.success) {
+        toast((response as any).message || (response as any).error || '操作失败', 'error');
+        return;
+      }
+      toast((response as any).message || `已${label}补卡申请`, 'success');
+      await refresh();
+    } catch (error: any) {
+      toast(error?.message || '操作失败', 'error');
+    } finally {
+      setBusyFix(null);
+    }
+  };
+
   const acceptTask = async (item: TodoItem) => {
     if (!item.taskId || busyTask) {
       return;
@@ -879,6 +907,7 @@ function TodoTab({ onChanged, refreshKey }: { onChanged: () => void; refreshKey:
     { key: 'task', label: '任务', count: counts?.task ?? 0 },
     { key: 'schedule', label: '日程', count: counts?.schedule ?? 0 },
     { key: 'meeting', label: '会议', count: counts?.meeting ?? 0 },
+    { key: 'attendance', label: '补卡审批', count: counts?.attendance ?? 0 },
   ];
 
   return (
@@ -918,6 +947,15 @@ function TodoTab({ onChanged, refreshKey }: { onChanged: () => void; refreshKey:
           <div>
             <div className="mc-stat-label">即将会议</div>
             <div className="mc-stat-value">{counts?.meeting ?? '—'}</div>
+          </div>
+        </button>
+        <button className={`mc-stat ${type === 'attendance' ? 'active' : ''}`} onClick={() => setType(type === 'attendance' ? 'all' : 'attendance')}>
+          <span className="mc-stat-icon" style={{ color: '#bf3989', background: 'rgba(191, 57, 137, 0.12)' }}>
+            <UserCheck size={16} />
+          </span>
+          <div>
+            <div className="mc-stat-label">待批补卡</div>
+            <div className="mc-stat-value">{counts?.attendance ?? '—'}</div>
           </div>
         </button>
         <button className={`mc-stat ${overdueOnly ? 'active' : ''}`} onClick={() => setOverdueOnly((value) => !value)}>
@@ -1009,7 +1047,7 @@ function TodoTab({ onChanged, refreshKey }: { onChanged: () => void; refreshKey:
               <CheckCircle2 size={20} />
             </div>
             <div className="empty-title">当前没有待办事项</div>
-            <div className="empty-desc">待审批、任务、日程与会议会集中显示在这里</div>
+            <div className="empty-desc">待审批、任务、补卡审批、日程与会议会集中显示在这里</div>
           </div>
         ) : (
           <>
@@ -1023,6 +1061,7 @@ function TodoTab({ onChanged, refreshKey }: { onChanged: () => void; refreshKey:
                 const meta = categoryMeta(item.category);
                 const isApproval = item.category === 'approval';
                 const isTask = item.category === 'task';
+                const isAttendance = item.category === 'attendance';
                 return (
                   <div className={`list-item mc-todo ${item.overdue ? 'is-overdue' : ''}`} key={item.id}>
                     {isApproval && item.processId != null && (
@@ -1065,7 +1104,7 @@ function TodoTab({ onChanged, refreshKey }: { onChanged: () => void; refreshKey:
                             <AlertTriangle size={12} /> 截止 {item.dueTime}
                           </span>
                         )}
-                        {isApproval && (item.waitedHours ?? 0) > 0 && <span>已等待 {item.waitedHours} 小时</span>}
+                        {(isApproval || isAttendance) && (item.waitedHours ?? 0) > 0 && <span>已等待 {item.waitedHours} 小时</span>}
                       </div>
                       {item.reason && <div className="list-desc">{item.reason}</div>}
                       {item.description && <div className="list-desc">{item.description}</div>}
@@ -1090,6 +1129,16 @@ function TodoTab({ onChanged, refreshKey }: { onChanged: () => void; refreshKey:
                           )}
                           <button className="btn btn-sm btn-success" onClick={() => completeTask(item)} disabled={busyTask === item.taskId}>
                             {busyTask === item.taskId ? <Loader2 size={13} className="spin" /> : <CheckCircle2 size={13} />} 完成
+                          </button>
+                        </>
+                      )}
+                      {isAttendance && (
+                        <>
+                          <button className="btn btn-sm btn-success" onClick={() => decideFix(item, true)} disabled={busyFix === item.fixId}>
+                            {busyFix === item.fixId ? <Loader2 size={13} className="spin" /> : <Check size={13} />} 通过
+                          </button>
+                          <button className="btn btn-sm" onClick={() => decideFix(item, false)} disabled={busyFix === item.fixId}>
+                            <X size={13} /> 驳回
                           </button>
                         </>
                       )}

@@ -373,7 +373,7 @@ src/main/resources/static/css/ai-assistant.css                        # 增强
   - 工作台计数：`WorkspaceController.me` 新增 `unreadMessages` 与 `pendingTodo`（待办任务 + 待审批），供侧边栏角标使用。
 - **前端页面**：新增 `MessageCenter.tsx`，按路由 `/messages`、`/todo`、`/done` 渲染三个 Tab（消息/待办/已办）：
   - 消息 Tab：收件箱/星标/归档/废件箱切换、类型 chips、搜索、已读筛选、全选与批量操作条、按天分组列表、未读高亮、行内星标/归档/删除/恢复、详情 Drawer（星标/归档/删除/恢复/前往处理）、加载更多、全部已读。
-  - 待办 Tab：5 个统计卡、类型 chips、仅看逾期、排序（按到期/按时间）、搜索、审批勾选批量批准/驳回、单条批准/驳回意见弹窗、任务接收/完成、去处理跳转；会议/日程直接展示时间区间，不显示冗余「截止」。
+  - 待办 Tab：6 个统计卡（含「待批补卡」）、类型 chips（含「补卡审批」）、仅看逾期、排序（按到期/按时间）、搜索、审批勾选批量批准/驳回、单条批准/驳回意见弹窗、任务接收/完成、补卡通过/驳回、去处理跳转；会议/日程直接展示时间区间，不显示冗余「截止」。
   - 已办 Tab：4 个统计卡、类型 chips、状态筛选、日期范围、搜索、查看跳转。
   - 侧边栏「通知」替换为「消息中心」（未读角标），新增「待办」（待办角标）与「已办」；顶栏铃铛改为消息/提醒双 Tab 弹层（未读消息前 6 条、全部已读、查看全部、提醒列表）；命令面板新增三个入口；`/notices` 重定向到 `/messages`。
   - 深链：`Approvals` 支持 `?focus=<processId>`（待审批直接打开批准弹窗、我发起的打开流程进度抽屉、否则打开流程进度），`Tasks` 支持 `?focus=<taskId>` 高亮并滚动到任务。
@@ -575,6 +575,14 @@ src/main/resources/static/css/ai-assistant.css                        # 增强
 3. **`cancel_schedule`（写工具，需确认）**：同样通过 `resolveOwnSchedule` 定位本人日程后调用 `ScheduleService.delete`（含共享关系清理），成功返回「已取消日程：「标题」（开始时间）」。
 4. **注册与审计**：三个工具均声明 `requiresConfirmation = true`，由 Agent 运行时以确认卡片展示参数，用户点击「确认执行」后才真正执行并写入 `ai_tool_audit`；工具总数 21 → 24（13 只读 + 11 写），工具权限矩阵自动包含新工具。
 5. **测试与验证**：新增 `AssistantActionToolsTest`（7 个用例：按 ID 更新任务状态、按标题唯一匹配、参数与歧义校验、服务端失败透传、只传开始时间保持原时长、按标题改期校验、取消日程与越权错误），后端单测总数 208 → 215。真实环境验证：重启后工具权限接口返回 24 个工具且包含三个新工具；在 AI 助理页面以李明身份输入「把任务「哈哈哈」的状态改为进行中」，模型调用 `update_task_status`（参数 `{"title":"哈哈哈","status":"进行中"}`）并弹出确认卡片，点击「确认执行」后卡片显示「任务状态已更新为「进行中」：「哈哈哈」」，数据库 `aoa_task_list.status_id` 变为 5、`aoa_task_logger` 新增「状态变更为「进行中」」记录、`ai_tool_audit` 新增 `update_task_status` 调用记录；验证后已恢复任务状态与日志、清理测试会话与模型用量记录。
+
+### 4.38 待办工作台聚合补卡审批与补卡站内通知（本次追加）
+
+1. **待办聚合补卡**：`MessageCenterService.todo` 新增 `todoAttendanceFixes(userId)` 聚合来源——仅管理员（`role_id <= 4`）可见，查询 `ai_attendance_fix` 中 `status = 'pending'` 且 `user_id <> 当前用户` 的申请（本人回避，按提交时间升序，最多 100 条），联表 `aoa_user` / `aoa_dept` 生成 `attendance:<id>` 待办项：标题「补卡申请 · 申请人」、副标题「补卡日期 时间 类型 · 部门」、原因、`fixId`、`waitedHours` 与超过 24 小时的逾期标记，路由 `/attendance`；`counts` 新增 `attendance`，`actionable = approval + task + attendance`，`normalizeTodoType` 支持 `attendance`。
+2. **补卡站内通知**：`AttendanceFixService` 在提交成功后向所有管理员（`role_id <= 4`，排除申请人）写入站内通知「【补卡申请】<申请人> 提交了补卡申请」（内容含补卡日期时间、类型与原因）；审批通过/驳回后向申请人写入「【补卡审批】补卡申请已通过 / 被驳回」（含审批人与审批意见）；通知写入复用 `aoa_notice_list` + `aoa_notice_user_relation`（`type_id = 15`），异常只记日志不影响主流程。
+3. **消息分类**：`MessageCenterService.classifyNotice` 增加「【补卡」前缀归类为 `attendance`（先于「申请/审批」关键字规则），`categoryLabel("attendance") = 补卡`、`routeForCategory("attendance") = /attendance`、`normalizeType` 与消息计数新增 `attendance`，补卡消息自动进入消息中心「补卡」筛选并跳转考勤页。
+4. **前端**：待办工作台新增「待批补卡」统计卡与「补卡审批」筛选芯片，补卡待办项展示申请人、补卡日期时间类型、部门、原因与已等待小时，操作区提供「通过 / 驳回」按钮（确认后调用 `POST /api/workspace/attendance-fixes/{id}/approve` 并写入默认审批意见，成功后刷新待办与角标）；消息中心新增「补卡」类型筛选与分类图标。
+5. **测试与验证**：`MessageCenterServiceTest` 新增 3 个用例（管理员待办补卡字段与逾期判定、非管理员/无角色不聚合、`todo` 聚合后计数与 `actionable` 包含补卡），`AttendanceFixServiceTest` 新增 2 个用例（提交通知全部管理员且排除申请人、审批后通知申请人含审批人与意见），后端单测总数 215 → 220。真实环境验证：花红提交补卡后数据库生成 7 条「【补卡申请】」通知（推送给全部 `role_id <= 4` 管理员），李明登录后 `/api/workspace/message-center/summary` 的 `todo.attendance = 1`、`pendingTodo` 由 6 升至 7，`/workspace/todo` 页面显示「待批补卡 1」与「补卡审批」待办项，点击「通过」后申请变为 `approved`（审批人李明、意见「同意。」），待办回到 6 且花红收到「【补卡审批】补卡申请已通过」消息（分类「补卡」、路由 `/attendance`）；验证后已清理补卡记录、通知与关系、登录记录，数据库回到基线。
 
 ## 5. 后续路线图
 

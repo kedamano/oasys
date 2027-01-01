@@ -22,7 +22,10 @@ class AttendanceFixServiceTest {
         final List<Map<String, Object>> fixes = new ArrayList<>();
         final List<Map<String, Object>> users = new ArrayList<>();
         final List<Map<String, Object>> depts = new ArrayList<>();
+        final List<Map<String, Object>> notices = new ArrayList<>();
+        final List<Map<String, Object>> relations = new ArrayList<>();
         long nextId = 1;
+        long nextNoticeId = 100;
 
         @Override
         public List<Map<String, Object>> queryForList(String sql) {
@@ -101,6 +104,17 @@ class AttendanceFixServiceTest {
                 }
                 return out;
             }
+            if (sql.startsWith("SELECT user_id FROM aoa_user WHERE role_id <= 4 AND user_id <> ?")) {
+                List<Map<String, Object>> out = new ArrayList<>();
+                for (Map<String, Object> user : users) {
+                    if (toLong(user.get("role_id")) <= 4L && toLong(user.get("user_id")) != toLong(args[0])) {
+                        Map<String, Object> row = new LinkedHashMap<>();
+                        row.put("user_id", user.get("user_id"));
+                        out.add(row);
+                    }
+                }
+                return out;
+            }
             if (sql.startsWith("SELECT real_name FROM aoa_user WHERE user_id = ?")) {
                 List<Map<String, Object>> out = new ArrayList<>();
                 for (Map<String, Object> user : users) {
@@ -116,7 +130,15 @@ class AttendanceFixServiceTest {
         }
 
         @Override
+        public <T> T queryForObject(String sql, Class<T> requiredType) {
+            return queryForObject(sql, requiredType, new Object[0]);
+        }
+
+        @Override
         public <T> T queryForObject(String sql, Class<T> requiredType, Object... args) {
+            if (sql.startsWith("SELECT LAST_INSERT_ID()")) {
+                return requiredType.cast(notices.isEmpty() ? null : notices.get(notices.size() - 1).get("notice_id"));
+            }
             if (sql.startsWith("SELECT COUNT(*) FROM ai_attendance_fix WHERE user_id = ? AND fix_date = ? AND fix_type = ?")) {
                 long userId = toLong(args[0]);
                 String date = String.valueOf(args[1]);
@@ -163,6 +185,22 @@ class AttendanceFixServiceTest {
                     }
                 }
                 return 0;
+            }
+            if (sql.startsWith("INSERT INTO aoa_notice_list")) {
+                Map<String, Object> row = new LinkedHashMap<>();
+                row.put("notice_id", nextNoticeId++);
+                row.put("title", args[0]);
+                row.put("content", args[1]);
+                row.put("user_id", args[2]);
+                notices.add(row);
+                return 1;
+            }
+            if (sql.startsWith("INSERT INTO aoa_notice_user_relation")) {
+                Map<String, Object> row = new LinkedHashMap<>();
+                row.put("relatin_notice_id", args[0]);
+                row.put("relatin_user_id", args[1]);
+                relations.add(row);
+                return 1;
             }
             if (sql.startsWith("DELETE FROM ai_attendance_fix WHERE id = ? AND user_id = ? AND status = 'pending'")) {
                 long id = toLong(args[0]);
@@ -394,6 +432,51 @@ class AttendanceFixServiceTest {
         assertEquals("补卡申请已撤回", cancelled.get("message"));
         assertEquals(1, jdbc.fixes.size());
         assertEquals("补卡申请不存在", service.cancel(10L, pendingId).get("message"));
+    }
+
+    @Test
+    void submitNotifiesAdminsExceptApplicant() {
+        Map<String, Object> result = service.submit(10L, body(yesterday, "09:00", "上班", "忘记打卡"));
+        assertEquals(true, result.get("success"));
+        assertEquals(2, jdbc.notices.size());
+        assertEquals("【补卡申请】无双 提交了补卡申请", jdbc.notices.get(0).get("title"));
+        assertTrue(String.valueOf(jdbc.notices.get(0).get("content")).contains("补卡日期：" + yesterday + " 09:00（上班）"));
+        assertEquals(10L, ((Number) jdbc.notices.get(0).get("user_id")).longValue());
+        assertEquals(2, jdbc.relations.size());
+        assertEquals(4L, ((Number) jdbc.relations.get(0).get("relatin_user_id")).longValue());
+        assertEquals(5L, ((Number) jdbc.relations.get(1).get("relatin_user_id")).longValue());
+        assertEquals(jdbc.notices.get(0).get("notice_id"), jdbc.relations.get(0).get("relatin_notice_id"));
+
+        jdbc.notices.clear();
+        jdbc.relations.clear();
+        Map<String, Object> byAdmin = service.submit(4L, body(today.minusDays(2).toString(), "18:00", "下班", "会议延误"));
+        assertEquals(true, byAdmin.get("success"));
+        assertEquals(1, jdbc.notices.size());
+        assertEquals(5L, ((Number) jdbc.relations.get(0).get("relatin_user_id")).longValue());
+    }
+
+    @Test
+    void approveNotifiesApplicant() {
+        Map<String, Object> row = insertFix(10L, yesterday, "09:00", "上班", "忘记打卡", "pending");
+        long id = ((Number) row.get("id")).longValue();
+
+        Map<String, Object> approved = service.approve(4L, id, true, "情况属实");
+        assertEquals(true, approved.get("success"));
+        assertEquals(1, jdbc.notices.size());
+        assertEquals("【补卡审批】补卡申请已通过", jdbc.notices.get(0).get("title"));
+        String content = String.valueOf(jdbc.notices.get(0).get("content"));
+        assertTrue(content.contains("审批人：李明"));
+        assertTrue(content.contains("意见：情况属实"));
+        assertEquals(4L, ((Number) jdbc.notices.get(0).get("user_id")).longValue());
+        assertEquals(10L, ((Number) jdbc.relations.get(0).get("relatin_user_id")).longValue());
+
+        Map<String, Object> second = insertFix(10L, today.minusDays(3).toString(), "18:00", "下班", "忘记打卡", "pending");
+        long secondId = ((Number) second.get("id")).longValue();
+        Map<String, Object> rejected = service.approve(5L, secondId, false, "缺少证明");
+        assertEquals(true, rejected.get("success"));
+        assertEquals(2, jdbc.notices.size());
+        assertEquals("【补卡审批】补卡申请被驳回", jdbc.notices.get(1).get("title"));
+        assertTrue(String.valueOf(jdbc.notices.get(1).get("content")).contains("意见：缺少证明"));
     }
 
     private String repeat(String text, int times) {
