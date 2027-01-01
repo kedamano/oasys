@@ -73,6 +73,7 @@ import type {
   Discussion,
   DiscussionDetail,
   FileItem,
+  FilePreview,
   FilesResponse,
   FlowDetail,
   FlowItem,
@@ -663,8 +664,24 @@ export const api = {
     const suffix = query.toString();
     return request<OperationLogResponse>(`/api/workspace/admin/operation-logs${suffix ? `?${suffix}` : ''}`);
   },
-  files: (pathId?: number) =>
-    request<FilesResponse>(`/api/workspace/files${pathId ? `?pathId=${pathId}` : ''}`),
+  files: (pathId?: number, q?: string) => {
+    const query = new URLSearchParams();
+    if (pathId) query.set('pathId', String(pathId));
+    if (q && q.trim()) query.set('q', q.trim());
+    const suffix = query.toString();
+    return request<FilesResponse>(`/api/workspace/files${suffix ? `?${suffix}` : ''}`);
+  },
+  renameFile: (id: number, name: string) =>
+    request<{ success: boolean; name?: string; message?: string }>(`/api/workspace/files/${id}/rename`, {
+      method: 'PUT',
+      body: JSON.stringify({ name }),
+    }),
+  renameFolder: (id: number, name: string) =>
+    request<{ success: boolean; name?: string; message?: string }>(`/api/workspace/files/folders/${id}/rename`, {
+      method: 'PUT',
+      body: JSON.stringify({ name }),
+    }),
+  previewFile: (id: number) => request<FilePreview>(`/api/workspace/files/${id}/preview`),
   createFolder: (parentId: number, name: string) =>
     request<{ success: boolean; id?: number; message?: string }>('/api/workspace/files/folder', {
       method: 'POST',

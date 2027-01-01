@@ -39,6 +39,7 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.bind.annotation.SessionAttribute;
 import org.springframework.web.multipart.MultipartFile;
 
+import cn.gson.oasys.ai.service.FileService;
 import cn.gson.oasys.ai.service.MailAssistantService;
 import cn.gson.oasys.ai.service.MailService;
 import cn.gson.oasys.ai.tool.OaToolSupport;
@@ -59,6 +60,9 @@ public class ModulesController {
 
     @Autowired
     private MailService mailService;
+
+    @Autowired
+    private FileService fileService;
 
     @Value("${app.file.root:./uploads}")
     private String fileRoot;
@@ -265,7 +269,8 @@ public class ModulesController {
 
     @GetMapping("/files")
     public Map<String, Object> files(@SessionAttribute("userId") Long userId,
-            @RequestParam(required = false) Long pathId) {
+            @RequestParam(required = false) Long pathId,
+            @RequestParam(required = false) String q) {
         Long rootId = ensureUserRoot(userId);
         Long currentId = pathId == null ? rootId : pathId;
         List<Map<String, Object>> pathRows = jdbc.queryForList(
@@ -328,7 +333,27 @@ public class ModulesController {
         result.put("breadcrumb", breadcrumb);
         result.put("folders", folders);
         result.put("files", files);
+        if (q != null && !q.trim().isEmpty()) {
+            result.put("search", fileService.search(userId, q));
+        }
         return result;
+    }
+
+    @PutMapping("/files/{id}/rename")
+    public Map<String, Object> renameFile(@SessionAttribute("userId") Long userId, @PathVariable("id") Long id,
+            @RequestBody Map<String, Object> body) {
+        return fileService.renameFile(userId, id, body == null ? "" : str(body.get("name")));
+    }
+
+    @PutMapping("/files/folders/{id}/rename")
+    public Map<String, Object> renameFolder(@SessionAttribute("userId") Long userId, @PathVariable("id") Long id,
+            @RequestBody Map<String, Object> body) {
+        return fileService.renameFolder(userId, id, body == null ? "" : str(body.get("name")));
+    }
+
+    @GetMapping("/files/{id}/preview")
+    public Map<String, Object> previewFile(@SessionAttribute("userId") Long userId, @PathVariable("id") Long id) {
+        return fileService.preview(userId, id);
     }
 
     @PostMapping("/files/folder")

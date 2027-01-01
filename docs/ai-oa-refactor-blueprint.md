@@ -612,6 +612,17 @@ src/main/resources/static/css/ai-assistant.css                        # 增强
 2. **`send_mail`（写工具，需确认）**：参数 `receiver`（必填，账号或姓名，多个用分号或逗号分隔）、`title`（必填）、`content`（必填）、`draft`（可选布尔，默认直接发送）；成功摘要为「已向 N 位收件人发送邮件「主题」：收件人1、收件人2」或「已保存邮件草稿「主题」」。
 3. **测试与验证**：新增 `MailToolsTest`（3 个用例：主题 / 收件人 / 未知收件人校验且不落库、按姓名与账号匹配并写入投递行与摘要、草稿跳过收件人校验与投递），后端单测总数 234 → 237。真实环境验证：重启后 `/ai/tools` 返回 29 个工具并包含 `send_mail`；在 AI 助理页面以李明身份输入「帮我给小罗发邮件，主题：项目周会安排，内容：明天下午 3 点在「三楼会议室」开项目周会，请准时参加」→ 确认卡片参数 `{"receiver":"小罗","title":"项目周会安排","content":"…"}` → 点击「确认执行」后卡片显示「已向 1 位收件人发送邮件「项目周会安排」：小罗」，`aoa_in_mail_list` 新增 `mail_id = 377`（`mail_push = 1`、`in_receiver = 小罗`），`aoa_mail_reciver` 新增小罗（用户 5）投递行，`ai_tool_audit` 新增 `send_mail` 记录；以小罗身份查询 `/api/workspace/mail?folder=inbox` 收件箱首条即「项目周会安排」；验证后已清理测试邮件与投递行、会话与消息、工具审计、模型用量与登录记录，数据库回到基线。
 
+### 4.43 文件模块增强：搜索、重命名与在线预览（本次追加）
+
+1. **`FileService` 抽取**：新增 `ai.service.FileService`（注入 `JdbcTemplate` 与 `app.file.root`），提供：
+   - `search(userId, keyword)`：在当前用户未被删除的文件中按名称模糊搜索（联表 `aoa_file_path` 返回所在文件夹名），最多 50 条，返回 `id`、`name`、`size`、`type`、`suffix`、`time`、`pathId`、`folder`。
+   - `renameFile(userId, id, name)`：校验名称非空、≤120 字、不含斜杠，校验文件归属且未删除；同步更新 `file_name` 与由新名称推导的 `file_shuffix`。
+   - `renameFolder(userId, id, name)`：同样校验名称，校验文件夹归属且未删除，拒绝重命名根目录（`parent_id = 1`）。
+   - `preview(userId, id)`：仅本人未删除文件；路径解析统一归一化并校验位于 `fileRoot` 之下（阻止 `..` 路径穿越）；图片类（png/jpg/jpeg/gif/webp/bmp/svg，≤2MB）返回 `kind = image` 与 data URL；文本类（txt/md/markdown/csv/json/log/xml/yml/yaml/properties/sql/java/js/ts/tsx/jsx/html/htm/css/py/sh/ini/conf，最多读取前 100KB）返回 `kind = text`、`content` 与 `truncated`；其他类型返回 `kind = unsupported` 提示下载查看；文件丢失返回「文件已丢失，请重新上传」。
+2. **接口**：`GET /api/workspace/files` 新增可选 `q` 参数，非空时在响应中附带 `search` 对象；新增 `PUT /api/workspace/files/{id}/rename`、`PUT /api/workspace/files/folders/{id}/rename`、`GET /api/workspace/files/{id}/preview`。
+3. **前端**：文件页顶部新增跨文件夹搜索框（回车或点击搜索，结果列表展示文件、所在文件夹、大小与时间，提供预览与下载，支持清除搜索返回浏览）；文件列表每行新增「预览」按钮与重命名图标，文件夹行新增重命名图标（阻止冒泡）；新增重命名弹窗（预填原名、回车保存）与预览弹窗（文本 `pre` 滚动展示并在截断时提示、图片自适应展示、不支持类型与错误给出提示，底部提供下载文件与关闭）。
+4. **测试与验证**：新增 `FileServiceTest`（4 个用例：跨文件夹名称搜索仅返回本人未删除文件与空关键词、文件重命名校验与后缀更新、文件夹重命名归属与根目录保护、文本/大文本截断/图片 data URL/不支持类型/越权/丢失文件/路径穿越预览），后端单测总数 237 → 241。真实环境验证：上传 `notes.md` 后调用重命名接口改为「项目周会纪要.md」成功；`GET /api/workspace/files?q=周会` 返回 1 条结果（位置「小李父斯基」、136 B、2027-01-01 16:41）；预览接口返回 `kind = text` 与文件内容；非法名称 `a/b.txt` 返回「文件名称不能包含斜杠」；文件页搜索「周会」展示结果列表，点击「预览」弹窗渲染 Markdown 文本并可下载；验证后已删除测试文件记录、物理文件、新建根目录与登录记录，数据库回到基线。
+
 ## 5. 后续路线图
 
 ### Phase 2：从「能查能办」到「懂业务」（建议 2–4 周）

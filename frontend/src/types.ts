@@ -533,12 +533,45 @@ export interface FileItem {
   share: boolean;
 }
 
+export interface FileSearchResult {
+  id: number;
+  name: string;
+  size: number | null;
+  type?: string;
+  suffix?: string;
+  time: string;
+  pathId?: number;
+  folder?: string;
+}
+
+export interface FileSearchResponse {
+  success: boolean;
+  keyword: string;
+  items: FileSearchResult[];
+  total: number;
+  message?: string;
+}
+
+export interface FilePreview {
+  success: boolean;
+  id?: number;
+  name?: string;
+  size?: number;
+  suffix?: string;
+  kind?: 'text' | 'image' | 'unsupported';
+  content?: string;
+  url?: string;
+  truncated?: boolean;
+  message?: string;
+}
+
 export interface FilesResponse {
   success: boolean;
   current: { id: number; name: string; parentId: number | null };
   breadcrumb: { id: number; name: string }[];
   folders: FileFolder[];
   files: FileItem[];
+  search?: FileSearchResponse;
 }
 
 export interface Catalog {
