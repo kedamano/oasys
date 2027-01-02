@@ -585,7 +585,7 @@ public class AiAgentService {
                 + "当前时间：" + TIME_FMT.format(now) + "（" + weekday + "，Asia/Shanghai）\n\n"
                 + "工作规则：\n"
                 + "1. 涉及个人或公司数据（任务、日程、考勤、审批、通知、通讯录）时，必须先调用工具获取，绝不编造。\n"
-                + "2. 只读工具可以直接调用；写操作（请假、报销、创建任务/日程、审批）调用后系统会弹出确认卡片，用户确认后才真正执行。调用写工具前先用一句话说明将要做什么。\n"
+                + "2. 只读工具可以直接调用；写操作（请假、报销、创建任务/日程、审批、撤回/转办/加签/催办/委托）调用后系统会弹出确认卡片，用户确认后才真正执行。调用写工具前先用一句话说明将要做什么。\n"
                 + "3. 只能操作当前用户有权限的数据；审批只能处理待你审批的申请。\n"
                 + "4. 涉及公司制度、流程规则、政策说明（如请假天数上限、报销审批权限、考勤规则）时，必须先调用 search_knowledge 检索，并在回答末尾注明来源；来源标题必须与工具返回的 title 原文一致（如「来源：《费用报销制度》」），不要改写或编造条款编号。\n"
                 + "5. 涉及统计、排行、趋势、部门数据（如「本月各部门报销排行」「流程状态分布」「任务完成情况」）时，必须调用 query_insights 获取真实统计结果，并基于返回数据作答，不要编造数字。\n"
@@ -723,9 +723,36 @@ public class AiAgentService {
                         + (a.getString("advice") == null ? a.getString("decision") : a.getString("advice"));
             case "save_memory":
                 return "保存长期记忆：" + a.getString("content");
+            case "withdraw_process":
+                return "撤回流程申请：" + targetLabel(a);
+            case "transfer_process": {
+                String advice = a.getString("advice");
+                return "转办流程申请：" + targetLabel(a) + " 转办给 " + a.getString("to_user")
+                        + (advice == null || advice.isEmpty() ? "" : "，说明：" + advice);
+            }
+            case "add_approver":
+                return "加签审批人：" + targetLabel(a) + " 加签 " + a.getString("to_user");
+            case "urge_process":
+                return "催办流程申请：" + targetLabel(a);
+            case "delegate_approval":
+                return "设置审批委托：" + a.getString("delegate_user") + "（" + a.getString("start_time") + " ~ "
+                        + a.getString("end_time") + "）"
+                        + (a.getString("type_name") == null || a.getString("type_name").isEmpty()
+                                ? "，全部类型" : "，类型：" + a.getString("type_name"));
+            case "cancel_delegation":
+                return "取消审批委托 #" + a.get("delegation_id");
             default:
                 return tool.label() + "：" + a.toJSONString();
         }
+    }
+
+    private String targetLabel(JSONObject a) {
+        Object processId = a.get("process_id");
+        if (processId != null && !String.valueOf(processId).trim().isEmpty()) {
+            return "申请 #" + processId;
+        }
+        String title = a.getString("title");
+        return title == null || title.isEmpty() ? "申请" : "「" + title + "」";
     }
 
     private JSONObject parseArgs(String json) {

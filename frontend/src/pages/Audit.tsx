@@ -21,6 +21,13 @@ const TOOL_LABELS: Record<string, string> = {
   create_task: '创建任务',
   create_schedule: '创建日程',
   approve_process: '审批流程申请',
+  withdraw_process: '撤回流程申请',
+  transfer_process: '转办流程申请',
+  add_approver: '加签审批人',
+  urge_process: '催办流程申请',
+  delegate_approval: '设置审批委托',
+  cancel_delegation: '取消审批委托',
+  get_my_delegations: '查询我的审批委托',
 };
 
 const CHANNEL_LABELS: Record<string, string> = {
